@@ -138,7 +138,7 @@
            "Switch exercise" row. #logExercise stays the single source of
            truth for the chosen exercise (hidden). -->
       <div id="logExercisePicker" class="form-card is-bare" style="gap:12px" hidden>
-        <div class="search-row"><label class="search"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input type="search" id="logExSearch" placeholder="Search exercises" aria-label="Search exercises" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" /></label><button type="button" class="icon-btn filter-btn" id="logExFilterBtn" aria-label="Filter"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M7 12h10"/><path d="M10 18h4"/></svg></button></div>
+        <div class="search-row"><div class="search"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input type="search" id="logExSearch" placeholder="Search exercises" aria-label="Search exercises" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" /><button type="button" class="search-clear" aria-label="Clear search"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div><button type="button" class="icon-btn filter-btn" id="logExFilterBtn" aria-label="Filter"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M7 12h10"/><path d="M10 18h4"/></svg></button></div>
         <p class="filter-note" id="logExFilterNote" hidden><span></span><button type="button" class="link-btn">Clear</button></p>
         <div id="logExList" class="entry-list"></div>
         <button type="button" class="showall" id="logExShowAll" hidden></button>
@@ -220,7 +220,7 @@
       <!-- Log -> Food leads with saved foods (the one-tap path used every
            day); typing a food in by hand is collapsed under it. -->
       <div id="savedFoodsWrap" class="form-card is-bare" style="gap:12px" hidden>
-        <div class="search-row"><label class="search"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input type="search" id="foodSearch" placeholder="Search my foods" aria-label="Search my foods" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" /></label><button type="button" class="icon-btn filter-btn" id="foodFilterBtn" aria-label="Filter"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M7 12h10"/><path d="M10 18h4"/></svg></button></div>
+        <div class="search-row"><div class="search"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input type="search" id="foodSearch" placeholder="Search my foods" aria-label="Search my foods" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" /><button type="button" class="search-clear" aria-label="Clear search"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div><button type="button" class="icon-btn filter-btn" id="foodFilterBtn" aria-label="Filter"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M7 12h10"/><path d="M10 18h4"/></svg></button></div>
         <p class="filter-note" id="foodFilterNote" hidden><span></span><button type="button" class="link-btn">Clear</button></p>
         <div id="savedFoodLogList" class="entry-list"></div>
         <button type="button" class="showall" id="foodShowAll" hidden></button>
@@ -310,7 +310,7 @@
             <h2>Exercises</h2>
             <div class="head-actions"><button class="btn btn-secondary btn-sm" data-action="open-catalog" data-cat-tab-open="exercises">From catalog</button><button class="btn btn-secondary btn-sm btn-icon-label" data-action="add-exercise"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg><span>Add</span></button></div>
           </div>
-          <div class="search-row"><label class="search"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input type="search" id="exManageSearch" placeholder="Search exercises" aria-label="Search exercises" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" /></label><button type="button" class="icon-btn filter-btn" id="exManageFilterBtn" aria-label="Filter"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M7 12h10"/><path d="M10 18h4"/></svg></button></div>
+          <div class="search-row"><div class="search"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input type="search" id="exManageSearch" placeholder="Search exercises" aria-label="Search exercises" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" /><button type="button" class="search-clear" aria-label="Clear search"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div><button type="button" class="icon-btn filter-btn" id="exManageFilterBtn" aria-label="Filter"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M7 12h10"/><path d="M10 18h4"/></svg></button></div>
           <p class="filter-note" id="exManageFilterNote" hidden><span></span><button type="button" class="link-btn">Clear</button></p>
           <div id="exerciseManageList" class="org-list"></div>
         </div>
@@ -373,7 +373,7 @@
             <h2>My foods</h2>
             <div class="head-actions"><button class="btn btn-secondary btn-sm" data-action="open-catalog" data-cat-tab-open="foods">From catalog</button><button class="btn btn-secondary btn-sm btn-icon-label" data-action="add-saved-food"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg><span>Add</span></button></div>
           </div>
-          <label class="search"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input type="search" id="foodManageSearch" placeholder="Search my foods" aria-label="Search my foods" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" /></label>
+          <div class="search"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input type="search" id="foodManageSearch" placeholder="Search my foods" aria-label="Search my foods" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" /><button type="button" class="search-clear" aria-label="Clear search"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
           <div class="f-scroll pg"><div class="f-chips" id="foodManageChips" role="radiogroup"></div><button type="button" class="f-more" aria-label="See more filters"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button></div>
           <div class="sortrow"><span id="foodSortLabel"></span><button type="button" id="foodSortBtn"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 16-4 4-4-4"/><path d="M17 20V4"/><path d="m3 8 4-4 4 4"/><path d="M7 4v16"/></svg>Sort</button></div>
           <div id="savedFoodManageList" class="org-list"></div>
@@ -517,27 +517,27 @@
           <button type="button" class="switch" id="trackWorkoutSwitch" role="switch" aria-checked="false" aria-label="Track lifting"><span class="switch-track"><span class="switch-thumb"></span></span></button>
         </div>
         <div class="setting-row is-sub" data-sub-of="trackWorkout">
-          <span>Workout today <span class="muted-text">(a block on Home)</span></span>
+          <span class="setting-row-label"><span class="setting-icon" data-icon="sun"></span><span>Workout today <span class="muted-text">(a block on Home)</span></span></span>
           <button type="button" class="switch" id="homeTrainingSwitch" role="switch" aria-checked="false" aria-label="Workout today"><span class="switch-track"><span class="switch-thumb"></span></span></button>
         </div>
         <div class="setting-row is-sub" data-sub-of="trackWorkout">
-          <span>Sets per muscle <span class="muted-text">(a card on Progress)</span></span>
+          <span class="setting-row-label"><span class="setting-icon" data-icon="biceps"></span><span>Sets per muscle <span class="muted-text">(a card on Progress)</span></span></span>
           <button type="button" class="switch" id="showMuscleSetsSwitch" role="switch" aria-checked="false" aria-label="Sets per muscle"><span class="switch-track"><span class="switch-thumb"></span></span></button>
         </div>
         <div class="setting-row is-sub" data-sub-of="trackWorkout">
-          <span>Recovery <span class="muted-text">(a card on Progress)</span></span>
+          <span class="setting-row-label"><span class="setting-icon" data-icon="timer"></span><span>Recovery <span class="muted-text">(a card on Progress)</span></span></span>
           <button type="button" class="switch" id="showRecoverySwitch" role="switch" aria-checked="false" aria-label="Recovery"><span class="switch-track"><span class="switch-thumb"></span></span></button>
         </div>
         <div class="setting-row is-sub" data-sub-of="trackWorkout">
-          <span>Next session tips <span class="muted-text">(what to try next time)</span></span>
+          <span class="setting-row-label"><span class="setting-icon" data-icon="target"></span><span>Next session tips <span class="muted-text">(what to try next time)</span></span></span>
           <button type="button" class="switch" id="showSuggestionsSwitch" role="switch" aria-checked="false" aria-label="Next session tips"><span class="switch-track"><span class="switch-thumb"></span></span></button>
         </div>
         <div class="setting-row is-sub" data-sub-of="trackWorkout">
-          <span>Strength level <span class="muted-text">(against other lifters)</span></span>
+          <span class="setting-row-label"><span class="setting-icon" data-icon="trophy"></span><span>Strength level <span class="muted-text">(against other lifters)</span></span></span>
           <button type="button" class="switch" id="showStrengthLevelSwitch" role="switch" aria-checked="false" aria-label="Strength level"><span class="switch-track"><span class="switch-thumb"></span></span></button>
         </div>
         <div class="setting-row is-sub" data-sub-of="trackWorkout">
-          <span>RPE <span class="muted-text">(how hard each set felt, 1 to 10)</span></span>
+          <span class="setting-row-label"><span class="setting-icon" data-icon="gauge"></span><span>RPE <span class="muted-text">(how hard each set felt, 1 to 10)</span></span></span>
           <button type="button" class="switch" id="showRpeSwitch" role="switch" aria-checked="false" aria-label="RPE"><span class="switch-track"><span class="switch-thumb"></span></span></button>
         </div>
         <div class="setting-row">
@@ -545,7 +545,7 @@
           <button type="button" class="switch" id="trackCardioSwitch" role="switch" aria-checked="false" aria-label="Track running and cardio"><span class="switch-track"><span class="switch-thumb"></span></span></button>
         </div>
         <div class="setting-row is-sub" data-sub-of="trackCardio">
-          <span>Running level <span class="muted-text">(against 5K times)</span></span>
+          <span class="setting-row-label"><span class="setting-icon" data-icon="medal"></span><span>Running level <span class="muted-text">(against 5K times)</span></span></span>
           <button type="button" class="switch" id="showPaceLevelSwitch" role="switch" aria-checked="false" aria-label="Running level"><span class="switch-track"><span class="switch-thumb"></span></span></button>
         </div>
         <div class="setting-row">
@@ -553,11 +553,11 @@
           <button type="button" class="switch" id="trackHabitsSwitch" role="switch" aria-checked="false" aria-label="Track Daily"><span class="switch-track"><span class="switch-thumb"></span></span></button>
         </div>
         <div class="setting-row is-sub" data-sub-of="trackHabits">
-          <span>Daily today <span class="muted-text">(a block on Home)</span></span>
+          <span class="setting-row-label"><span class="setting-icon" data-icon="sun"></span><span>Daily today <span class="muted-text">(a block on Home)</span></span></span>
           <button type="button" class="switch" id="homeChecklistSwitch" role="switch" aria-checked="false" aria-label="Daily today"><span class="switch-track"><span class="switch-thumb"></span></span></button>
         </div>
         <div class="setting-row is-sub" data-sub-of="trackHabits">
-          <span>One workout goal <span class="muted-text">(a lift or a run, or one Daily item at its full target)</span></span>
+          <span class="setting-row-label"><span class="setting-icon" data-icon="flag"></span><span>One workout goal <span class="muted-text">(a lift or a run, or one Daily item at its full target)</span></span></span>
           <button type="button" class="switch" id="dailyWorkoutGoalSwitch" role="switch" aria-checked="false" aria-label="One workout goal"><span class="switch-track"><span class="switch-thumb"></span></span></button>
         </div>
         <div class="setting-row">
@@ -565,11 +565,11 @@
           <button type="button" class="switch" id="trackMeasurementsSwitch" role="switch" aria-checked="false" aria-label="Track Body"><span class="switch-track"><span class="switch-thumb"></span></span></button>
         </div>
         <div class="setting-row is-sub" data-sub-of="trackMeasurements">
-          <span>Weight trend and BMI</span>
+          <span class="setting-row-label"><span class="setting-icon" data-icon="scale"></span><span>Weight trend and BMI</span></span>
           <button type="button" class="switch" id="showWeightInsightsSwitch" role="switch" aria-checked="false" aria-label="Weight trend and BMI"><span class="switch-track"><span class="switch-thumb"></span></span></button>
         </div>
         <div class="setting-row is-sub" data-sub-of="trackMeasurements" data-needs="sleep">
-          <span>Sleep insights <span class="muted-text">(last 7 nights)</span></span>
+          <span class="setting-row-label"><span class="setting-icon" data-icon="moon"></span><span>Sleep insights <span class="muted-text">(last 7 nights)</span></span></span>
           <button type="button" class="switch" id="showSleepInsightsSwitch" role="switch" aria-checked="false" aria-label="Sleep insights"><span class="switch-track"><span class="switch-thumb"></span></span></button>
         </div>
         <div class="setting-row">
@@ -581,11 +581,11 @@
           <button type="button" class="switch" id="trackFoodSwitch" role="switch" aria-checked="false" aria-label="Track food"><span class="switch-track"><span class="switch-thumb"></span></span></button>
         </div>
         <div class="setting-row is-sub" data-sub-of="trackFood">
-          <span>Food today <span class="muted-text">(a block on Home)</span></span>
+          <span class="setting-row-label"><span class="setting-icon" data-icon="sun"></span><span>Food today <span class="muted-text">(a block on Home)</span></span></span>
           <button type="button" class="switch" id="homeNutritionSwitch" role="switch" aria-checked="false" aria-label="Food today"><span class="switch-track"><span class="switch-thumb"></span></span></button>
         </div>
         <div class="setting-row is-sub" data-sub-of="trackFood">
-          <span>Macro guidance <span class="muted-text">(% of Daily Values)</span></span>
+          <span class="setting-row-label"><span class="setting-icon" data-icon="layers"></span><span>Macro guidance <span class="muted-text">(% of Daily Values)</span></span></span>
           <button type="button" class="switch" id="showMacroGuidanceSwitch" role="switch" aria-checked="false" aria-label="Macro guidance"><span class="switch-track"><span class="switch-thumb"></span></span></button>
         </div>
         <p class="muted-text field-hint">An area that is off is hidden everywhere. Nothing already logged is lost. Levels use the sex and age in Profile.</p>

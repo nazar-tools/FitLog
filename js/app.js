@@ -2383,57 +2383,43 @@
     const doneToday = lifts
       .filter((e) => entriesFor(e.id).some((en) => en.date === today))
       .sort((a, b) => latestTodayEntryId(b.id).localeCompare(latestTodayEntryId(a.id)));
-    const rows = doneToday.map((ex) => {
-      const todays = entriesFor(ex.id).filter((x) => x.date === today);
-      const sets = todays.reduce((n, x) => n + (x.sets ? x.sets.length : 0), 0);
-      let en = todays[0];
-      let val = entryValue(ex, en);
-      todays.slice(1).forEach((x) => {
-        const v = entryValue(ex, x);
-        if (v != null && (val == null || (isLowerBetter(ex) ? v < val : v > val))) { en = x; val = v; }
-      });
-      const top = topSetOf(ex, en);
-      const prior = entriesFor(ex.id).filter((x) => x.date < today).map((x) => entryValue(ex, x)).filter((v) => v != null);
-      const priorTop = prior.length ? (isLowerBetter(ex) ? Math.min(...prior) : Math.max(...prior)) : null;
-      const isBest = val != null && priorTop != null && (isLowerBetter(ex) ? val < priorTop : val > priorTop);
-      const tiesBest = val != null && priorTop != null && val === priorTop;
-      const topText = top && ex.kind === 'weight' ? ` · top ${keepTogether(`${fmtWeight(top.weight)} × ${top.reps}`)}` : '';
-      return `
-        <div class="glance-row" data-exercise-id="${ex.id}">
-          <div class="glance-open">
-            ${exerciseIconHtml(ex)}
-            <div class="glance-main">
-              <div class="glance-name">${exerciseLabelHtml(ex)}${isBest ? ' <span class="tag tag-good">New best</span>' : tiesBest ? ' <span class="tag tag-good">Ties best</span>' : ''}</div>
-              <div class="glance-sub">Today · ${ex.kind === 'cardio' ? escapeHtml(entrySummaryText(ex, en)) : `${sets} set${sets === 1 ? '' : 's'}${topText}`}</div>
-            </div>
-            ${CHEVRON_RIGHT_SVG}
-          </div>
-        </div>`;
-    }).join('');
-    let empty = '';
-    if (!doneToday.length) {
+    const favs = lifts.filter(isFavoriteExercise).slice(0, 3);
+    // Names drop their equipment unless two rows would read the same.
+    const shown = doneToday.length ? doneToday : favs;
+    const nameOf = (ex) => (shown.filter((e) => e.name === ex.name).length > 1 ? exerciseLabelHtml(ex) : escapeHtml(ex.name));
+    const line = (ex, attrs, right) => `<div class="glance-row glance-item" ${attrs}>${exerciseIconHtml(ex)}<span class="glance-name">${nameOf(ex)}</span>${right}</div>`;
+    let body;
+    if (doneToday.length) {
+      // One line per exercise logged today: a green Best when it beat every earlier session, and the set count.
+      body = doneToday.map((ex) => {
+        const todays = entriesFor(ex.id).filter((x) => x.date === today);
+        const sets = todays.reduce((n, x) => n + (x.sets ? x.sets.length : 0), 0);
+        const best = todays.map((x) => entryValue(ex, x)).filter((v) => v != null);
+        const val = best.length ? (isLowerBetter(ex) ? Math.min(...best) : Math.max(...best)) : null;
+        const prior = entriesFor(ex.id).filter((x) => x.date < today).map((x) => entryValue(ex, x)).filter((v) => v != null);
+        const priorTop = prior.length ? (isLowerBetter(ex) ? Math.min(...prior) : Math.max(...prior)) : null;
+        const isBest = val != null && priorTop != null && (isLowerBetter(ex) ? val < priorTop : val > priorTop);
+        const count = ex.kind === 'cardio' ? plural(todays.length, ex.name.toLowerCase() === 'running' ? 'run' : 'session') : plural(sets, 'set');
+        return line(ex, `data-exercise-id="${ex.id}"`, `${isBest ? '<span class="glance-best">Best</span>' : ''}<span class="glance-count">${count}</span>`);
+      }).join('');
+    } else {
+      // Nothing yet: one line about the last workout, then the favorites, each a tap away from its log form.
       const last = lifts.flatMap((e) => entriesFor(e.id).map((en) => ({ e, en }))).sort((a, b) => b.en.date.localeCompare(a.en.date));
       const lastDate = last.length ? last[0].en.date : null;
-      const names = lastDate ? Array.from(new Set(last.filter((x) => x.en.date === lastDate).map((x) => exerciseLabel(x.e)))).slice(0, 3).join(', ') : '';
-      empty = `
-        <div class="glance-row">
-          <div class="glance-open">
-            ${itemIconHtml('dumbbell')}
-            <div class="glance-main">
-              <div class="glance-name">Nothing logged yet today</div>
-              <div class="glance-sub">${lastDate ? `Last workout ${dayLabel(lastDate)} · ${escapeHtml(names)}` : 'Log your first set to get started'}</div>
-            </div>
-          </div>
-        </div>`;
+      const lastCount = lastDate ? new Set(last.filter((x) => x.en.date === lastDate).map((x) => x.e.id)).size : 0;
+      body = `<div class="glance-row glance-item glance-head"><span class="glance-name">Nothing yet today</span>
+          <span class="glance-count">${lastDate ? `Last: ${dayLabel(lastDate)}, ${plural(lastCount, 'exercise')}` : 'No workouts yet'}</span></div>`
+        + favs.map((ex) => {
+          const prev = entriesFor(ex.id).filter((x) => x.date < today).sort((a, b) => b.date.localeCompare(a.date))[0];
+          return line(ex, `data-quick-ex="${ex.id}"`, prev ? `<span class="glance-count">${escapeHtml(lastResultText(ex, prev))}</span>` : '');
+        }).join('');
     }
-    const favs = lifts.filter(isFavoriteExercise).slice(0, 3);
-    wrap.innerHTML = `${rows}${empty}
+    wrap.innerHTML = `${body}
       <div class="home-card-foot">
-        ${favs.length ? `<div class="quick-chips">${favs.map((e) => `<button type="button" class="quick-chip" data-quick-ex="${e.id}">${itemIconSvg(exerciseIconKey(e))}<span>${exerciseLabelHtml(e)}</span></button>`).join('')}</div>` : ''}
         <button type="button" class="btn btn-primary btn-block" id="homeLogSetBtn">${uiIcon('plus')}Log a set</button>
       </div>`;
-    wrap.querySelectorAll('.glance-row[data-exercise-id]').forEach((row) => wireOpenable(row.querySelector('.glance-open'), () => openExerciseDetail(row.getAttribute('data-exercise-id'))));
-    wrap.querySelectorAll('[data-quick-ex]').forEach((b) => b.addEventListener('click', () => openLogFor(b.dataset.quickEx)));
+    wrap.querySelectorAll('[data-exercise-id]').forEach((row) => wireOpenable(row, () => openExerciseDetail(row.dataset.exerciseId)));
+    wrap.querySelectorAll('[data-quick-ex]').forEach((row) => wireOpenable(row, () => openLogFor(row.dataset.quickEx)));
     document.getElementById('homeLogSetBtn').addEventListener('click', () => openLogCategory('workout'));
   }
 
@@ -3108,11 +3094,14 @@
       Object.fromEntries(MUSCLES.map(([id]) => [id, `${muscleSetsText(id, total(id), direct(id))}${suffix}`])), label, { striped });
     return {
       striped,
-      html: `${mapWithPick(map)}${setsKey(striped)}`,
+      html: `${mapWithPick(map, SETS_HINT)}${setsKey(striped)}`,
     };
   }
-  // The map with an empty line under it that names a muscle once it is tapped.
-  const mapWithPick = (map) => `<div class="mm-wrap">${map}<p class="mm-pick" aria-live="polite" hidden></p></div>`;
+  // The map with one line under it: a hint until a muscle is tapped, then that muscle's numbers.
+  // The line is always there, so a tap never changes the card's height.
+  const mapWithPick = (map, hint) => `<div class="mm-wrap">${map}<p class="mm-pick" aria-live="polite">${hint}</p></div>`;
+  const SETS_HINT = 'Tap a muscle for its sets';
+  const RECOVERY_HINT = "Tap a muscle to see when it's ready";
   const keyScale = (levels) => `<span class="mm-scale">${levels.map((l) => `<i class="sw mm-${l}"></i>`).join('')}</span>`;
   function setsKey(striped) {
     return `<div class="mm-key"><span>0${keyScale(['l0', 'l1', 'l2', 'l3'])}${S.WEEKLY_SETS_TARGET}+ sets</span>${striped.length ? '<span><i class="sw mm-striped"></i>Helper only</span>' : ''}</div>`;
@@ -3254,7 +3243,7 @@
       id: 'recovery', icon: itemIconHtml('timer'), name: 'Recovery', swap, about: openRecoverySheet,
       sub: busy.length ? `${plural(busy.length, 'muscle')} still recovering` : 'Everything is ready',
       plot: view === 'map'
-        ? `${mapWithPick(recoveryMap(rec, now, `Recovery now: ${busy.length ? busy.map(([, n]) => n).join(', ') + ' still recovering' : 'everything is ready'}`))}${recoveryKey()}`
+        ? `${mapWithPick(recoveryMap(rec, now, `Recovery now: ${busy.length ? busy.map(([, n]) => n).join(', ') + ' still recovering' : 'everything is ready'}`), RECOVERY_HINT)}${recoveryKey()}`
         : recoveryBars(rec, now),
       legend: view === 'map' ? '' : `<span>Just trained${keyScale(['r3', 'r2', 'r1', 'l0'])}Ready</span>`,
     };
@@ -3289,7 +3278,7 @@
       });
       body.innerHTML = `${aboutNoteHtml(`A muscle needs 1 day after 1 to ${R.fewSets} sets or a Light session, 2 days after ${R.fewSets + 1} to ${R.manySets - 1}, and 3 after ${R.manySets} or more. Helper sets count half; a set at RPE ${R.failureRpe} or 10 adds a day. The same rule for every muscle. An estimate, not a measurement.`)}
         <div class="card chart-card"><div class="cc-head"><div class="cc-titles"><div class="cc-name">Right now</div></div></div>
-          <div class="cc-plot">${mapWithPick(recoveryMap(rec, now, 'Recovery now'))}${recoveryKey()}</div></div>
+          <div class="cc-plot">${mapWithPick(recoveryMap(rec, now, 'Recovery now'), RECOVERY_HINT)}${recoveryKey()}</div></div>
         ${muscleListHtml((id) => {
           const r = rec[id];
           if (r && r.left > 0) return { value: `Ready ${readyWhen(r.end, now)}`, sub: `${fmtSets(round(r.sets, 1))} ${chartDay(r.date) === chartDay(todayISO()) ? 'today' : `on ${new Date(`${r.date}T00:00:00`).toLocaleDateString(undefined, { weekday: 'short' })}`}` };
@@ -4526,8 +4515,9 @@
       </div></div>`;
     }
     body.innerHTML = `
-      <label class="search"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-        <input type="search" id="catSearch" placeholder="Search ${cat.tab}" aria-label="Search ${cat.tab}" autocomplete="off" autocapitalize="off" spellcheck="false" value="${escapeHtml(cat.query)}" /></label>
+      <div class="search"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <input type="search" id="catSearch" placeholder="Search ${cat.tab}" aria-label="Search ${cat.tab}" autocomplete="off" autocapitalize="off" spellcheck="false" value="${escapeHtml(cat.query)}" />
+        <button type="button" class="search-clear" aria-label="Clear search"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
       ${chips}`;
     ['catGroupChips', 'catFoodChips', 'catPackChips'].forEach((id) => { const el = document.getElementById(id); if (el) wireFScroll(el); });
     renderCatalogList();
@@ -5149,7 +5139,7 @@
     upload: lucide('<path d="M12 3v12"/><path d="m17 8-5-5-5 5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>'),
   };
   function hydrateStaticIcons() {
-    document.querySelectorAll('[data-icon]').forEach((el) => { el.innerHTML = STATIC_ICONS[el.dataset.icon] || ''; });
+    document.querySelectorAll('[data-icon]').forEach((el) => { el.innerHTML = STATIC_ICONS[el.dataset.icon] || (ITEM_ICONS[el.dataset.icon] ? itemIconSvg(el.dataset.icon) : ''); });
   }
 
   /* Item icons
@@ -8103,6 +8093,8 @@
     const on = {
       sleep: st.trackMeasurements && activeTrackers().some((t) => t.kind === 'sleep'),
       weeklySets: st.trackWorkout && st.showMuscleSets, recovery: st.trackWorkout && st.showRecovery, oneRM: st.trackWorkout, nextSession: st.trackWorkout && st.showSuggestions,
+      workoutGoal: st.trackHabits && st.dailyWorkoutGoal, muscles: st.trackWorkout && (st.showMuscleSets || st.showRecovery),
+      setupGoals: st.trackWorkout, plates: st.trackWorkout, bodyTrend: st.trackMeasurements,
       liftLevels: st.trackWorkout && st.showStrengthLevel, runLevels: st.trackCardio && st.showPaceLevel,
       bmi: st.trackMeasurements && st.showWeightInsights, calories: st.trackFood, protein: st.trackFood, dv: st.trackFood, water: st.trackWater,
     };
@@ -8536,19 +8528,20 @@
   // step's Experience switch picks which one shows.
   const LIFT_LEVELS = [['new', 'New'], ['some', 'Some'], ['experienced', 'Experienced']];
   const liftLevel = () => Math.max(0, LIFT_LEVELS.findIndex(([k]) => k === setupAnswers.experience));
+  // The typical numbers live in S.SETUP_GOALS, so About the numbers lists the same ones.
   const SETUP_LIFTS = [
-    { id: 'bench', mv: 'cat_mv_bench_press', lift: 'bench', levels: [[95, 'the bar and a 25 a side'], [135, 'one plate a side'], [225, 'two plates a side']] },
-    { id: 'squat', mv: 'cat_mv_squat', lift: 'squat', levels: [[135, 'one plate a side'], [185, 'a plate and a 25 a side'], [315, 'three plates a side']] },
-    { id: 'deadlift', mv: 'cat_mv_deadlift', lift: 'deadlift', levels: [[135, 'one plate a side'], [225, 'two plates a side'], [405, 'four plates a side']] },
-    { id: 'ohp', mv: 'cat_mv_ohp', lift: 'shoulder-press', levels: [[65, 'the bar and a 10 a side'], [95, 'the bar and a 25 a side'], [135, 'one plate a side']] },
-    { id: 'pushups', mv: 'cat_mv_pushups', levels: [[20, 'in a day'], [30, 'in a day'], [50, 'in a day']] },
-    { id: 'pullups', mv: 'cat_mv_pullups', levels: [[3, 'in a day'], [8, 'in a day'], [15, 'in a day']] },
-    { id: 'bwsquats', mv: 'cat_mv_bw_squats', levels: [[30, 'in a day'], [40, 'in a day'], [50, 'in a day']] },
-    { id: 'dips', mv: 'cat_mv_dips', levels: [[5, 'in a day'], [10, 'in a day'], [20, 'in a day']] },
-    { id: 'plank', mv: 'cat_mv_plank', levels: [[45, 'held at once'], [60, 'held at once'], [120, 'held at once']] },
+    { id: 'bench', mv: 'cat_mv_bench_press', lift: 'bench', notes: ['the bar and a 25 a side', 'one plate a side', 'two plates a side'] },
+    { id: 'squat', mv: 'cat_mv_squat', lift: 'squat', notes: ['one plate a side', 'a plate and a 25 a side', 'three plates a side'] },
+    { id: 'deadlift', mv: 'cat_mv_deadlift', lift: 'deadlift', notes: ['one plate a side', 'two plates a side', 'four plates a side'] },
+    { id: 'ohp', mv: 'cat_mv_ohp', lift: 'shoulder-press', notes: ['the bar and a 10 a side', 'the bar and a 25 a side', 'one plate a side'] },
+    { id: 'pushups', mv: 'cat_mv_pushups', notes: 'in a day' },
+    { id: 'pullups', mv: 'cat_mv_pullups', notes: 'in a day' },
+    { id: 'bwsquats', mv: 'cat_mv_bw_squats', notes: 'in a day' },
+    { id: 'dips', mv: 'cat_mv_dips', notes: 'in a day' },
+    { id: 'plank', mv: 'cat_mv_plank', notes: 'held at once' },
   ].map((def) => Object.defineProperties(def, {
-    typical: { get: () => def.levels[liftLevel()][0], enumerable: true },
-    note: { get: () => def.levels[liftLevel()][1], enumerable: true },
+    typical: { get: () => S.SETUP_GOALS[def.id][liftLevel()], enumerable: true },
+    note: { get: () => (Array.isArray(def.notes) ? def.notes[liftLevel()] : def.notes), enumerable: true },
   }));
   // Distance in miles, pace in seconds per mile.
   const SETUP_CARDIO = [
@@ -9237,6 +9230,19 @@
     document.getElementById('manageAreasBtn').addEventListener('click', openSettings);
     document.addEventListener('change', (ev) => { if (ev.target.matches && ev.target.matches('[data-range-menu]')) onRangeChange(ev.target.value); });
     wireGestures();
+    // The X empties a search field and lists everything again; a tap anywhere else in the
+    // field puts the cursor in it. Holding focus on the input keeps the keyboard up.
+    document.addEventListener('mousedown', (ev) => { if (ev.target.closest && ev.target.closest('.search-clear')) ev.preventDefault(); });
+    document.addEventListener('click', (ev) => {
+      const box = ev.target.closest && ev.target.closest('.search');
+      if (!box) return;
+      const input = box.querySelector('input');
+      if (ev.target.closest('.search-clear')) {
+        input.value = '';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      if (ev.target !== input) input.focus();
+    });
     // Tapping a muscle on the body map names it and its sets under the figure.
     document.addEventListener('click', (ev) => {
       const shape = ev.target.closest && ev.target.closest('.mm [data-muscle]');
@@ -9246,8 +9252,7 @@
       wrap.querySelectorAll(`[data-muscle="${shape.dataset.muscle}"]`).forEach((p) => p.classList.add('is-picked'));
       const pick = wrap.querySelector('.mm-pick');
       const [name, ...rest] = shape.querySelector('title').textContent.split(': ');
-      pick.innerHTML = `<b>${escapeHtml(name)}</b> · ${escapeHtml(rest.join(': ').replace(/^recovering, /, ''))}`;
-      pick.hidden = false;
+      pick.innerHTML = `<b>${escapeHtml(name)}</b> · ${escapeHtml(rest.join(': ').replace(/^recovering, /, '').replace(/ this week$/, ''))}`;
     });
     document.getElementById('logLightSwitch').addEventListener('click', (ev) => ev.currentTarget.setAttribute('aria-checked', String(!isOn(ev.currentTarget))));
     document.getElementById('view-manage').addEventListener('click', (ev) => {
