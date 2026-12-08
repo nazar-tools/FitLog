@@ -186,11 +186,11 @@
   // Multipliers on resting energy (Mifflin-St Jeor). Standard "activity
   // factor" values; the choice of level is yours, so results are estimates.
   const ACTIVITY_LEVELS = {
-    sedentary:  { label: 'Sedentary',         hint: 'little or no exercise',           multiplier: 1.2 },
-    light:      { label: 'Light activity',    hint: 'exercise 1-3 days/week',          multiplier: 1.375 },
-    moderate:   { label: 'Moderate activity', hint: 'exercise 3-5 days/week',          multiplier: 1.55 },
-    active:     { label: 'Active',            hint: 'exercise 6-7 days/week',          multiplier: 1.725 },
-    veryActive: { label: 'Very active',       hint: 'physical job or 2x/day training', multiplier: 1.9 },
+    sedentary:  { label: 'Sedentary',         hint: 'Little or no exercise',                   multiplier: 1.2 },
+    light:      { label: 'Light activity',    hint: 'Exercise 1 to 3 days a week',             multiplier: 1.375 },
+    moderate:   { label: 'Moderate activity', hint: 'Exercise 3 to 5 days a week',             multiplier: 1.55 },
+    active:     { label: 'Active',            hint: 'Exercise 6 or 7 days a week',             multiplier: 1.725 },
+    veryActive: { label: 'Very active',       hint: 'A physical job, or training twice a day', multiplier: 1.9 },
   };
   // App assumptions: calorie change from maintenance and protein per pound of
   // body weight. Protein sits inside the 1.4 to 2.2 g/kg range reviewed for

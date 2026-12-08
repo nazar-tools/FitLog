@@ -16,7 +16,8 @@
 
   --accent:          #2570cc;   /* the app color: meter fill, links, active tab */
   --accent-fill:     #2570cc;   /* behind white text (buttons, selected day); 4.5:1 or better with --on-accent */
-  --accent-track:    #b7d3f6;   /* the unfilled part of a progress meter (a lighter step of --accent) */
+  --accent-track:    #b7d3f6;   /* a lighter step of --accent: light chart bars, selected chips */
+  --meter-track:     #b7d3f6;   /* the unfilled part of a progress meter */
   --accent-strong:   #184f95;   /* a darker step of --accent: text and icons sitting on --accent-soft */
   --on-accent-track: #184f95;   /* text on --accent-track (selected segments and chips) */
   --accent-soft:     #dbe9fb;   /* a quiet tint of --accent: selected chips, icon tiles, info notes */
@@ -79,6 +80,7 @@
     --accent:          #3987e5;
     --accent-fill:     #2c72cc;
     --accent-track:    #184f95;
+    --meter-track:     #26364b;
     --accent-strong:   #86b6ef;
     --on-accent-track: #ffffff;
     --accent-soft:     #17365c;
@@ -116,6 +118,7 @@
   --accent:          #3987e5;
   --accent-fill:     #2c72cc;
   --accent-track:    #184f95;
+  --meter-track:     #26364b;
   --accent-strong:   #86b6ef;
   --on-accent-track: #ffffff;
   --accent-soft:     #17365c;
@@ -343,14 +346,14 @@ button { font-family: inherit; }
 .daily-cb.is-on { background: var(--accent); border-color: var(--accent); }
 .daily-cb:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .daily-pips { display: inline-flex; gap: var(--sp-6); flex: none; }
-.daily-pip { width: 8px; height: 8px; border-radius: 50%; background: var(--accent-track); }
+.daily-pip { width: 8px; height: 8px; border-radius: 50%; background: var(--meter-track); }
 .daily-pip.on { background: var(--accent); }
 .daily-row .glance-name { display: block; }
 .daily-add { display: flex; align-items: center; justify-content: center; gap: var(--sp-8); width: 100%; min-height: 48px; font: inherit; font-weight: 600; color: var(--accent-strong); cursor: pointer; border-style: dashed; }
 .daily-add .icon { width: 18px; height: 18px; }
 
 .meter-segs { display: flex; gap: var(--sp-6); margin-top: var(--sp-8); }
-.meter-seg { flex: 1; height: 6px; border-radius: 999px; background: var(--accent-track); }
+.meter-seg { flex: 1; height: 6px; border-radius: 999px; background: var(--meter-track); }
 .meter-seg.on { background: var(--accent); }
 .is-complete .meter-seg.on { background: var(--good); }
 
@@ -382,7 +385,7 @@ button { font-family: inherit; }
 .field-hint { font-size: var(--fs-xs); color: var(--muted); margin-top: var(--sp-2); }
 .icon-picker { display: flex; flex-direction: column; gap: var(--sp-12); }
 .icon-picker > .segmented { display: flex; }
-.icon-picker > .segmented button { flex: 1 1 0; min-width: 0; min-height: 44px; padding: var(--sp-8); }
+.icon-picker > .segmented button { flex: 1 1 0; min-width: 0; padding: var(--sp-6) var(--sp-8); }
 .icon-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: var(--sp-8); }
 .icon-cell { display: flex; align-items: center; justify-content: center; height: 52px; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-md); cursor: pointer; }
 .icon-cell .icon { width: 22px; height: 22px; }
@@ -393,7 +396,7 @@ button { font-family: inherit; }
 .habit-count { font-size: var(--fs-2xl); font-weight: 800; line-height: 1.2; }
 .habit-count .muted-text { font-size: var(--fs-md); font-weight: 400; }
 .habit-dots { display: flex; gap: var(--sp-8); }
-.habit-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--accent-track); }
+.habit-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--meter-track); }
 .habit-dot.on { background: var(--accent); }
 /* A habit is logged with the one Done button, so the Log form drops its date, note and Save. */
 #logForm.is-habit #logFields > .field, #logForm.is-habit > [type="submit"] { display: none; }
@@ -442,7 +445,7 @@ button { font-family: inherit; }
   position: relative;
   height: 10px;
   border-radius: 999px;
-  background: var(--accent-track);
+  background: var(--meter-track);
   margin-top: var(--sp-8);
   overflow: hidden;
 }
@@ -499,8 +502,10 @@ button { font-family: inherit; }
    One segment per tier with the current one highlighted; the caption below lists
    each tier's threshold. */
 .tier-bar { display: flex; gap: var(--sp-4); margin-top: var(--sp-8); }
-/* One selected state for every pill and segment: accent fill, light text. */
-.chip-option.is-active, .variant-chip.is-active, .tier-seg.is-current { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-accent); }
+/* The tier bar marks where you are with a solid fill. Chips that are switched on use the
+   pale blue of .f-chip instead. */
+.tier-seg.is-current { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-accent); }
+.chip-option.is-active, .variant-chip.is-active { background: var(--accent-track); color: var(--on-accent-track); }
 .tier-seg {
   flex: 1; text-align: center; padding: var(--sp-6) var(--sp-2); border-radius: var(--radius-sm);
   background: var(--surface-2); color: var(--text-secondary);
@@ -571,6 +576,9 @@ button { font-family: inherit; }
 }
 
 .form-card { display: flex; flex-direction: column; gap: var(--sp-12); }
+/* Fields built inside a wrapper keep the form's spacing; an empty one takes no room. */
+.field-stack { display: flex; flex-direction: column; gap: var(--sp-12); }
+.field-stack:empty { display: none; }
 /* A lone `.setting-row` in a form card (a switch) takes its spacing from the card's gap, not its own padding. */
 .form-card .setting-row { padding: 0; }
 #logFoodDynamicFields { display: flex; flex-direction: column; gap: var(--sp-12); }
@@ -694,7 +702,10 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; marg
    switcher can list 7); buttons keep their natural width. */
 /* Bubble toggle: a recessed track with the chosen option raised on it and ringed in the accent. */
 .segmented { flex-shrink: 0; display: inline-flex; gap: var(--sp-2); padding: var(--sp-4); max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-md); }
-.segmented button { flex: none; border: none; border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); min-width: 52px; padding: var(--sp-8) var(--sp-16); font-size: var(--fs-md); font-weight: 600; cursor: pointer; white-space: nowrap; }
+/* Every segmented control is 36px tall. The 4px of track around a button counts as part of
+   it (::after), so each one is still 44px to tap. */
+.segmented button { position: relative; flex: none; min-height: 36px; border: none; border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); min-width: 52px; padding: var(--sp-6) var(--sp-16); font-size: var(--fs-md); font-weight: 600; cursor: pointer; white-space: nowrap; }
+.segmented button::after { content: ''; position: absolute; inset: calc(var(--sp-4) * -1) calc(var(--sp-2) / -2); }
 .segmented button[aria-checked="true"] { background: var(--surface-1); color: var(--text-primary); box-shadow: var(--shadow-1), inset 0 0 0 1.5px var(--accent); }
 .segmented button:disabled { opacity: .5; cursor: default; }
 /* Many choices: one bar that wraps into rows of three. */
@@ -704,7 +715,7 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; marg
 /* In a form, a segmented control fills the row and splits it evenly, so long labels wrap instead of clipping. */
 .form-card > .segmented, .field > .segmented { display: flex; }
 .field > #exGoalTierSegmented button { font-size: var(--fs-sm); }
-.form-card > .segmented button, .field > .segmented button { flex: 1 1 0; min-width: 0; min-height: 44px; padding: var(--sp-8); white-space: normal; line-height: 1.2; }
+.form-card > .segmented button, .field > .segmented button { flex: 1 1 0; min-width: 0; padding: var(--sp-6) var(--sp-8); white-space: normal; line-height: 1.2; }
 
 /* Switch (on/off)
    One button, role="switch". The ::after widens the tap area to 44px
@@ -773,9 +784,9 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; marg
    size, not a compact segmented control. */
 .chip-picker { display: flex; gap: var(--sp-8); flex-wrap: wrap; }
 .chip-option {
-  min-width: 44px; height: 44px;
+  min-width: 44px; min-height: 36px; padding: 0 var(--sp-12);
   border: 1px solid var(--border); background: var(--surface-2); color: var(--text-primary);
-  border-radius: var(--radius-sm); font-size: var(--fs-base); font-weight: 600; cursor: pointer;
+  border-radius: var(--radius-sm); font: inherit; font-size: var(--fs-md); font-weight: 600; cursor: pointer;
 }
 
 /* One card per list, hairline rows inside. Rows never get their own border or
@@ -928,9 +939,6 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; marg
   transition: transform 0.2s ease;
 }
 .modal-sheet.is-dragging { transition: none; }
-/* Detail sheets open near full height so sparse content does not leave a large
-   dimmed gap above (openModal(html, { tall: true })). */
-.modal-sheet.is-detail-sheet { min-height: 88vh; }
 .modal-sheet > * { flex-shrink: 0; }
 /* The drag handle sits in the sheet's top padding. The bar is 36x4; the padding
    only widens the touch target, and background-clip keeps it uncolored. */
@@ -1017,8 +1025,8 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; marg
 .f-scroll.incard .f-chips { padding: 0 var(--card-pad); }
 .f-scroll.pg { --fade: var(--page); }
 .f-scroll::after {
-  content: ''; position: absolute; right: 0; top: 0; bottom: 0; width: 72px; pointer-events: none;
-  background: linear-gradient(to right, transparent, var(--fade) 70%); transition: opacity .15s;
+  content: ''; position: absolute; right: 0; top: 0; bottom: 0; width: 96px; pointer-events: none;
+  background: linear-gradient(to right, transparent, var(--fade) 45%); transition: opacity .15s;
 }
 .f-more {
   position: absolute; right: 16px; top: 50%; transform: translateY(-50%); z-index: 1;
@@ -1069,7 +1077,7 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; marg
 
 /* Pickers (Log -> Food / Workout): controls sit straight on the page and the
    results are the only card, instead of a card wrapped around cards. */
-.form-card.is-bare { background: none; border: 0; padding: 0; }
+.form-card.is-bare { background: none; border: 0; padding: 0; gap: var(--stack-gap); }
 .form-card.is-bare > .f-scroll.incard { margin: 0 calc(var(--gutter) * -1); --fade: var(--page); }
 .form-card.is-bare > .f-scroll.incard .f-chips { padding: 0 var(--gutter); }
 .form-card.is-bare > .f-scroll.incard .f-more { right: var(--sp-12); }
@@ -1095,10 +1103,6 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; marg
 .org-card .g-list { padding-bottom: var(--sp-6); }
 .org-card .showall { margin: 0 calc(var(--card-pad) * -1); width: calc(100% + var(--card-pad) * 2); }
 .org-empty { padding: var(--sp-20) 0; text-align: center; }
-.sortrow { display: flex; align-items: center; justify-content: space-between; font-size: var(--fs-sm); color: var(--text-secondary); }
-.sortrow b { color: var(--text-primary); font-weight: 600; }
-.sortrow button { display: inline-flex; align-items: center; gap: var(--sp-4); background: none; border: 0; padding: var(--sp-6) 0 var(--sp-6) var(--sp-12); font: inherit; font-size: var(--fs-sm); font-weight: 600; color: var(--accent); cursor: pointer; }
-.sortrow .icon { width: 14px; height: 14px; }
 
 /* Log -> Workout: once an exercise is chosen, the form leads with who's being logged. */
 .log-head { display: flex; align-items: center; gap: var(--sp-12); }
@@ -1135,9 +1139,10 @@ button.row-switch { width: 100%; border: 0; background: none; font: inherit; col
 .chip-option.is-active.is-added { background: var(--accent-soft); color: var(--accent-strong); border-color: transparent; }
 
 /* Home sections */
-.tag { display: inline-block; font-size: var(--fs-xs); font-weight: 700; padding: var(--sp-2) var(--sp-8); border-radius: 999px; background: var(--accent-soft); color: var(--accent-strong); }
+.tag { display: inline-block; flex: none; font-size: var(--fs-xs); font-weight: 700; padding: var(--sp-2) var(--sp-8); border-radius: 999px; background: var(--accent-soft); color: var(--accent-strong); white-space: nowrap; }
 .tag-good { background: var(--good-bg); color: var(--good); }
-.link-btn { background: none; border: 0; padding: var(--sp-4) 0; font: inherit; font-size: var(--fs-sm); font-weight: 700; color: var(--accent); cursor: pointer; }
+.link-btn { display: inline-flex; align-items: center; gap: var(--sp-2); background: none; border: 0; padding: var(--sp-4) 0; font: inherit; font-size: var(--fs-sm); font-weight: 700; color: var(--accent); cursor: pointer; }
+.link-btn .icon { flex: none; width: 16px; height: 16px; }
 .head-actions .icon-btn-sm { width: 32px; height: 32px; }
 .home-card-foot { display: flex; flex-direction: column; gap: var(--sp-12); padding: var(--sp-12) var(--sp-16) var(--sp-16); border-top: 1px solid var(--gridline); }
 .glance-row + .home-card-foot, .home-card-body + .home-card-foot { border-top: 1px solid var(--gridline); }
@@ -1174,7 +1179,8 @@ button.row-switch { width: 100%; border: 0; background: none; font: inherit; col
 .home-mini { padding: var(--sp-16); display: flex; flex-direction: column; gap: var(--sp-8); min-width: 0; cursor: pointer; }
 .home-mini .btn { margin-top: auto; }
 .mini-head { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-6); min-height: 28px; }
-.mini-label { font-size: var(--fs-xs); font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.mini-label { font-size: var(--fs-md); font-weight: 700; color: var(--text-primary); }
+.mini-date { display: block; margin-top: var(--sp-2); font-size: var(--fs-xs); font-weight: 500; color: var(--text-secondary); }
 .mini-value { font-size: var(--fs-xl); font-weight: 800; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .mini-value .muted-text { font-size: var(--fs-xs); font-weight: 500; }
 .spark { width: 100%; height: 34px; }
@@ -1203,7 +1209,7 @@ button.row-switch { width: 100%; border: 0; background: none; font: inherit; col
 
 /* Equipment variant chips (Log) */
 .variant-chips { display: flex; flex-wrap: wrap; gap: var(--sp-6); margin-top: var(--sp-8); }
-.variant-chip { padding: var(--sp-4) var(--sp-12); min-height: 30px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-primary); font: inherit; font-size: var(--fs-xs); font-weight: 600; cursor: pointer; }
+.variant-chip { padding: 0 var(--sp-12); min-height: 36px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface-2); color: var(--text-primary); font: inherit; font-size: var(--fs-md); font-weight: 600; cursor: pointer; }
 .variant-chip.is-new { background: transparent; border-style: dashed; color: var(--text-secondary); }
 #logExerciseHead { flex-wrap: wrap; }
 #logExerciseHead .variant-chips { flex: 1 0 100%; margin-top: 0; }
@@ -1227,7 +1233,7 @@ button.row-switch { width: 100%; border: 0; background: none; font: inherit; col
   background: var(--surface-2); border: 1px solid var(--border); border-top: 0;
   border-radius: 0 0 var(--radius-md) var(--radius-md);
 }
-.cat-variants .chip-option { min-width: 0; height: 38px; padding: 0 var(--sp-16); font-size: var(--fs-md); }
+.cat-variants .chip-option { min-width: 0; }
 .cat-pack-note { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-8); flex-wrap: wrap; font-size: var(--fs-sm); }
 .cat-pack-note .muted-text { flex: 1 1 180px; }
 .cat-row .entry-row-title { overflow-wrap: anywhere; }
@@ -1237,7 +1243,7 @@ button.row-switch { width: 100%; border: 0; background: none; font: inherit; col
 /* Log > Food (matches the Food boards) */
 .saved-food-log-row .entry-row-sub { white-space: normal; }
 .qty-label { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-8); }
-.row-icon { flex: none; width: 40px; height: 40px; border-radius: 12px; background: var(--surface-2); display: inline-flex; align-items: center; justify-content: center; color: var(--text-primary); }
+.row-icon { flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--surface-2); display: inline-flex; align-items: center; justify-content: center; color: var(--text-primary); }
 .row-lead { flex: 1; display: flex; flex-direction: column; gap: 1px; min-width: 0; text-align: left; }
 .row-lead .muted-text { font-size: var(--fs-sm); }
 .link-text { color: var(--accent); font-weight: 700; }
@@ -1343,7 +1349,8 @@ button.row-switch { width: 100%; border: 0; background: none; font: inherit; col
 /* About the numbers */
 .ref-card { display: flex; flex-direction: column; gap: var(--sp-6); }
 .ref-card p { margin: 0; }
-.ref-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-8); }
+.ref-card > p:not(.muted-text) { font-size: var(--fs-md); line-height: 1.45; }
+.ref-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-8); }
 .ref-head h3 { margin: 0; font-size: var(--fs-input); }
 .ref-src a { color: var(--accent); }
 
@@ -1388,11 +1395,10 @@ button.row-switch { width: 100%; border: 0; background: none; font: inherit; col
 /* Progress charts
    Cards per area (app.js renderProgressCharts) and the Details sheets. SVG text sizes are real
    px because the viewBox matches the card width (Charts.setWidth). */
-.charts-overview { display: flex; flex-direction: column; gap: var(--sp-12); }
+.charts-overview { display: flex; flex-direction: column; gap: var(--stack-gap); }
 .chart-range { width: 100%; }
 .modal-sheet .chart-range { margin-bottom: var(--sp-12); }
-.chart-sheet { display: flex; flex-direction: column; gap: var(--sp-12); }
-.chart-sheet > .section-head { margin: var(--sp-8) 0 0; }
+.chart-sheet { display: flex; flex-direction: column; gap: var(--stack-gap); }
 .chart-sheet > .f-scroll { --fade: var(--surface-1); }
 
 .kpi-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--sp-8); }
@@ -1518,6 +1524,7 @@ button.row-switch { width: 100%; border: 0; background: none; font: inherit; col
 
 .rec-row { cursor: default; }
 .rec-value { flex: none; font-weight: 800; font-variant-numeric: tabular-nums; }
+.rec-value .muted-text { display: inline; font-size: var(--fs-sm); font-weight: 400; }
 
 /* Plate calculator (openPlateCalculator in app.js)
    A barbell set's weight field and its plates button read as one control. The calculator is
@@ -1602,8 +1609,7 @@ button.row-switch { width: 100%; border: 0; background: none; font: inherit; col
 .sw.now { background: var(--accent); }
 
 /* Item pages and the lists that lead to them */
-.item-page { display: flex; flex-direction: column; gap: var(--sp-12); }
-.item-page > .section-head { margin: var(--sp-8) 0 0; }
+.item-page { display: flex; flex-direction: column; gap: var(--stack-gap); }
 .item-page > .btn-row { margin: 0; }
 .item-page .entry-row-title { overflow-wrap: anywhere; }
 .item-facts { margin: var(--sp-8) 0 0; font-size: var(--fs-sm); }
@@ -1675,9 +1681,27 @@ button.row-switch { width: 100%; border: 0; background: none; font: inherit; col
 .mm .mm-m.r1, .sw.mm-r1, .chart-svg .cbar.r1 { fill: color-mix(in srgb, var(--warning) 32%, var(--surface-2)); background: color-mix(in srgb, var(--warning) 32%, var(--surface-2)); }
 .mm .mm-m.r2, .sw.mm-r2, .chart-svg .cbar.r2 { fill: color-mix(in srgb, var(--warning) 65%, var(--surface-2)); background: color-mix(in srgb, var(--warning) 65%, var(--surface-2)); }
 .mm .mm-m.r3, .sw.mm-r3, .chart-svg .cbar.r3 { fill: var(--streak); background: var(--streak); }
-.muscle-line { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-12); font-size: var(--fs-md); }
-.muscle-editor { display: flex; flex-direction: column; gap: var(--sp-8); margin-top: var(--sp-12); }
-.muscle-editor .link-btn { align-self: flex-start; }
+/* A value with Change beside it (Muscles, Type in the exercise editor); Change opens the
+   line editor underneath. */
+.value-line { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-12); font-size: var(--fs-md); }
+.line-editor { display: flex; flex-direction: column; gap: var(--sp-8); margin-top: var(--sp-12); }
+.line-editor .line-editor { margin-top: var(--sp-4); }
+.line-editor .link-btn { align-self: flex-start; }
+
+/* More settings in an edit form: a setting row that opens on the settings that are set
+   once and rarely changed. */
+.form-fold > summary { display: flex; align-items: center; gap: var(--sp-12); min-height: 60px; padding: var(--sp-12) var(--sp-16); cursor: pointer; list-style: none; font-weight: 600; }
+.form-fold > summary::-webkit-details-marker { display: none; }
+.form-fold > summary .icon { flex: none; width: 18px; height: 18px; color: var(--text-secondary); transition: transform 0.15s ease; }
+.form-fold[open] > summary .icon { transform: rotate(90deg); }
+.form-fold > .setting-row { padding: var(--sp-12) var(--sp-16); min-height: 60px; border-top: 1px solid var(--gridline); }
+.form-fold > .setting-row > :first-child { font-size: var(--fs-base); font-weight: 600; }
+.form-fold > .field { padding: var(--sp-12) var(--sp-16) var(--sp-16); border-top: 1px solid var(--gridline); }
+.form-fold[open] > :not(summary) { animation: fade-in .2s ease-out; }
+@media (prefers-reduced-motion: reduce) { .form-fold > summary .icon { transition: none; } }
+
+/* Food values in a food's editor, two to a row. */
+.field-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-12); }
 .cat-more { margin: 0; padding: var(--sp-12) var(--sp-16); font-size: var(--fs-sm); }
 .mm .mm-m.l0, .sw.mm-l0 { fill: color-mix(in srgb, var(--text-primary) 19%, var(--surface-1)); background: color-mix(in srgb, var(--text-primary) 19%, var(--surface-1)); }
 .mm .mm-m.l1, .sw.mm-l1 { fill: color-mix(in srgb, var(--accent) 34%, var(--surface-2)); background: color-mix(in srgb, var(--accent) 34%, var(--surface-2)); }
