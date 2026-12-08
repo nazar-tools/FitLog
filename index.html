@@ -46,7 +46,7 @@
         <button type="button" class="btn btn-primary btn-block" id="setupNextBtn">Continue</button>
         <div class="setup-actions-row">
           <button type="button" class="btn btn-ghost" id="setupBackBtn" hidden>Back</button>
-          <button type="button" class="btn btn-ghost" id="setupSkipBtn" hidden>Not now</button>
+          <button type="button" class="btn btn-ghost" id="setupSkipBtn" hidden>Skip</button>
         </div>
       </div>
     </section>
@@ -95,7 +95,7 @@
       <div class="section-head" id="trainingHead" hidden><h2>Workout</h2></div>
       <div id="trainingWrap" class="card card-list" hidden></div>
 
-      <div class="section-head" id="nutritionHead" hidden><h2>Nutrition</h2><span class="head-actions"><span class="tag">Food</span><button type="button" class="icon-btn icon-btn-sm" id="homeFoodPencil" aria-label="Edit food targets"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg></button></span></div>
+      <div class="section-head" id="nutritionHead" hidden><h2>Nutrition</h2><span class="head-actions"><button type="button" class="icon-btn icon-btn-sm" id="homeFoodPencil" aria-label="Edit food targets"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg></button></span></div>
       <div id="nutritionWrap" class="card card-list" hidden></div>
 
       <div id="miniGrid" class="mini-grid" hidden></div>
@@ -352,7 +352,7 @@
               <span class="field-label">Goal (<span id="waterGoalUnitLabel"></span>)</span>
               <input type="number" step="any" min="0" id="waterGoalInput" data-enter-clicks="saveWaterGoalBtn" />
             </label>
-            <button class="btn btn-secondary btn-sm" id="saveWaterGoalBtn">Save goal</button>
+            <button class="btn btn-primary btn-block" id="saveWaterGoalBtn">Save goal</button>
           </div>
           <div class="section-head">
             <h2>Cup sizes</h2>
@@ -373,9 +373,8 @@
             <h2>My foods</h2>
             <div class="head-actions"><button class="btn btn-secondary btn-sm" data-action="open-catalog" data-cat-tab-open="foods">From catalog</button><button class="btn btn-secondary btn-sm btn-icon-label" data-action="add-saved-food"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg><span>Add</span></button></div>
           </div>
-          <div class="search"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input type="search" id="foodManageSearch" placeholder="Search my foods" aria-label="Search my foods" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" /><button type="button" class="search-clear" aria-label="Clear search"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
-          <div class="f-scroll pg"><div class="f-chips" id="foodManageChips" role="radiogroup"></div><button type="button" class="f-more" aria-label="See more filters"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button></div>
-          <div class="sortrow"><span id="foodSortLabel"></span><button type="button" id="foodSortBtn"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 16-4 4-4-4"/><path d="M17 20V4"/><path d="m3 8 4-4 4 4"/><path d="M7 4v16"/></svg>Sort</button></div>
+          <div class="search-row"><div class="search"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input type="search" id="foodManageSearch" placeholder="Search my foods" aria-label="Search my foods" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" /><button type="button" class="search-clear" aria-label="Clear search"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div><button type="button" class="icon-btn filter-btn" id="foodManageFilterBtn" aria-label="Filter"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M7 12h10"/><path d="M10 18h4"/></svg></button></div>
+          <p class="filter-note" id="foodManageFilterNote" hidden><span></span><button type="button" class="link-btn">Clear</button></p>
           <div id="savedFoodManageList" class="org-list"></div>
 
           <div class="section-head"><h2>Tracked macros</h2></div>
@@ -387,11 +386,11 @@
           <div class="chip-picker" id="macroTrackChips" role="group" aria-label="Tracked macros"></div>
 
           <div class="section-head"><h2>Calorie target</h2></div>
-          <p class="muted-text">How your calorie target is set. Calculator estimates it from your profile and activity, Manual is a number you type, and No Target hides the calorie ring and shows plain totals.</p>
+          <p class="muted-text">How your calorie target is set. Calculator estimates it from your profile and activity, Manual is a number you type, and No target hides the calorie ring and shows plain totals.</p>
           <div class="segmented segmented-fill" id="calorieModeSegmented" role="radiogroup" aria-label="Calorie target">
             <button type="button" data-calorie-mode="calc" role="radio">Calculator</button>
             <button type="button" data-calorie-mode="manual" role="radio">Manual</button>
-            <button type="button" data-calorie-mode="none" role="radio">No Target</button>
+            <button type="button" data-calorie-mode="none" role="radio">No target</button>
           </div>
 
           <div class="card card-list" id="nutritionCalcCard">
@@ -399,6 +398,7 @@
               <div class="field">
                 <span class="field-label">Activity level</span>
                 <select id="nutritionActivityLevel" aria-label="Activity level"></select>
+                <span class="muted-text field-hint" id="nutritionActivityHint"></span>
               </div>
               <div class="field">
                 <span class="field-label">Goal</span>
