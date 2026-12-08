@@ -240,7 +240,7 @@
   // Habits and daily reps live in the Daily area (Log, History, Manage); everything else is Workout.
   const isDailyEx = (ex) => !!ex && F.isHabitLike(ex);
   const isDailyEntry = (en) => isDailyEx(exerciseById(en.exerciseId));
-  const SECTION_LABELS = { goal: 'Goals', daily: 'Daily targets', accessory: 'Other exercises' };
+  const SECTION_LABELS = { goal: 'On Home', daily: 'Daily', accessory: 'Log only' };
 
   // A habit has no weight or reps: it is done `goal` times a day and logged with
   // one tap. `repeat` sets how often it falls due.
@@ -901,7 +901,7 @@
   }
 
   // One choice for how calories are set: Calculator = nutritionCalc.enabled,
-  // Manual = a calories goal with the calculator off, No Target = neither.
+  // Manual = a calories goal with the calculator off, No target = neither.
   function calorieMode() {
     if (state.settings.nutritionCalc.enabled) return 'calc';
     return macroGoalInfo('calories').enabled ? 'manual' : 'none';
@@ -943,7 +943,7 @@
 
   function fmtMacroValue(key, v) {
     if (v == null) return '—';
-    return `${Math.round(v)}${MACRO_UNITS[key] || ''}`;
+    return `${Math.round(v).toLocaleString()}${MACRO_UNITS[key] || ''}`;
   }
 
   // Short summary such as "520 cal, 40g protein" for an entry or day total.
@@ -1148,14 +1148,15 @@
     else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); }
   }
 
-  // `tall` is for full detail screens (exercise, tracker, food); see
-  // `.is-detail-sheet` in styles.css.
+  // `tall` marks full detail screens (exercise, tracker, food). They size to their content
+  // like any sheet; keepSheetHeight() stops one shrinking when its content changes.
   function openModal(html, { tall = false, split = false } = {}) {
     sheetRepaint = null;
     // Opening a modal over an open one replaces its content, so Back still sees one level.
     const wasOpen = !modalRoot().hidden;
     const sheet = modalSheet();
     sheet.style.transform = '';
+    sheet.style.minHeight = '';
     sheet.classList.remove('is-dragging');
     sheet.classList.toggle('is-detail-sheet', tall);
     sheet.classList.toggle('is-split-sheet', split);
@@ -2482,7 +2483,6 @@
   function trackerMiniHtml(t) {
     const list = measurementsFor(t.id).slice().sort((a, b) => (a.date + a.id).localeCompare(b.date + b.id));
     const last = list[list.length - 1];
-    const loggedToday = list.some((m) => m.date === todayISO());
     const insights = (t.id === BODY_WEIGHT_TRACKER_ID && state.settings.showWeightInsights) ? weightInsights() : null;
     let delta = '';
     if (insights && insights.trend) {
@@ -2492,10 +2492,10 @@
     return `
       <div class="card home-mini" data-tracker-id="${t.id}">
         <div class="mini-head"><span class="mini-label">${escapeHtml(t.name)}</span></div>
-        <div class="mini-value">${last ? fmtTrackerValue(t, last.value) : '—'}</div>
+        <div class="mini-value">${last ? fmtTrackerValue(t, last.value) : '—'}${last && last.date !== todayISO() ? `<span class="mini-date">${chartDay(last.date)}</span>` : ''}</div>
         ${sparklineHtml(list.slice(-9).map((m) => m.value))}
         ${delta}
-        <button type="button" class="btn btn-secondary btn-sm" data-action="log-tracker-prompt">${loggedToday ? 'Log again' : 'Log'}</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-action="log-tracker-prompt">Log</button>
       </div>`;
   }
 
@@ -2542,8 +2542,11 @@
 
   function renderMiniGrid() {
     const on = homeSectionOn('mini');
-    const water = on && domainTracked('water') && state.water.cups.length > 0;
-    const trackers = on && domainTracked('measurements') ? activeTrackers().filter((t) => t.showOnDashboard !== false) : [];
+    // A tile steps back after QUIET_DAYS without an entry, the same rule as Progress; one never
+    // logged stays so there is somewhere to start.
+    const quiet = (dates) => { const last = dates.reduce((m, d) => (d > m ? d : m), ''); return !!last && dayGap(last, todayISO()) >= QUIET_DAYS; };
+    const water = on && domainTracked('water') && state.water.cups.length > 0 && !quiet(state.waterEntries.map((w) => w.date));
+    const trackers = on && domainTracked('measurements') ? activeTrackers().filter((t) => t.showOnDashboard !== false && !quiet(measurementsFor(t.id).map((m) => m.date))) : [];
     const wrap = document.getElementById('miniGrid');
     wrap.hidden = !(water || trackers.length);
     wrap.innerHTML = (water ? waterMiniHtml() : '') + trackers.map(trackerMiniHtml).join('');
@@ -2994,6 +2997,8 @@
       const pace = cardioSeries(ex, 'pace');
       if (dist.length) { const b = pick(dist, (x, y) => x.raw > y.raw); out.push({ label: 'Longest', sub: fmtDateShort(b.date), value: fmtDistance(b.raw) }); }
       if (pace.length) { const b = pick(pace, (x, y) => x.raw < y.raw); out.push({ label: 'Fastest pace', sub: fmtDateShort(b.date), value: fmtPace(b.raw) }); }
+      const timed = entriesFor(ex.id).filter((e) => e.duration > 0);
+      if (!dist.length && timed.length) { const b = pick(timed, (x, y) => x.duration > y.duration); out.push({ label: 'Longest session', sub: fmtDateShort(b.date), value: fmtDuration(b.duration) }); }
     }
     return out;
   }
@@ -3043,7 +3048,7 @@
       const note = `${workoutGoalOn() ? 'Workout fills with a lift, a run, or one Daily item at its full target. Less than that shows as partly done. ' : ''}A weekly habit only gets a square on the days it is due. Today stays open until midnight.`;
       body.innerHTML = aboutNoteHtml(note) + chartCardHtml(card) + areaListHtml('Today', items.map((ex) => {
         const p = todayProgressOf(ex);
-        return { id: ex.id, icon: exerciseIconHtml(ex, true), name: exerciseLabelHtml(ex), value: p.pct == null ? '' : `${p.curText} ${p.goalText}` };
+        return { id: ex.id, icon: exerciseIconHtml(ex, true), name: exerciseLabelHtml(ex), value: p.pct == null ? '' : `${p.curText}<span class="muted-text"> ${p.goalText}</span>` };
       }));
       wireAreaList(body, (id) => openExerciseDetail(id, { label: 'Daily', run: openDailyCharts }));
       wireChartCards(body, [card]);
@@ -3648,14 +3653,14 @@
     const hit = goal ? pts.filter((p) => p.value >= goal).length : 0;
     return {
       id: 'protein', name: 'Protein',
-      sub: goal ? `Goal hit on ${hit} of ${plural(pts.length, 'day')}, average ${Math.round(avg)} g` : `Average ${Math.round(avg)} g a day`,
+      sub: goal ? `Goal hit on ${hit} of ${plural(pts.length, 'day')}, average ${Math.round(avg)}g` : `Average ${Math.round(avg)}g a day`,
       plot: `<div class="is-food">${Charts.line({
-        from: rangeFrom(), to: todayISO(), dots: pts, avg: week, goal, goalText: goal ? `Goal ${Math.round(goal)} g` : '', height: 116, format: (v) => String(Math.round(v)),
-        tipRows: (d) => [['protein', `${Math.round(byDate[d])} g`, 'dot food'], ['7-day average', `${Math.round(weekBy[d])} g`, 'line food']],
+        from: rangeFrom(), to: todayISO(), dots: pts, avg: week, goal, goalText: goal ? `Goal ${Math.round(goal)}g` : '', height: 116, format: (v) => String(Math.round(v)),
+        tipRows: (d) => [['protein', `${Math.round(byDate[d])}g`, 'dot food'], ['7-day average', `${Math.round(weekBy[d])}g`, 'line food']],
         label: `Protein per full day over ${rangeInfo()[3]}, average ${Math.round(avg)} grams`,
       })}</div>`,
       legend: keyItem('dt food', 'Days') + keyItem('ln food', '7-day average'),
-      table: { head: ['Date', 'Protein', '7-day avg'], rows: pts.map((p) => [chartDay(p.date), `${Math.round(p.value)} g`, `${Math.round(weekBy[p.date])} g`]) },
+      table: { head: ['Date', 'Protein', '7-day avg'], rows: pts.map((p) => [chartDay(p.date), `${Math.round(p.value)}g`, `${Math.round(weekBy[p.date])}g`]) },
     };
   }
 
@@ -3676,7 +3681,7 @@
     return {
       id: 'macros', name: 'Where calories came from', sub: `Last 7 days, ${plural(days.size, 'day')} logged`,
       plot: `<div class="split-bar" role="img" aria-label="${parts.map((p) => `${p.label} ${p.pct}%`).join(', ')}">${parts.map((p) => `<span class="${p.cls}" style="flex:${Math.max(p.pct, 1)} 1 0"></span>`).join('')}</div>
-        <div class="split-key">${parts.map((p) => `<div><span class="split-name"><i class="sw ${p.cls}"></i>${p.label}</span><b>${p.pct}%</b><span class="muted-text">${Math.round(p.g)} g a day</span></div>`).join('')}</div>`,
+        <div class="split-key">${parts.map((p) => `<div><span class="split-name"><i class="sw ${p.cls}"></i>${p.label}</span><b>${p.pct}%</b><span class="muted-text">${Math.round(p.g)}g a day</span></div>`).join('')}</div>`,
       table: { head: ['Macro', 'g a day', 'Share'], rows: parts.map((p) => [p.label, String(Math.round(p.g)), `${p.pct}%`]) },
     };
   }
@@ -3809,13 +3814,20 @@
       <div class="modal-title-row"><h2 class="title-with-icon">${iconHtml}${title}</h2><button class="modal-close" data-action="close-modal" aria-label="Close">${CLOSE_ICON_SVG}</button></div>
       <div class="chart-sheet" id="chartSheetBody"></div>`, { tall: true });
     const body = modalSheet().querySelector('#chartSheetBody');
-    const repaint = () => { Charts.setWidth(chartWidthIn(body)); paint(body, repaint); };
+    const repaint = () => { keepSheetHeight(); Charts.setWidth(chartWidthIn(body)); paint(body, repaint); };
     sheetRepaint = repaint;
     repaint();
   }
 
   function renderProgress() {
     renderProgressCharts();
+  }
+
+  // A sheet that is open grows with its content but never shrinks under the thumb, so
+  // switching a chart range does not make it jump.
+  function keepSheetHeight() {
+    const sheet = modalSheet();
+    if (sheet.offsetHeight) sheet.style.minHeight = `${sheet.offsetHeight}px`;
   }
 
   // Daily {date, value} points for one macro, for the Food detail Trend chart.
@@ -4104,13 +4116,21 @@
   function equipmentLabel(id) { return EQUIPMENT[id] ? EQUIPMENT[id].label : ''; }
   // The name to show for an exercise: with its equipment for a catalog variant,
   // otherwise just its own name.
+  // The equipment shown after a name, for movements that come in more than one.
+  function labelEquipment(ex) {
+    const mv = ex.catalogId && Object.hasOwn(MOVEMENTS, ex.catalogId) && MOVEMENTS[ex.catalogId];
+    return ex.equipment && mv && mv.equipment.length > 1 && ex.equipment !== 'bodyweight' ? equipmentLabel(ex.equipment) : '';
+  }
   function exerciseLabel(ex) {
     if (!ex) return '';
-    const mv = ex.catalogId && Object.hasOwn(MOVEMENTS, ex.catalogId) && MOVEMENTS[ex.catalogId];
-    const eq = ex.equipment && mv && mv.equipment.length > 1 && ex.equipment !== 'bodyweight' && equipmentLabel(ex.equipment);
+    const eq = labelEquipment(ex);
     return eq ? `${ex.name} · ${eq}` : ex.name;
   }
-  function exerciseLabelHtml(ex) { return escapeHtml(exerciseLabel(ex)); }
+  function exerciseLabelHtml(ex) {
+    if (!ex) return '';
+    const eq = labelEquipment(ex);
+    return eq ? `${escapeHtml(ex.name)}&nbsp;·&nbsp;${escapeHtml(eq)}` : escapeHtml(ex.name);
+  }
   const normName = (s) => (s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
   function variantRecord(movId, eq) {
@@ -4774,15 +4794,17 @@
     const head = document.getElementById('logExerciseHead');
     const ex = exerciseById(document.getElementById('logExercise').value);
     if (!ex) { head.innerHTML = ''; return; }
+    // The equipment chips below name the variant, so the title is just the movement.
+    const variants = variantChipsHtml(ex);
     head.innerHTML = `
       ${exerciseIconHtml(ex)}
       <div class="log-head-main">
         <div class="log-head-label">Logging</div>
-        <div class="log-head-name">${exerciseLabelHtml(ex)}</div>
+        <div class="log-head-name">${variants ? escapeHtml(ex.name) : exerciseLabelHtml(ex)}</div>
         <div class="entry-row-sub">${escapeHtml(exercisePickSub(ex, lastEntryMap()))}</div>
       </div>
       <button type="button" class="btn btn-secondary btn-sm" id="logChangeBtn">Change</button>
-      ${variantChipsHtml(ex)}`;
+      ${variants}`;
     head.querySelectorAll('[data-variant]').forEach((btn) => btn.addEventListener('click', () => {
       const mv = MOVEMENTS[ex.catalogId]; const eq = btn.dataset.variant;
       let target = variantRecord(mv.id, eq) || legacyVariantMatch(mv, eq);
@@ -4862,11 +4884,13 @@
         <div class="form-card">
           <div class="field"><span class="field-label">Show</span><div class="f-chips is-wrap" id="pickerShow" role="radiogroup" aria-label="Show">${(c.shows || PICKER_SHOWS).map(([v, label, n]) => chipHtml(v, label, n == null ? null : n, c.show === v)).join('')}</div></div>
           ${c.groups.length > 1 ? `<div class="field"><span class="field-label">${c.groupLabel}</span><div class="f-chips is-wrap" id="pickerGroup" role="radiogroup" aria-label="${c.groupLabel}">${chipHtml('all', 'All', null, c.group === 'all')}${c.groups.map(([v, label, n]) => chipHtml(v, label, n, c.group === v)).join('')}</div></div>` : ''}
+          ${c.sorts ? `<div class="field"><span class="field-label">Sort by</span><div class="f-chips is-wrap" id="pickerSort" role="radiogroup" aria-label="Sort by">${c.sorts.map(([v, label]) => chipHtml(v, label, null, c.sort === v)).join('')}</div></div>` : ''}
           <button type="button" class="btn btn-primary btn-block" data-action="close-modal">Done</button>
         </div>`);
       const on = (id, apply) => { const el = document.getElementById(id); if (el) el.addEventListener('click', (ev) => { const b = ev.target.closest('[data-chip]'); if (b) { apply(b.dataset.chip); paint(); } }); };
       on('pickerShow', (v) => c.set(v, 'all'));
       on('pickerGroup', (v) => c.set(c.show, v));
+      on('pickerSort', (v) => c.setSort(v));
     };
     paint();
   }
@@ -4900,7 +4924,7 @@
 
   const manageEx = { query: '', filter: 'used', open: {} };
   // 'used' is the default: logged, starred or with a goal. The catalog fills All.
-  const MANAGE_EX_FILTERS = [['used', 'In use'], ['all', 'All'], ['goal', 'Goals'], ['accessory', 'Other']];
+  const MANAGE_EX_FILTERS = [['used', 'In use'], ['all', 'All'], ['goal', 'On Home'], ['accessory', 'Log only']];
   function manageExMatchesFilter(ex, f) {
     if (f === 'used') return isFavoriteExercise(ex) || sectionOf(ex) === 'goal' || entriesFor(ex.id).length > 0;
     return f === 'all' || sectionOf(ex) === f;
@@ -4919,6 +4943,14 @@
           <button class="icon-btn" data-action="edit-exercise" data-id="${ex.id}" aria-label="Edit">${EDIT_ICON_SVG}</button>
         </div>
         ${ex.archived || !star ? '' : starButtonHtml('data-fav', ex.id, isFavoriteExercise(ex))}
+      </div>`;
+  }
+
+  // A collapsible group in a Manage list: header with a count, then its rows when open.
+  function manageGroupHtml(s, open, rowHtml) {
+    return `<div class="g-sec">
+        <button type="button" class="g-head" data-sec="${s.key}" aria-expanded="${open}">${uiIcon(open ? 'chevron-down' : 'chevron-right')}<span>${s.label}</span><span class="n">${s.items.length}</span></button>
+        ${open ? `<div class="g-list">${s.items.map(rowHtml).join('')}</div>` : ''}
       </div>`;
   }
 
@@ -4955,13 +4987,7 @@
       return key === 'pinned' || totalActive <= 12;
     };
 
-    const html = sections.filter((s) => s.items.length).map((s) => {
-      const open = isOpen(s.key);
-      return `<div class="g-sec">
-        <button type="button" class="g-head" data-sec="${s.key}" aria-expanded="${open}">${uiIcon(open ? 'chevron-down' : 'chevron-right')}<span>${s.label}</span><span class="n">${s.items.length}</span></button>
-        ${open ? `<div class="g-list">${s.items.map(manageExRowHtml).join('')}</div>` : ''}
-      </div>`;
-    }).join('');
+    const html = sections.filter((s) => s.items.length).map((s) => manageGroupHtml(s, isOpen(s.key), (ex) => manageExRowHtml(ex))).join('');
     wrap.innerHTML = html
       ? `<div class="card org-card">${html}</div>`
       : `<div class="card org-card"><p class="muted-text org-empty">${state.exercises.some((e) => !isDailyEx(e)) ? 'No exercises match.' : 'No exercises yet.'}</p></div>`;
@@ -4999,25 +5025,33 @@
 
   // Manage > Daily: every habit and daily rep target, split into Habits, Daily reps and
   // Archived. Editing, archiving and the catalog work as they do for exercises.
+  const manageDailyOpen = {};
   function renderDailyManageList() {
     if (!renderDomainTrackToggle('daily')) return;
     const wrap = document.getElementById('dailyManageList');
     const items = state.exercises.filter(isDailyEx);
-    const block = (label, list) => list.length ? `
-      <div class="manage-group-label">${label} · ${list.length}</div>
-      <div class="card org-card"><div class="g-list">${list.map((ex) => manageExRowHtml(ex, { star: false })).join('')}</div></div>` : '';
     const byName = (a, b) => a.name.localeCompare(b.name);
     const live = items.filter((e) => !e.archived);
+    const sections = [
+      { key: 'habits', label: 'Habits', items: live.filter((e) => e.kind === 'habit').sort(byName) },
+      { key: 'reps', label: 'Daily reps', items: live.filter((e) => e.kind !== 'habit').sort(byName) },
+      { key: 'archived', label: 'Archived', items: items.filter((e) => e.archived).sort(byName) },
+    ].filter((s) => s.items.length);
+    const isOpen = (key) => (key in manageDailyOpen ? manageDailyOpen[key] : key !== 'archived');
     wrap.innerHTML = items.length
-      ? block('Habits', live.filter((e) => e.kind === 'habit').sort(byName)) +
-        block('Daily reps', live.filter((e) => e.kind !== 'habit').sort(byName)) +
-        block('Archived', items.filter((e) => e.archived).sort(byName))
+      ? `<div class="card org-card">${sections.map((s) => manageGroupHtml(s, isOpen(s.key), (ex) => manageExRowHtml(ex, { star: false }))).join('')}</div>`
       : `<div class="card org-card"><p class="muted-text org-empty">Nothing here yet. Add a habit like Creatine or Stretching, or a daily rep target like Push-ups.</p></div>`;
   }
 
   function wireManageDaily() {
-    document.querySelectorAll('#manageDailyPanel [data-action="add-daily"]').forEach((btn) => btn.addEventListener('click', () => openExerciseForm(null, { kind: 'habit', section: 'daily' })));
+    document.querySelectorAll('#manageDailyPanel [data-action="add-daily"]').forEach((btn) => btn.addEventListener('click', () => openExerciseForm(null, { section: 'daily' })));
     document.getElementById('dailyManageList').addEventListener('click', (ev) => {
+      const head = ev.target.closest('[data-sec]');
+      if (head) {
+        manageDailyOpen[head.dataset.sec] = head.getAttribute('aria-expanded') !== 'true';
+        renderDailyManageList();
+        return;
+      }
       const edit = ev.target.closest('[data-action="edit-exercise"]');
       if (edit) { openExerciseForm(edit.dataset.id); return; }
       const un = ev.target.closest('[data-action="unarchive-exercise"]');
@@ -5555,7 +5589,7 @@
       if (check) { check.addEventListener('click', () => { if (dailyComplete(ex)) openExerciseDetail(exId); else logHabit(exId); }); return; }
       row.querySelector('.glance-btn').addEventListener('click', () => openLogFor(exId));
     });
-    panel.querySelector('[data-action="add-daily"]').addEventListener('click', () => openExerciseForm(null, { kind: 'habit', section: 'daily' }));
+    panel.querySelector('[data-action="add-daily"]').addEventListener('click', () => openExerciseForm(null, { section: 'daily' }));
   }
 
   // Redraw the selected Log form and the shared "Recent entries" list.
@@ -5832,29 +5866,27 @@
     const food = editing ? savedFoodById(foodId) : null;
     const seed = food || prefill || null;
     let selectedCategory = (seed && seed.category) || 'other';
-    let selectedFavorite = !!(food && food.favorite);
     openModal(`
       <div class="modal-title-row"><h2>${editing ? 'Edit food' : 'Add a food'}</h2><button class="modal-close" data-action="close-modal" aria-label="Close">${CLOSE_ICON_SVG}</button></div>
       <div class="form-card">
         ${nameIconHtml({ iconId: 'savedFoodIcon', inputId: 'savedFoodName', value: seed && seed.name, placeholder: 'e.g. Chicken breast, 6oz', maxlength: 60 })}
         <label class="field"><span class="field-label">Serving <span class="muted-text">(optional)</span></span>
           <input type="text" id="savedFoodServing" maxlength="40" placeholder="e.g. 1 cup, 100 g, 1 medium" value="${escapeHtml((seed && seed.serving) || '')}" autocomplete="off" />
-          <span class="muted-text field-hint">The numbers below are for one serving. You pick how many when you log it.</span></label>
+          <span class="muted-text field-hint">You pick how many servings when you log it.</span></label>
         <div class="field">
           <span class="field-label">Category</span>
           <div class="segmented" id="savedFoodCategorySegmentedForm" role="radiogroup" aria-label="Category">
             ${SAVED_FOOD_CATEGORIES.map((c) => `<button type="button" data-category="${c.value}" role="radio">${c.label}</button>`).join('')}
           </div>
         </div>
-        <div class="card card-list"><div class="setting-row">
-          <span>Favorite<span class="muted-text">Shows under Favorites when you log a food</span></span>
-          ${switchHtml('id="savedFoodFavorite"', 'Favorite', selectedFavorite)}
-        </div></div>
-        ${trackedMacroKeys().map((k) => {
-          return `
-        <label class="field"><span class="field-label">${MACRO_LABELS[k]}${MACRO_UNITS[k] ? ` (${MACRO_UNITS[k]})` : ''} <span class="muted-text">(optional)</span></span>
-          <input type="number" step="any" min="0" id="savedFood_${k}" value="${seed && seed[k] != null ? seed[k] : ''}" /></label>`;
-        }).join('')}
+        <div class="field">
+          <span class="field-label">Per serving <span class="muted-text">(fill in what you know)</span></span>
+          <div class="field-pair">
+            ${trackedMacroKeys().map((k) => `
+            <label class="field"><span class="field-label">${MACRO_LABELS[k]}${MACRO_UNITS[k] ? ` (${MACRO_UNITS[k]})` : ''}</span>
+              <input type="number" step="any" min="0" inputmode="decimal" id="savedFood_${k}" value="${seed && seed[k] != null ? seed[k] : ''}" /></label>`).join('')}
+          </div>
+        </div>
         <button type="button" class="btn btn-primary btn-block" id="saveSavedFoodBtn">${editing ? 'Save changes' : 'Save food'}</button>
         ${editing ? `<button type="button" class="btn-text-danger" id="deleteSavedFoodBtn">Delete saved food</button>` : ''}
       </div>
@@ -5870,10 +5902,6 @@
     document.querySelectorAll('#savedFoodCategorySegmentedForm button').forEach((btn) => {
       btn.addEventListener('click', () => setCategoryUI(btn.dataset.category));
     });
-    document.getElementById('savedFoodFavorite').addEventListener('click', (ev) => {
-      selectedFavorite = !selectedFavorite;
-      ev.currentTarget.setAttribute('aria-checked', String(selectedFavorite));
-    });
     document.getElementById('saveSavedFoodBtn').addEventListener('click', () => {
       const name = document.getElementById('savedFoodName').value.trim();
       if (!name) { toast('Give it a name.'); return; }
@@ -5888,13 +5916,12 @@
       if (editing) {
         food.name = name;
         food.category = selectedCategory;
-        food.favorite = selectedFavorite;
         const serving = document.getElementById('savedFoodServing').value.trim();
         if (serving) food.serving = serving; else delete food.serving;
         Object.assign(food, values);
         if (iconField.value()) food.icon = iconField.value(); else delete food.icon;
       } else {
-        state.food.savedFoods.push({ id: genId('savedfood'), name, category: selectedCategory, favorite: selectedFavorite, ...values, ...(document.getElementById('savedFoodServing').value.trim() && { serving: document.getElementById('savedFoodServing').value.trim() }), ...(iconField.value() && { icon: iconField.value() }) });
+        state.food.savedFoods.push({ id: genId('savedfood'), name, category: selectedCategory, favorite: false, ...values, ...(document.getElementById('savedFoodServing').value.trim() && { serving: document.getElementById('savedFoodServing').value.trim() }), ...(iconField.value() && { icon: iconField.value() }) });
       }
       if (!save()) return;
       closeModal();
@@ -5965,14 +5992,14 @@
   function glanceMeter(pct, fillClass = '') {
     return `<div class="meter meter-sm"><div class="meter-fill${fillClass}" style="--fill:${Math.max(0, Math.min(100, pct))}%"></div></div>`;
   }
-  function glanceHtml({ eyebrow, value, unit, empty, row2 }) {
+  function glanceHtml({ eyebrow, value, unit, empty, row2, action }) {
     return `
       <div class="lg-r1">
         <div class="lg-ev"><span class="lg-eb">${eyebrow}</span>${empty ? '<span class="lg-v is-empty">None yet</span>' : `<span class="lg-v">${value} <span class="lg-u">${unit}</span></span>`}</div>
+        ${action ? `<button type="button" class="btn btn-secondary btn-sm" data-glance-link>${action}</button>` : ''}
       </div>
       <div class="lg-r2">${row2}</div>`;
   }
-  const glanceLink = (text) => `<button type="button" class="link-btn" data-glance-link>${text}</button>`;
 
   function workoutGlance() {
     const dates = new Set(state.entries.filter((e) => !isDailyEntry(e)).map((e) => e.date));
@@ -6002,7 +6029,7 @@
     const latest = list[list.length - 1];
     const base = { eyebrow: escapeHtml(t.name) };
     if (!latest) {
-      return { html: glanceHtml({ ...base, empty: true, row2: `${glanceMeter(0)}<span class="lg-tx">Log your first entry to start</span>${glanceLink(t.goal != null ? 'Goal' : 'Set goal')}` }), link: () => openTrackerForm(t.id) };
+      return { html: glanceHtml({ ...base, empty: true, row2: `${glanceMeter(0)}<span class="lg-tx">Log your first entry to start</span>`, action: t.goal != null ? 'Edit goal' : 'Set goal' }), link: () => openTrackerForm(t.id, { goalOnly: true }) };
     }
     let row2;
     if (t.kind === 'sleep') {
@@ -6016,8 +6043,8 @@
       row2 = `<span class="lg-tx">Last: ${relDay(latest.date)}</span>`;
     }
     return {
-      html: glanceHtml({ ...base, value: trackerDisplayFromCanonical(t, latest.value), unit: trackerUnitLabel(t), row2: row2 + glanceLink(t.goal != null ? 'Goal' : 'Set goal') }),
-      link: () => openTrackerForm(t.id),
+      html: glanceHtml({ ...base, value: trackerDisplayFromCanonical(t, latest.value), unit: trackerUnitLabel(t), row2, action: t.goal != null ? 'Edit goal' : 'Set goal' }),
+      link: () => openTrackerForm(t.id, { goalOnly: true }),
     };
   }
   function waterGlance() {
@@ -6028,7 +6055,7 @@
     const status = !goal ? 'No daily goal' : total >= goal ? 'Goal met' : `${show(goal - total)} to go of ${show(goal)} ${unit}`;
     return {
       html: glanceHtml({ eyebrow: 'Today', value: show(total), unit,
-        row2: `${goal ? glanceMeter((total / goal) * 100, total >= goal ? ' is-complete' : '') : ''}<span class="lg-tx">${status}</span>${glanceLink(goal ? 'Goal' : 'Set goal')}` }),
+        row2: `${goal ? glanceMeter((total / goal) * 100, total >= goal ? ' is-complete' : '') : ''}<span class="lg-tx">${status}</span>`, action: goal ? 'Edit goal' : 'Set goal' }),
       link: () => openManageCategory('water'),
     };
   }
@@ -6040,7 +6067,7 @@
     const status = goal == null ? 'No calorie target' : eaten > goal ? `${fmt(eaten - goal)} over ${fmt(goal)}` : `${fmt(goal - eaten)} left of ${fmt(goal)}`;
     return {
       html: glanceHtml({ eyebrow: 'Today', value: fmt(eaten), unit: 'kcal',
-        row2: `${goal != null ? glanceMeter((eaten / goal) * 100, eaten > goal ? ' is-over' : '') : ''}<span class="lg-tx">${status}</span>${glanceLink('Day')}` }),
+        row2: `${goal != null ? glanceMeter((eaten / goal) * 100, eaten > goal ? ' is-over' : '') : ''}<span class="lg-tx">${status}</span>`, action: 'Details' }),
       link: () => openFoodDetail(),
     };
   }
@@ -6207,7 +6234,8 @@
     document.getElementById('logFoodCreateBtn').addEventListener('click', () => openSavedFoodForm(null));
   }
 
-  const foodManage = { query: '', filter: 'all', sort: 'recent', showAll: false };
+  const foodManage = { query: '', show: 'all', cat: 'all', sort: 'recent', showAll: false };
+  const FOOD_SORTS = [['recent', 'Recently used'], ['az', 'A–Z']];
 
   function savedFoodRowHtml(food) {
     return `
@@ -6227,9 +6255,9 @@
   function renderSavedFoodManageList() {
     const wrap = document.getElementById('savedFoodManageList');
     const foods = state.food.savedFoods;
-    const tools = ['foodManageSearch', 'foodManageChips', 'foodSortLabel'].map((id) => document.getElementById(id).closest('.search, .f-scroll, .sortrow'));
-    tools.forEach((el) => { el.hidden = foods.length === 0; });
+    document.getElementById('foodManageSearch').closest('.search-row').hidden = foods.length === 0;
     if (!foods.length) {
+      syncPickerFilter('foodManage', null);
       wrap.innerHTML = '<p class="muted-text">No saved foods yet. Look a food up once, save it here, then log it in one tap from Log > Food.</p>';
       return;
     }
@@ -6238,13 +6266,14 @@
     const favCount = queried.filter((f) => f.favorite).length;
     const counts = {};
     queried.forEach((f) => { const c = f.category || 'other'; counts[c] = (counts[c] || 0) + 1; });
-    if ((foodManage.filter === 'fav' && !favCount) || (foodManage.filter !== 'all' && foodManage.filter !== 'fav' && !counts[foodManage.filter])) foodManage.filter = 'all';
-    setChips(document.getElementById('foodManageChips'),
-      chipHtml('all', 'All', queried.length, foodManage.filter === 'all') +
-      (favCount ? chipHtml('fav', '★ Favorites', favCount, foodManage.filter === 'fav') : '') +
-      SAVED_FOOD_CATEGORIES.filter((c) => counts[c.value]).map((c) => chipHtml(c.value, SAVED_FOOD_CHIP_LABELS[c.value], counts[c.value], foodManage.filter === c.value)).join(''));
+    if (foodManage.show === 'fav' && !favCount) foodManage.show = 'all';
+    if (foodManage.cat !== 'all' && !counts[foodManage.cat]) foodManage.cat = 'all';
+    foodManage.shows = [['all', 'All', queried.length], ...(favCount ? [['fav', 'Favorites', favCount]] : [])];
+    foodManage.groups = SAVED_FOOD_CATEGORIES.filter((c) => counts[c.value]).map((c) => [c.value, SAVED_FOOD_CHIP_LABELS[c.value], counts[c.value]]);
+    const catLabel = foodManage.cat === 'all' ? '' : SAVED_FOOD_CHIP_LABELS[foodManage.cat];
+    syncPickerFilter('foodManage', [foodManage.show === 'fav' ? 'Favorites' : '', catLabel].filter(Boolean).join(' · ') || null);
 
-    let visible = queried.filter((f) => foodManage.filter === 'all' || (foodManage.filter === 'fav' ? f.favorite : (f.category || 'other') === foodManage.filter));
+    let visible = queried.filter((f) => (foodManage.show !== 'fav' || f.favorite) && (foodManage.cat === 'all' || (f.category || 'other') === foodManage.cat));
     const lastUsed = savedFoodLastUsedMap();
     visible = visible.slice().sort((a, b) => {
       if (foodManage.sort === 'recent') {
@@ -6253,9 +6282,7 @@
       }
       return a.name.localeCompare(b.name);
     });
-    document.getElementById('foodSortLabel').innerHTML = `Sorted by <b>${foodManage.sort === 'recent' ? 'Recently used' : 'A–Z'}</b>`;
-
-    const filtering = !!q || foodManage.filter !== 'all';
+    const filtering = !!q || foodManage.show !== 'all' || foodManage.cat !== 'all';
     const limited = !filtering && !foodManage.showAll && visible.length > FOOD_LIST_LIMIT;
     const shown = limited ? visible.slice(0, FOOD_LIST_LIMIT) : visible;
     wrap.innerHTML = `<div class="card org-card flush">${shown.length
@@ -6265,18 +6292,13 @@
   }
 
   function wireManageFood() {
-    wireFScroll(document.getElementById('foodManageChips'));
     document.getElementById('foodManageSearch').addEventListener('input', (ev) => { foodManage.query = ev.target.value; renderSavedFoodManageList(); });
-    document.getElementById('foodManageChips').addEventListener('click', (ev) => {
-      const b = ev.target.closest('[data-chip]');
-      if (!b) return;
-      foodManage.filter = b.dataset.chip;
-      renderSavedFoodManageList();
-    });
-    document.getElementById('foodSortBtn').addEventListener('click', () => {
-      foodManage.sort = foodManage.sort === 'recent' ? 'az' : 'recent';
-      renderSavedFoodManageList();
-    });
+    wirePickerFilter('foodManage', () => ({
+      title: 'Filter foods', groupLabel: 'Type', shows: foodManage.shows, show: foodManage.show, group: foodManage.cat, groups: foodManage.groups || [],
+      sorts: FOOD_SORTS, sort: foodManage.sort,
+      set: (show, cat) => { foodManage.show = show; foodManage.cat = cat; renderSavedFoodManageList(); },
+      setSort: (sort) => { foodManage.sort = sort; renderSavedFoodManageList(); },
+    }));
     document.getElementById('savedFoodManageList').addEventListener('click', (ev) => {
       const star = ev.target.closest('[data-fav]');
       if (star) { toggleSavedFoodFavorite(star.dataset.fav); return; }
@@ -6763,7 +6785,7 @@
       <div class="item-page" id="itemBody"></div>`, { tall: true });
     const sheet = modalSheet();
     const body = sheet.querySelector('#itemBody');
-    const repaint = () => { Charts.setWidth(chartWidthIn(body)); paint(body, repaint); };
+    const repaint = () => { keepSheetHeight(); Charts.setWidth(chartWidthIn(body)); paint(body, repaint); };
     sheetRepaint = repaint;
     const back = sheet.querySelector('#itemBackBtn');
     if (back) back.addEventListener('click', () => { const b = itemBack; itemBack = null; b.run(); });
@@ -6970,90 +6992,125 @@
 
   // `preset` ({ kind, section }) only sets the starting choices of a new exercise; Manage > Daily
   // passes a habit.
+  const KIND_CHOICES = {
+    weight: ['Weighted lift', 'Sets, reps and weight, like a bench press'],
+    reps: ['Bodyweight', 'Reps or a timed hold, like push-ups or a plank'],
+    cardio: ['Cardio', 'Distance and time, like a run or a ride'],
+    habit: ['Habit', 'Something you check off, like creatine'],
+  };
+
+  // Adding starts with what it is, so the form after it only asks what that kind needs.
+  function openKindStep(preset = {}) {
+    const daily = preset.section === 'daily';
+    const kinds = daily ? ['habit', 'reps'] : ['weight', 'reps', 'cardio', 'habit'];
+    const hints = daily ? { reps: 'A rep target for each day, like push-ups' } : {};
+    openModal(`
+      <div class="modal-title-row"><h2>${daily ? 'Add to Daily' : 'What are you adding?'}</h2><button class="modal-close" data-action="close-modal" aria-label="Close">${CLOSE_ICON_SVG}</button></div>
+      <div class="form-card">
+        <div class="option-list" id="exKindStep">
+          ${kinds.map((k) => `
+          <button type="button" class="option-row" data-kind="${k}">
+            <span class="option-text"><span class="option-name">${KIND_CHOICES[k][0]}</span><br><span class="option-hint">${hints[k] || KIND_CHOICES[k][1]}</span></span>
+            ${CHEVRON_RIGHT_SVG}
+          </button>`).join('')}
+        </div>
+        <span class="muted-text field-hint">Or pick from the ready-made ${daily ? 'habits' : 'exercises'} in the catalog, with muscles and settings filled in.</span>
+        <button type="button" class="btn btn-secondary btn-block" id="exKindCatalogBtn">From catalog</button>
+      </div>
+    `);
+    document.querySelectorAll('#exKindStep .option-row').forEach((b) => b.addEventListener('click', () => openExerciseForm(null, { ...preset, kind: b.dataset.kind })));
+    document.getElementById('exKindCatalogBtn').addEventListener('click', () => openCatalogSheet(daily ? 'habits' : 'exercises'));
+  }
+
   function openExerciseForm(exId, preset, opts = {}) {
+    if (!exId && !(preset && preset.kind)) { openKindStep(preset || {}); return; }
     const editing = !!exId;
     const ex = editing ? exerciseById(exId) : null;
     const hasEntries = editing && entriesFor(exId).length > 0;
-    const kind = ex ? ex.kind : ((preset && preset.kind) || 'weight');
-    const section = ex ? sectionOf(ex) : ((preset && preset.section) || 'goal');
+    const kind = ex ? ex.kind : preset.kind;
+    const section = ex ? sectionOf(ex) : (preset.section || 'goal');
     const bodyRegion = ex ? (ex.bodyRegion || 'upper') : 'upper';
+    const nounOf = (k) => (k === 'habit' ? 'habit' : 'exercise');
+    const capital = (w) => w[0].toUpperCase() + w.slice(1);
 
     openModal(`
-      <div class="modal-title-row"><h2>${editing ? 'Edit exercise' : (preset && preset.kind === 'habit' ? 'Add to Daily' : 'Add exercise')}</h2><button class="modal-close" data-action="close-modal" aria-label="Close">${CLOSE_ICON_SVG}</button></div>
+      <div class="modal-title-row"><h2>${editing ? 'Edit' : 'Add'} ${nounOf(kind)}</h2><button class="modal-close" data-action="close-modal" aria-label="Close">${CLOSE_ICON_SVG}</button></div>
       <div class="form-card">
-        ${nameIconHtml({ iconId: 'exIcon', inputId: 'exName', value: ex && ex.name, placeholder: 'e.g. Overhead Press', maxlength: 60 })}
+        ${nameIconHtml({ iconId: 'exIcon', inputId: 'exName', value: ex && ex.name, placeholder: kind === 'habit' ? 'e.g. Creatine' : 'e.g. Overhead Press', maxlength: 60 })}
 
-        <div class="field">
-          <span class="field-label">Muscle group</span>
-          <div class="f-chips wrap" id="exGroupChips" role="radiogroup" aria-label="Muscle group">
-            ${EXERCISE_GROUPS.map(([g, label]) => chipHtml(g, label, null, false)).join('')}
-          </div>
-        </div>
+        <div class="field-stack" id="goalFieldWrap"></div>
 
-        <div class="field" id="exMusclesField" hidden>
-          <span class="field-label">Muscles worked</span>
-          <div class="muscle-line"><span id="exMusclesText"></span><button type="button" class="link-btn" id="exMusclesEdit" aria-expanded="false">Change</button></div>
-          <span class="muted-text field-hint" id="exMusclesHint"></span>
-          <div class="muscle-editor" id="exMusclesEditor" hidden>
-            <span class="field-label">Main muscles, a full set each</span>
-            <div class="f-chips wrap" id="exMusclesMain" role="group" aria-label="Main muscles"></div>
-            <span class="field-label">Helping muscles, half a set each</span>
-            <div class="f-chips wrap" id="exMusclesAlso" role="group" aria-label="Helping muscles"></div>
-            <button type="button" class="link-btn" id="exMusclesReset" hidden>Use the usual ones</button>
-          </div>
-        </div>
-
-        <div class="card card-list"><div class="setting-row">
-          <span>Favorite<span class="muted-text">Shows under Favorites and at the top of the exercise list</span></span>
-          ${switchHtml('id="exFavorite"', 'Favorite', false)}
-        </div><div class="setting-row" id="plateCalcRow" hidden>
-          <span>Plate calculator<span class="muted-text">A plates button beside the weight when you log a set</span></span>
-          ${switchHtml('id="exPlates"', 'Plate calculator', false)}
-        </div></div>
-
-        <div class="field">
-          <span class="field-label">Section</span>
-          <div class="segmented" id="exSectionSegmented" role="radiogroup">
-            <button type="button" data-section="goal" role="radio">Goal</button>
-            <button type="button" data-section="daily" role="radio">Daily target</button>
-            <button type="button" data-section="accessory" role="radio">Other</button>
+        <div class="field" id="exSectionField">
+          <span class="field-label">Where it shows</span>
+          <div class="segmented" id="exSectionSegmented" role="radiogroup" aria-label="Where it shows">
+            <button type="button" data-section="goal" role="radio">Home</button>
+            <button type="button" data-section="daily" role="radio">Daily</button>
+            <button type="button" data-section="accessory" role="radio">Log only</button>
           </div>
           <span class="muted-text field-hint" id="sectionHint"></span>
         </div>
 
-        <div class="field">
-          <span class="field-label">Type${hasEntries ? ' (locked: has logged entries)' : ''}</span>
-          <div class="option-list" id="exKindList" role="radiogroup">
-            ${[['weight', 'Weighted lift', 'Sets, reps and weight'], ['reps', 'Bodyweight reps', 'Reps per session'], ['cardio', 'Cardio', 'Distance and time'], ['habit', 'Habit', 'Done N times a day']].map(([k, name, hint]) => `
-            <button type="button" class="option-row" data-kind="${k}" role="radio" ${hasEntries && kind !== k ? 'disabled' : ''}>
-              <span class="option-text"><span class="option-name">${name}</span><br><span class="option-hint">${hint}</span></span>
-              <span class="option-radio"></span>
-            </button>`).join('')}
+        <div class="field" id="exMusclesField">
+          <span class="field-label" id="exMusclesLabel"></span>
+          <div class="value-line"><span id="exMusclesText"></span><button type="button" class="link-btn" id="exMusclesEdit" aria-expanded="false">Change</button></div>
+          <span class="muted-text field-hint" id="exMusclesHint"></span>
+          <div class="line-editor" id="exMusclesEditor" hidden>
+            <span class="field-label" id="exGroupLabel">Filed under</span>
+            <div class="f-chips wrap" id="exGroupChips" role="radiogroup" aria-label="Muscle group">
+              ${EXERCISE_GROUPS.map(([g, label]) => chipHtml(g, label, null, false)).join('')}
+            </div>
+            <div class="line-editor" id="exMusclesPick">
+              <span class="field-label">Main muscles, a full set each</span>
+              <div class="f-chips wrap" id="exMusclesMain" role="group" aria-label="Main muscles"></div>
+              <span class="field-label">Helping muscles, half a set each</span>
+              <div class="f-chips wrap" id="exMusclesAlso" role="group" aria-label="Helping muscles"></div>
+              <button type="button" class="link-btn" id="exMusclesReset" hidden>Use the usual ones</button>
+            </div>
           </div>
         </div>
 
-        <div class="field" id="bodyRegionField" hidden>
-          <span class="field-label">Move pattern <span class="muted-text">(sizes the suggested weight jump)</span></span>
-          <div class="segmented" id="exBodyRegionSegmented" role="radiogroup">
-            <button type="button" data-region="upper" role="radio">Upper body</button>
-            <button type="button" data-region="lower" role="radio">Lower body</button>
+        <details class="card card-list form-fold" id="exMoreFold">
+          <summary><span class="row-lead">More settings<span class="muted-text" id="exMoreSummary"></span></span>${CHEVRON_RIGHT_SVG}</summary>
+          <div class="setting-row" id="plateCalcRow">
+            <span>Plate calculator<span class="muted-text">A plates button beside the weight when you log a set</span></span>
+            ${switchHtml('id="exPlates"', 'Plate calculator', false)}
+          </div>
+          <div class="field" id="bodyRegionField">
+            <span class="field-label">Move pattern</span>
+            <div class="segmented" id="exBodyRegionSegmented" role="radiogroup" aria-label="Move pattern">
+              <button type="button" data-region="upper" role="radio">Upper body</button>
+              <button type="button" data-region="lower" role="radio">Lower body</button>
+            </div>
+            <span class="muted-text field-hint">Sets the size of the suggested weight jump.</span>
+          </div>
+          <div class="field" id="liftTypeField">
+            <label class="field-label" for="exStandard">Strength standard</label>
+            <select id="exStandard"></select>
+            <span class="muted-text field-hint">Used by the optional Strength level insight in Settings.</span>
+          </div>
+        </details>
+
+        <div class="field" id="exKindField">
+          <span class="field-label">Type</span>
+          <div class="value-line"><span id="exKindText"></span>${hasEntries ? '' : '<button type="button" class="link-btn" id="exKindEdit" aria-expanded="false">Change</button>'}</div>
+          <span class="muted-text field-hint" id="exKindHint"${hasEntries ? '' : ' hidden'}></span>
+          <div class="line-editor" id="exKindEditor" hidden>
+            <div class="option-list" id="exKindList" role="radiogroup" aria-label="Type">
+              ${Object.entries(KIND_CHOICES).map(([k, [name, hint]]) => `
+              <button type="button" class="option-row" data-kind="${k}" role="radio">
+                <span class="option-text"><span class="option-name">${name}</span><br><span class="option-hint">${hint}</span></span>
+                <span class="option-radio"></span>
+              </button>`).join('')}
+            </div>
           </div>
         </div>
 
-        <div class="field" id="liftTypeField" hidden>
-          <label class="field-label" for="exStandard">Strength standard <span class="muted-text">(for the optional "Strength level" insight in Settings)</span></label>
-          <select id="exStandard"></select>
-        </div>
-
-        <div id="goalFieldWrap"></div>
-
-        <button type="button" class="btn btn-primary btn-block" id="saveExerciseBtn">${editing ? 'Save changes' : 'Add exercise'}</button>
-        ${editing ? `<button type="button" class="btn btn-secondary btn-block" id="archiveToggleBtn">${ex.archived ? 'Unarchive exercise' : 'Archive exercise'}</button>` : ''}
-        ${editing ? `<button type="button" class="btn-text-danger" id="deleteExerciseBtn">Delete exercise permanently</button>` : ''}
+        <button type="button" class="btn btn-primary btn-block" id="saveExerciseBtn">${editing ? 'Save changes' : `Add ${nounOf(kind)}`}</button>
+        ${editing ? `<button type="button" class="btn btn-secondary btn-block" id="archiveToggleBtn"></button>` : ''}
+        ${editing ? `<button type="button" class="btn-text-danger" id="deleteExerciseBtn"></button>` : ''}
       </div>
     `);
 
-    if (opts.goalOnly) showGoalOnly();
     let selectedKind = kind;
     let selectedUnit = ex && ex.unit === 'time' ? 'time' : 'reps';
     let selectedSection = section;
@@ -7063,7 +7120,9 @@
     // new exercise follows its name/type until a chip is tapped.
     let selectedGroup = ex ? exerciseGroup(ex) : 'other';
     let groupTouched = !!ex;
-    let selectedFavorite = ex ? isFavoriteExercise(ex) : false;
+    // With no saved flag an exercise is a favorite because of its section (isFavoriteExercise),
+    // so saving keeps what it was when the form opened even if the section changes.
+    const wasFavorite = ex ? isFavoriteExercise(ex) : false;
     const paintGroup = () => document.querySelectorAll('#exGroupChips .f-chip').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.chip === selectedGroup)));
     const followGroup = () => {
       if (groupTouched) return;
@@ -7075,11 +7134,20 @@
     let ownMuscles = savedMuscles && savedMuscles.source === 'own' ? { primary: savedMuscles.primary, secondary: savedMuscles.secondary } : null;
     const formMuscles = () => ownMuscles || exerciseMuscles({ name: document.getElementById('exName').value, kind: selectedKind, group: selectedGroup, catalogId: ex && ex.catalogId });
     const MUSCLE_SOURCES = { catalog: 'From the catalog.', group: 'A guess from the muscle group.' };
+    // One line for the muscle group and the muscles; Change opens both. With sets per
+    // muscle switched off, or for cardio, it is just the group.
     function paintMuscles() {
-      document.getElementById('exMusclesField').hidden = !state.settings.showMuscleSets || !countsForMuscles({ kind: selectedKind });
+      const withMuscles = state.settings.showMuscleSets && countsForMuscles({ kind: selectedKind });
+      const groupLabel = EXERCISE_GROUP_LABELS[selectedGroup] || 'Other';
       const m = formMuscles();
-      document.getElementById('exMusclesText').textContent = musclesText(m);
-      document.getElementById('exMusclesHint').textContent = `${ownMuscles ? 'Your own pick.' : MUSCLE_SOURCES[m.source]} Sets per muscle counts a full set for the main muscles and half a set for the helping ones.`;
+      document.getElementById('exMusclesField').hidden = selectedKind === 'habit';
+      document.getElementById('exMusclesLabel').textContent = withMuscles ? 'Muscles' : 'Muscle group';
+      document.getElementById('exGroupLabel').hidden = !withMuscles;
+      document.getElementById('exMusclesPick').hidden = !withMuscles;
+      document.getElementById('exMusclesText').textContent = withMuscles ? musclesText(m) : groupLabel;
+      document.getElementById('exMusclesHint').textContent = withMuscles
+        ? `${ownMuscles ? 'Your own pick.' : MUSCLE_SOURCES[m.source]} Filed under ${groupLabel}. A full set counts for the main muscles, half for the helpers.`
+        : 'Groups it in your exercise lists.';
       const chips = (on) => MUSCLES.map(([id, label]) => `<button type="button" class="f-chip" role="checkbox" aria-checked="${on.includes(id)}" data-chip="${id}">${label}</button>`).join('');
       document.getElementById('exMusclesMain').innerHTML = chips(m.primary);
       document.getElementById('exMusclesAlso').innerHTML = chips(m.secondary);
@@ -7099,17 +7167,21 @@
     document.getElementById('exMusclesMain').addEventListener('click', pickMuscle('primary', 'secondary'));
     document.getElementById('exMusclesAlso').addEventListener('click', pickMuscle('secondary', 'primary'));
     document.getElementById('exMusclesReset').addEventListener('click', () => { ownMuscles = null; paintMuscles(); });
-    document.getElementById('exMusclesEdit').addEventListener('click', (ev) => {
-      const editor = document.getElementById('exMusclesEditor');
-      editor.hidden = !editor.hidden;
-      ev.currentTarget.setAttribute('aria-expanded', String(!editor.hidden));
-      ev.currentTarget.textContent = editor.hidden ? 'Change' : 'Done';
-    });
+    // A value line's Change opens its editor underneath and turns into Done.
+    const wireLineEditor = (btnId, editorId) => {
+      const btn = document.getElementById(btnId);
+      if (!btn) return;
+      btn.addEventListener('click', () => {
+        const editor = document.getElementById(editorId);
+        editor.hidden = !editor.hidden;
+        btn.setAttribute('aria-expanded', String(!editor.hidden));
+        btn.textContent = editor.hidden ? 'Change' : 'Done';
+      });
+    };
+    wireLineEditor('exMusclesEdit', 'exMusclesEditor');
+    wireLineEditor('exKindEdit', 'exKindEditor');
     document.querySelectorAll('#exGroupChips .f-chip').forEach((b) => b.addEventListener('click', () => { groupTouched = true; selectedGroup = b.dataset.chip; paintGroup(); paintMuscles(); }));
     document.getElementById('exName').addEventListener('input', () => { followGroup(); paintMuscles(); });
-    const favSwitch = document.getElementById('exFavorite');
-    favSwitch.setAttribute('aria-checked', String(selectedFavorite));
-    favSwitch.addEventListener('click', () => { selectedFavorite = !selectedFavorite; favSwitch.setAttribute('aria-checked', String(selectedFavorite)); });
     // Plate calculator: the saved choice, else a guess from the name that follows typing
     // until the switch is touched.
     let selectedPlates = ex ? usesPlates(ex) : false;
@@ -7133,10 +7205,9 @@
     const iconField = wireIconField('exIcon', () => EXERCISE_DEFAULT_ICON[selectedKind] || 'dumbbell', ex && ex.icon);
 
     const SECTION_HINTS = {
-      goal: 'Shown on your home screen once logged today, with a full progress card in Progress.',
-      daily: 'Something you aim to do every day, like push-ups or pull-ups. It shows in the Daily tab and in Daily targets on Home.',
-      accessory: 'For accessory and other exercises: hidden from Home, but you can still log it and see it in History.',
-      habit: 'Habits are always daily targets.',
+      goal: 'On Home under Goals once logged that day, with a full card in Progress.',
+      daily: 'In your Daily list with a target for each day, like push-ups. Daily shows on Home too.',
+      accessory: 'Not on Home. You can still log it and see it in History.',
     };
 
     // A daily target adds up every set logged that day (todayProgressOf); a goal counts the best single set.
@@ -7148,12 +7219,8 @@
       selectedSection = s;
       const repsLabel = document.getElementById('repsGoalLabel');
       if (repsLabel) repsLabel.textContent = repsGoalLabel(selectedUnit === 'time');
-      const isHabit = selectedKind === 'habit';
-      document.querySelectorAll('#exSectionSegmented button').forEach((b) => {
-        b.setAttribute('aria-checked', String(b.dataset.section === s));
-        b.disabled = isHabit && b.dataset.section !== 'daily';
-      });
-      document.getElementById('sectionHint').textContent = isHabit ? SECTION_HINTS.habit : SECTION_HINTS[s];
+      document.querySelectorAll('#exSectionSegmented button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.section === s)));
+      document.getElementById('sectionHint').textContent = SECTION_HINTS[s];
     }
     function setRegionUI(r) {
       selectedRegion = r;
@@ -7256,11 +7323,32 @@
       }));
     }
 
+    // More settings holds what is set once and rarely changed. It only shows when this
+    // kind has something in it.
+    function paintMore() {
+      const parts = [['plateCalcRow', 'Plate calculator'], ['bodyRegionField', 'Move pattern'], ['liftTypeField', 'Strength standard']]
+        .filter(([id]) => !document.getElementById(id).hidden)
+        .map(([, label], i) => (i ? label.toLowerCase() : label));
+      document.getElementById('exMoreFold').hidden = !parts.length;
+      document.getElementById('exMoreSummary').textContent = parts.join(', ');
+    }
+    // The type is chosen when adding. Once something is logged it can't change, so it is
+    // shown as a fact instead of a choice.
+    function paintKind() {
+      const name = KIND_CHOICES[selectedKind][0];
+      const unit = selectedUnit === 'time' ? 'timed in seconds' : 'counted in reps';
+      document.getElementById('exKindText').textContent = hasEntries && selectedKind === 'reps' ? `${name}, ${unit}` : name;
+      document.getElementById('exKindHint').textContent = `The type${selectedKind === 'reps' ? ' and unit are' : ' is'} fixed once something is logged.`;
+      document.querySelectorAll('#exKindList .option-row').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.kind === selectedKind)));
+    }
+
     function renderGoalField() {
       const wrap = document.getElementById('goalFieldWrap');
       document.getElementById('bodyRegionField').hidden = selectedKind !== 'weight';
       document.getElementById('plateCalcRow').hidden = selectedKind !== 'weight';
       renderStandardField();
+      paintMore();
+      paintKind();
       if (selectedKind === 'weight') {
         wrap.innerHTML = weightGoalFieldHtml();
         wireWeightGoalField();
@@ -7281,13 +7369,13 @@
         const v = ex && ex.goal ? ex.goal : '';
         const timed = selectedUnit === 'time';
         wrap.innerHTML = `
-          <div class="field"><span class="field-label">Measured in${hasEntries ? ' (locked: has logged entries)' : ''}</span>
-            <div class="segmented" id="exUnitSeg" role="radiogroup">
-              <button type="button" role="radio" data-unit="reps" aria-checked="${!timed}" ${hasEntries ? 'disabled' : ''}>Reps</button>
-              <button type="button" role="radio" data-unit="time" aria-checked="${timed}" ${hasEntries ? 'disabled' : ''}>Seconds held</button>
-            </div></div>
+          ${hasEntries ? '' : `<div class="field"><span class="field-label">Measured in</span>
+            <div class="segmented" id="exUnitSeg" role="radiogroup" aria-label="Measured in">
+              <button type="button" role="radio" data-unit="reps" aria-checked="${!timed}">Reps</button>
+              <button type="button" role="radio" data-unit="time" aria-checked="${timed}">Seconds held</button>
+            </div></div>`}
           <label class="field"><span class="field-label" id="repsGoalLabel">${repsGoalLabel(timed)}</span><input type="number" step="1" min="1" id="goalInput" value="${v}" placeholder="${timed ? 'e.g. 60' : 'e.g. 20'}" /></label>`;
-        wrap.querySelectorAll('#exUnitSeg button').forEach((b) => b.addEventListener('click', () => { if (b.disabled) return; selectedUnit = b.dataset.unit; renderGoalField(); }));
+        wrap.querySelectorAll('#exUnitSeg button').forEach((b) => b.addEventListener('click', () => { selectedUnit = b.dataset.unit; renderGoalField(); }));
       } else {
         // Cardio has optional distance and pace goals, either or both: one run yields both.
         const distVal = ex && ex.distanceGoal ? round(Units.miToDisplay(ex.distanceGoal), 2) : '';
@@ -7304,9 +7392,18 @@
       }
     }
 
+    // A habit is always on Daily and has no muscles, so it skips both.
     function setKindUI(k) {
       selectedKind = k;
-      document.querySelectorAll('#exKindList .option-row').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.kind === k)));
+      const noun = nounOf(k);
+      document.getElementById('exSectionField').hidden = k === 'habit';
+      if (!opts.goalOnly) modalSheet().querySelector('h2').textContent = `${editing ? 'Edit' : 'Add'} ${noun}`;
+      if (editing) {
+        document.getElementById('archiveToggleBtn').textContent = `${ex.archived ? 'Unarchive' : 'Archive'} ${noun}`;
+        document.getElementById('deleteExerciseBtn').textContent = `Delete ${noun} permanently`;
+      } else {
+        document.getElementById('saveExerciseBtn').textContent = `Add ${noun}`;
+      }
       setSectionUI(k === 'habit' ? 'daily' : selectedSection);
       iconField.refresh();
       renderGoalField();
@@ -7314,11 +7411,10 @@
       paintMuscles();
     }
 
-    document.querySelectorAll('#exKindList .option-row').forEach((b) => {
-      b.addEventListener('click', () => { if (!b.disabled) setKindUI(b.dataset.kind); });
-    });
+    document.querySelectorAll('#exKindList .option-row').forEach((b) => b.addEventListener('click', () => setKindUI(b.dataset.kind)));
     paintGroup();
     setKindUI(selectedKind);
+    if (opts.goalOnly) showGoalOnly();
 
     document.getElementById('saveExerciseBtn').addEventListener('click', () => {
       const name = document.getElementById('exName').value.trim();
@@ -7360,7 +7456,7 @@
         ex.section = selectedSection;
         ex.group = selectedGroup;
         if (ownMuscles && countsForMuscles({ kind: selectedKind })) ex.muscles = ownMuscles; else delete ex.muscles;
-        ex.favorite = selectedFavorite;
+        if (ex.favorite === undefined) ex.favorite = wasFavorite;
         if (selectedKind === 'weight') ex.plateCalc = selectedPlates; else delete ex.plateCalc;
         if (selectedKind === 'weight') {
           ex.bodyRegion = selectedRegion;
@@ -7379,7 +7475,7 @@
         if (selectedKind === 'habit') ex.repeat = selectedRepeat; else delete ex.repeat;
         if (iconField.value()) ex.icon = iconField.value(); else delete ex.icon;
       } else {
-        const newEx = { id: genId('ex'), name, kind: selectedKind, section: selectedSection, group: selectedGroup, favorite: selectedFavorite, goal, goalMode: 'fixed', goalTier: null, archived: false, createdAt: new Date().toISOString() };
+        const newEx = { id: genId('ex'), name, kind: selectedKind, section: selectedSection, group: selectedGroup, favorite: false, goal, goalMode: 'fixed', goalTier: null, archived: false, createdAt: new Date().toISOString() };
         if (ownMuscles && countsForMuscles(newEx)) newEx.muscles = ownMuscles;
         if (selectedKind === 'weight') {
           newEx.plateCalc = selectedPlates;
@@ -7396,7 +7492,7 @@
       }
       if (!save()) return;
       closeModal();
-      toast(standardPending ? 'Saved. The goal appears once you log your body weight and set your sex in Settings.' : (editing ? 'Exercise updated' : 'Exercise added'));
+      toast(standardPending ? 'Saved. The goal appears once you log your body weight and set your sex in Settings.' : `${selectedKind === 'habit' ? 'Habit' : 'Exercise'} ${editing ? 'updated' : 'added'}`);
       renderAll();
     });
 
@@ -7407,19 +7503,20 @@
         ex.archived = !ex.archived;
         if (!save()) return;
         closeModal();
-        toast(ex.archived ? 'Exercise archived' : 'Exercise unarchived');
+        toast(`${capital(nounOf(selectedKind))} ${ex.archived ? 'archived' : 'unarchived'}`);
         renderAll();
       });
       document.getElementById('deleteExerciseBtn').addEventListener('click', () => {
+        const noun = nounOf(selectedKind);
         const entryCount = entriesFor(exId).length;
         const body = entryCount
           ? `This permanently deletes "${ex.name}" and its ${entryCount} logged entr${entryCount === 1 ? 'y' : 'ies'}. This can't be undone.`
-          : `This exercise has no logged entries. This can't be undone.`;
-        confirmDialog('Delete exercise permanently?', body, 'Delete', () => {
+          : `This ${noun} has no logged entries. This can't be undone.`;
+        confirmDialog(`Delete ${noun} permanently?`, body, 'Delete', () => {
           state.exercises = state.exercises.filter((e) => e.id !== exId);
           state.entries = state.entries.filter((e) => e.exerciseId !== exId);
           if (!save()) return;
-          toast('Exercise deleted'); renderAll();
+          toast(`${capital(noun)} deleted`); renderAll();
         }, true);
       });
     }
@@ -7599,32 +7696,38 @@
       <div class="form-card">
         ${nameIconHtml({ iconId: 'trkIcon', inputId: 'trkName', value: tracker && tracker.name, placeholder: 'e.g. Waist, Protein, Resting Heart Rate', maxlength: 60 })}
 
-        <div class="field">
-          <span class="field-label">Value type${isSleep ? ' (fixed, since Sleep also tracks quality)' : hasEntries ? ' (locked: it has logged entries)' : ''}</span>
-          <div class="segmented segmented-grid" id="trkUnitKindSegmented" role="radiogroup">
-            ${['weight', 'length', 'percent', 'hours', 'rating', 'count'].map((k) => `<button type="button" data-unit-kind="${k}" role="radio" ${typeLocked && unitKind !== k ? 'disabled' : ''}>${UNIT_KIND_LABELS[k]}</button>`).join('')}
+        ${typeLocked ? '' : `<div class="field">
+          <span class="field-label">Value type</span>
+          <div class="segmented segmented-grid" id="trkUnitKindSegmented" role="radiogroup" aria-label="Value type">
+            ${['weight', 'length', 'percent', 'hours', 'rating', 'count'].map((k) => `<button type="button" data-unit-kind="${k}" role="radio">${UNIT_KIND_LABELS[k]}</button>`).join('')}
           </div>
-        </div>
+        </div>`}
 
         <div class="field" id="trkUnitLabelField" hidden>
           <span class="field-label">Unit label <span class="muted-text">(optional, e.g. "kcal", "g", "steps")</span></span>
           <input type="text" id="trkUnitLabelInput" value="${tracker && tracker.unitLabel ? escapeHtml(tracker.unitLabel) : ''}" maxlength="20" />
         </div>
 
-        <div id="trkGoalFieldWrap"></div>
+        <div class="field-stack" id="trkGoalFieldWrap"></div>
 
         <div class="field" id="trkDirectionField">
-          <span class="field-label">Direction <span class="muted-text">(which way is progress, if a goal is set)</span></span>
-          <div class="segmented" id="trkDirectionSegmented" role="radiogroup">
-            <button type="button" data-direction="up" role="radio">Higher is better</button>
-            <button type="button" data-direction="down" role="radio">Lower is better</button>
+          <span class="field-label">Progress means</span>
+          <div class="segmented" id="trkDirectionSegmented" role="radiogroup" aria-label="Progress means">
+            <button type="button" data-direction="up" role="radio">Going up</button>
+            <button type="button" data-direction="down" role="radio">Going down</button>
           </div>
         </div>
 
-        <div class="setting-row">
-          <span>Show on dashboard <span class="muted-text">(hide trackers you don't need to see every day)</span></span>
-          ${switchHtml('id="trkShowOnDashboardSwitch"', 'Show on dashboard', true)}
-        </div>
+        <div class="card card-list"><div class="setting-row">
+          <span>Show on Home<span class="muted-text">A tile with the latest value and a Log button</span></span>
+          ${switchHtml('id="trkShowOnDashboardSwitch"', 'Show on Home', true)}
+        </div></div>
+
+        ${typeLocked ? `<div class="field">
+          <span class="field-label">Value type</span>
+          <div class="value-line"><span>${UNIT_KIND_LABELS[unitKind]}${['weight', 'length'].includes(unitKind) ? ` (${unitLabelForKind(unitKind)})` : ''}</span></div>
+          <span class="muted-text field-hint">${isSleep ? 'Fixed, since Sleep also tracks quality.' : 'Fixed once something is logged.'}</span>
+        </div>` : ''}
 
         <button type="button" class="btn btn-primary btn-block" id="saveTrackerBtn">${editing ? 'Save changes' : 'Add tracker'}</button>
         ${editing ? `<button type="button" class="btn btn-secondary btn-block" id="archiveTrackerToggleBtn">${tracker.archived ? 'Unarchive tracker' : 'Archive tracker'}</button>` : ''}
@@ -7674,9 +7777,7 @@
       document.getElementById('trkShowOnDashboardSwitch').setAttribute('aria-checked', String(show));
     }
 
-    document.querySelectorAll('#trkUnitKindSegmented button').forEach((b) => {
-      b.addEventListener('click', () => { if (!b.disabled) setUnitKindUI(b.dataset.unitKind); });
-    });
+    document.querySelectorAll('#trkUnitKindSegmented button').forEach((b) => b.addEventListener('click', () => setUnitKindUI(b.dataset.unitKind)));
     document.querySelectorAll('#trkDirectionSegmented button').forEach((b) => b.addEventListener('click', () => setDirectionUI(b.dataset.direction)));
     document.getElementById('trkShowOnDashboardSwitch').addEventListener('click', () => setShowOnDashboardUI(!selectedShowOnDashboard));
     document.getElementById('trkUnitLabelField').querySelector('input').addEventListener('input', renderGoalField);
@@ -7850,7 +7951,7 @@
     const select = document.getElementById('nutritionActivityLevel');
     if (!select.dataset.built) {
       select.innerHTML = Object.keys(ACTIVITY_LEVELS)
-        .map((k) => `<option value="${k}">${ACTIVITY_LEVELS[k].label}: ${ACTIVITY_LEVELS[k].hint}</option>`)
+        .map((k) => `<option value="${k}">${ACTIVITY_LEVELS[k].label}</option>`)
         .join('');
       select.dataset.built = '1';
     }
@@ -7860,6 +7961,7 @@
     document.getElementById('nutritionCalcFields').hidden = !calc.enabled;
     if (!calc.enabled) return;
     select.value = calc.activityLevel;
+    document.getElementById('nutritionActivityHint').textContent = `${ACTIVITY_LEVELS[calc.activityLevel].hint}.`;
     document.querySelectorAll('#nutritionGoalSegmented button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.goalChoice === calc.goal)));
 
     const result = computeNutritionTargets(calc.activityLevel, calc.goal);
@@ -7877,7 +7979,7 @@
     } else {
       missingEl.hidden = true;
       previewEl.hidden = false;
-      document.getElementById('nutritionCalcCalories').textContent = `${result.calories}`;
+      document.getElementById('nutritionCalcCalories').textContent = result.calories.toLocaleString();
       document.getElementById('nutritionCalcProtein').textContent = `${result.protein}g`;
       applyBtn.disabled = false;
     }
@@ -7922,7 +8024,7 @@
           <span>${MACRO_LABELS[k]} <span class="muted-text" data-macro-hint="${k}"></span></span>
         </div>
         <label class="field" data-macro-goal-field="${k}" hidden>
-          <span class="field-label">Daily goal (${MACRO_UNITS[k] || 'cal'})</span>
+          <span class="field-label">Daily goal (${MACRO_UNITS[k] || 'kcal'})</span>
           <input type="number" step="any" min="0" data-macro-goal-input="${k}" />
         </label>`).join('');
       wrap.dataset.built = '1';
@@ -7954,7 +8056,7 @@
       const hint = wrap.querySelector(`[data-macro-hint="${k}"]`);
       if (hint) {
         hint.textContent = k === 'calories'
-          ? (info.enabled && info.goal != null ? `(goal: ${fmtMacroValue(k, info.goal)})` : '(type a number)')
+          ? (info.enabled && info.goal != null ? `(goal: ${fmtMacroValue(k, info.goal)} kcal)` : '(type a number)')
           : (info.goal != null ? `(goal: ${fmtMacroValue(k, info.goal)})` : '(no goal set)');
       }
     });
@@ -8301,7 +8403,7 @@
     const skipBtn = document.getElementById('setupSkipBtn');
     skipBtn.hidden = !(key === 'about' || key === 'habits');
     document.getElementById('setupHero').innerHTML = SETUP_STEP_ICONS[key] || '';
-    skipBtn.textContent = key === 'habits' ? 'Skip habits' : 'Not now';
+    skipBtn.textContent = 'Skip';
     window.scrollTo(0, 0);
     if (key === 'interests') renderSetupStepInterests();
     else if (key === 'about') renderSetupStepAbout();
@@ -8416,8 +8518,8 @@
         <div class="input-pair${cm ? '' : ' is-wide'}">
           ${cm
             ? field('setupHeightCm', a.skipBody ? '' : a.heightCm, 'cm', 'Height in centimeters', 'step="any" min="50" max="272" inputmode="decimal"', a.skipBody)
-            : `<div class="input-pair">${field('setupHeightFt', a.skipBody ? '' : a.heightFt, 'ft', 'Height, feet', 'step="1" min="0" max="8" inputmode="numeric" placeholder="0"', a.skipBody)}${field('setupHeightIn', a.skipBody ? '' : a.heightIn, 'in', 'Height, inches', 'step="1" min="0" max="11" inputmode="numeric" placeholder="0"', a.skipBody)}</div>`}
-          ${field('setupAge', a.skipBody ? '' : a.age, 'age', 'Age in years', 'step="1" min="1" max="120" inputmode="numeric" placeholder="–"', a.skipBody)}
+            : `<div class="input-pair">${field('setupHeightFt', a.skipBody ? '' : a.heightFt, 'ft', 'Height, feet', 'step="1" min="0" max="8" inputmode="numeric" placeholder=""', a.skipBody)}${field('setupHeightIn', a.skipBody ? '' : a.heightIn, 'in', 'Height, inches', 'step="1" min="0" max="11" inputmode="numeric" placeholder=""', a.skipBody)}</div>`}
+          ${field('setupAge', a.skipBody ? '' : a.age, 'age', 'Age in years', 'step="1" min="1" max="120" inputmode="numeric" placeholder=""', a.skipBody)}
         </div>
         <div class="segmented segmented-fill" id="setupSexSegmented" role="radiogroup" aria-label="Sex">
           <button type="button" data-sex-choice="male" role="radio" aria-checked="${a.sex === 'male'}" ${a.skipBody ? 'disabled' : ''}>Male</button>
@@ -8811,7 +8913,7 @@
         <div class="segmented segmented-fill" id="setupCalorieSeg" role="radiogroup" aria-label="Calorie target">
           <button type="button" role="radio" data-mode="calc" aria-checked="${m === 'calc'}">Calculator</button>
           <button type="button" role="radio" data-mode="manual" aria-checked="${m === 'manual'}">Manual</button>
-          <button type="button" role="radio" data-mode="none" aria-checked="${m === 'none'}">No Target</button>
+          <button type="button" role="radio" data-mode="none" aria-checked="${m === 'none'}">No target</button>
         </div>
         ${m === 'calc' ? `
           <div class="segmented segmented-fill" id="setupCalGoalSeg" role="radiogroup" aria-label="Goal">
