@@ -202,6 +202,7 @@
     let best = null;
     entries.forEach((entry) => {
       (entry.sets || []).forEach((st) => {
+        if (st.warmup) return;
         const est = S.estimateOneRM(st.weight, st.reps);
         if (!est) return;
         if (!best || est.value > best.oneRM) best = { oneRM: est.value, weight: st.weight, reps: st.reps, method: est.method };

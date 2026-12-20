@@ -210,6 +210,9 @@
 
     if (parsed.settings != null) {
       if (!isObj(parsed.settings)) return 'Invalid settings data.';
+      if (Object.hasOwn(parsed.settings, 'liftTips') && (!progression || !progression.validSettings(parsed.settings.liftTips, LIMITS.weightLb))) {
+        return 'Check your next session tips settings.';
+      }
       if (parsed.settings.macroGoals != null) {
         if (!isObj(parsed.settings.macroGoals)) return 'Invalid macro-goal settings.';
         for (const [k, v] of Object.entries(parsed.settings.macroGoals)) {

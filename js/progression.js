@@ -9,9 +9,26 @@
     sick: 'Sick day', free: 'Log only',
   };
 
+  const lifts = { bench: 'Bench', squat: 'Squat', deadlift: 'Deadlift' };
+  const increments = [0.5, 1, 2];
+  const ceilings = [7, 7.5, 8];
+  const gaps = [7, 14, 21, 28];
+  const defaults = { ceiling: 8, gap: 14, showLast: false };
+  for (const key of Object.keys(lifts)) defaults[key] = { increment: 1, start: null };
+
+  function validSettings(prefs, maxWeight) {
+    const object = (v) => v && typeof v === 'object' && !Array.isArray(v);
+    return object(prefs) && ceilings.includes(prefs.ceiling) && gaps.includes(prefs.gap)
+      && typeof prefs.showLast === 'boolean' && Object.keys(lifts).every((key) => {
+        const p = prefs[key];
+        return object(p) && increments.includes(p.increment)
+          && (p.start === null || (Number.isFinite(p.start) && p.start > 0 && p.start <= maxWeight));
+      });
+  }
+
   function supports(ex, key) {
     return ex.kind === 'weight' && ex.section !== 'daily' && (!ex.equipment || ex.equipment === 'barbell')
-      && ['bench', 'squat', 'deadlift'].includes(key)
+      && Object.hasOwn(lifts, key)
       && (!ex.catalogId || ex.catalogId === (key === 'bench' ? 'cat_mv_bench_press' : 'cat_mv_' + key));
   }
 
@@ -25,7 +42,8 @@
     return Math.max(bar, Math.min(weight - step, rounded));
   }
 
-  function starter(entries, step) {
+  function starter(entries, step, start) {
+    if (start) return target(start, [5, 5], 'Use your starting weight for two sets of five. Leave four reps in reserve.');
     // A single old day may contain only warm-ups. Never base a first target on a max.
     const recent = entries.filter((e) => !e.light && !e.training).slice(0, 3);
     const fives = recent.flatMap((e) => e.sets).filter((s) => !s.warmup && s.reps >= 5 && s.reps <= 8);
@@ -36,7 +54,8 @@
     return target(null, [5, 5], 'Choose a weight you could lift for nine clean reps. Stop at five.');
   }
 
-  function advance(plan, entry, step) {
+  function advance(plan, entry, step, { increment = 1, ceiling = 8 }) {
+    const jump = step * increment;
     const sets = entry.sets.filter((s) => !s.warmup);
     if (!sets.length) return plan;
     if (entry.training === 'short') return { ...plan, reason: 'You ran out of time. Keep the same target.' };
@@ -72,9 +91,9 @@
       if (sameLoad && plan.misses) return target(reduce(weight, 0.95, step), [4, 4, 4], 'Two tough sessions at this weight. Start again about 5% lighter.');
       return target(weight, goal, 'Try this target again when rested. Stop with two good reps left.', 1);
     }
-    if (rpe > 8) return target(weight, goal, 'Repeat the target until you finish at RPE 8 or below.');
-    if (rpe <= 6 && reps.every((n) => n >= 5)) return target(weight + step, [5, 5, 5], 'You had at least four reps left. Add one weight step.');
-    if (reps.every((n) => n === 6)) return target(weight + step, [4, 4, 4], 'You hit all three sixes. Add weight and start at four reps.');
+    if (rpe > ceiling) return target(weight, goal, `Repeat the target until you finish at RPE ${ceiling} or below.`);
+    if (rpe <= 6 && reps.every((n) => n >= 5)) return target(weight + jump, [5, 5, 5], 'You had at least four reps left. Add one weight step.');
+    if (reps.every((n) => n === 6)) return target(weight + jump, [4, 4, 4], 'You hit all three sixes. Add weight and start at four reps.');
     if (rpe <= 6 && reps.every((n) => n <= 5)) return target(weight, [5, 5, 5], 'The fours felt easy. Try five reps per set.');
 
     const total = Math.min(rpe <= 7 ? 2 : 1, 18 - reps.reduce((a, b) => a + b, 0));
@@ -82,7 +101,8 @@
     return target(weight, reps, total === 1 ? 'Add one rep at the same weight.' : 'Add two reps in total at the same weight.');
   }
 
-  function suggest(entries, date, session, step) {
+  function suggest(entries, date, session, step, options = {}) {
+    const gap = options.gap || defaults.gap;
     if (session === 'sick') return pause('Take the day off. Your last target stays on file.');
     if (session === 'pain') return pause('Stop this lift. Save only the sets you completed.');
     if (session === 'form') return pause('Stop the set and check your technique.');
@@ -96,12 +116,12 @@
       return pause('You stopped for pain. Once ready to lift again, choose “Back after a break” for an easy session.');
     }
     const main = work.filter((e) => !e.light && ['main', 'short', 'form', 'missed'].includes(e.training));
-    let plan = starter(history, step);
-    for (let i = main.length - 1; i >= 0; i--) plan = advance(plan, main[i], step);
+    let plan = starter(history, step, options.start);
+    for (let i = main.length - 1; i >= 0; i--) plan = advance(plan, main[i], step, options);
 
     const recent = work.find((e) => ['main', 'missed', 'return'].includes(e.training));
-    if (session !== 'return' && recent && (Date.parse(date) - Date.parse(recent.date)) / 86400000 >= 14) {
-      return pause('It’s been at least two weeks. Choose “Back after a break” to ease in.');
+    if (session !== 'return' && recent && (Date.parse(date) - Date.parse(recent.date)) / 86400000 >= gap) {
+      return pause(`It’s been at least ${gap} days. Choose “Back after a break” to ease in.`);
     }
     if (session === 'light') {
       const prev = work.find((e) => e.light && e.training === 'light' && e.sets.some((s) => !s.warmup && s.reps >= 4));
@@ -125,7 +145,21 @@
     return plan;
   }
 
-  const api = { sessions, supports, suggest };
+  // Run the same decisions as the log, without adding hypothetical sets to history.
+  function preview(plan, step, options, effort) {
+    const rows = [];
+    if (!plan.weight || !plan.reps.length) return rows;
+    for (let i = 0; i < 6; i++) {
+      const rpe = plan.reps.length === 2 ? 6 : effort;
+      const weight = plan.weight;
+      rows.push({ weight, reps: plan.reps, rpe });
+      const sets = plan.reps.map((reps) => ({ weight, reps, rpe }));
+      plan = advance(plan, { training: 'main', sets }, step, options);
+    }
+    return rows;
+  }
+
+  const api = { sessions, lifts, increments, ceilings, gaps, defaults, validSettings, supports, suggest, preview };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FitProgression = api;
 })(typeof window !== 'undefined' ? window : globalThis);

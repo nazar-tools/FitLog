@@ -18,7 +18,7 @@
 (function (root) {
   'use strict';
 
-  const SCHEMA_VERSION = 17;
+  const SCHEMA_VERSION = 18;
 
   function genId(prefix) {
     return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
@@ -271,6 +271,8 @@
     },
     // v16 logs have no warm-up or session labels. Keep them unclassified.
     16: (data) => data,
+    // The new tip preferences are optional. normalize() fills in their defaults.
+    17: (data) => data,
   };
 
   // Walks `data` forward through MIGRATIONS until it reaches SCHEMA_VERSION. `deps` holds

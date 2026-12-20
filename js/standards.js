@@ -315,10 +315,10 @@
       alt: { label: 'LeSuer et al. 1997, J Strength Cond Res 11(4): prediction equations tested on bench press, squat and deadlift', url: null },
       caveat: 'An estimate, not a tested max.' },
     { id: 'nextSession', title: 'Next session tips', kind: 'assumption',
-      summary: 'Barbell bench press, squat and deadlift use work sets and the highest reported RPE. Start with two easy fives, then build three sets of four to six. A weight step is 5 lb or 2.5 kg. Light sessions and warm-ups stay out of main targets. Other lifts use your top set and recent results.',
+      summary: 'Barbell bench press, squat and deadlift use work sets and the highest reported RPE. Start with two easy fives, then build three sets of four to six. The default increase is 5 lb or 2.5 kg. You can adjust it separately for each lift in Settings. Light sessions and warm-ups stay out of main targets. Other lifts use your top set and recent results.',
       source: { label: 'Helms et al. 2016, Strength Cond J (RPE based on reps in reserve)', url: 'https://doi.org/10.1519/SSC.0000000000000218' },
       alt: { label: 'ACSM 2009 position stand, Med Sci Sports Exerc (raise load 2 to 10% once you beat the target by one to two reps)', url: 'https://pubmed.ncbi.nlm.nih.gov/19204579/' },
-      caveat: 'The bands and step sizes are the app\'s own reading of these sources, not a program. Adjust for sleep, soreness and how the bar felt.' },
+      caveat: 'The RPE limits and weight increases are adjustable training defaults. Adjust for sleep, soreness and how the bar felt.' },
     { id: 'liftLevels', title: 'Strength levels', kind: 'assumption',
       summary: 'Your best set against Strength Level\'s tables for your sex and exact body weight (blended between published rows). Each table has five lines: Beginner is stronger than about 5% of lifters, Novice 20%, Intermediate 50%, Advanced 80% and Elite 95%. Weight lifts use your best estimated 1RM (or best single). Rep exercises such as push-ups, pull-ups, dips and chin-ups use your best reps in one set; where the site has a table, pull-ups, chin-ups and dips also count added weight (1RM of the added load, from body weight plus the extra). Dumbbell tables are per dumbbell. Which table an exercise uses follows its movement and equipment (barbell and dumbbell bench differ).',
       source: { label: 'Strength Level standards (user-submitted lifts, to March 2026)', url: 'https://strengthlevel.com/strength-standards' },
@@ -369,8 +369,8 @@
 
 
   const S = {
-    version: '2.1.0',
-    reviewed: '2026-11-24',
+    version: '2.2.0',
+    reviewed: '2026-12-20',
     LB_PER_KG,
     TIER_LABELS, STRENGTH, STRENGTH_KEYS, strengthThresholds, tierIndex, CATALOG_STANDARDS, standardKeyFor,
     ONE_RM_MAX_REPS, estimateOneRM, BAR_WEIGHT, PLATES, WEEKLY_SETS_TARGET, WARMUP_CUTOFF, SECONDARY_SET_SHARE, RECOVERY,
