@@ -3,7 +3,7 @@
    is never sent anywhere.
 
    One IIFE. Logic that doesn't touch the DOM is in the other files in js/ (migrations, units,
-   calc, features, standards, catalog, backup). A handler updates `state`, calls save(), then
+   calc, progression, features, standards, catalog, backup). A handler updates `state`, calls save(), then
    calls the render*() functions for whatever changed. */
 (() => {
   'use strict';
@@ -407,9 +407,84 @@
     return exercise.goal ? ` · ${goalLabelForExercise(exercise)}` : ' · no goal set';
   }
 
-  /* Progressive-overload suggestion engine
-     RPE bands when the last top set has an RPE; otherwise a two-session trend
-     (not the NSCA "2-for-2 rule"). A general guideline, not coaching; the UI says so. */
+  // The main barbell lifts use all work sets. Other lifts still use the top set.
+  const Progression = window.FitProgression;
+  const plannedLift = (ex) => !!ex && !!Progression && Progression.supports(ex, exStandardKey(ex));
+  const showPlan = (ex) => state.settings.showSuggestions && plannedLift(ex);
+
+  function liftTip(ex, date = todayISO(), session = 'main') {
+    const step = Units.displayToLb(Units.weightUnitLabel() === 'kg' ? 2.5 : 5);
+    const plan = Progression.suggest(entriesFor(ex.id), date, session, step);
+    const reps = plan.reps.every((n) => n === plan.reps[0])
+      ? `${plan.reps.length} × ${plan.reps[0]}` : plan.reps.join(' / ');
+    const load = plan.weight ? `${round(Units.lbToDisplay(plan.weight), 2)} ${Units.weightUnitLabel()} · ` : '';
+    const headline = plan.reps.length ? load + reps : 'No target today';
+    const detail = state.settings.showRpe || !plan.reps.length ? plan.reason : 'Turn on RPE in Settings to progress from your work sets.';
+    return { headline, detail, plan };
+  }
+
+  function liftGuideHtml() {
+    const step = Units.weightUnitLabel() === 'kg' ? '2.5 kg' : '5 lb';
+    return `<div class="info-block">
+      <h3>Start with two sets of five</h3>
+      <p>Leave four reps in reserve (RPE 6). For a starting weight, Fit Log looks for sets of 5–8 in your last three unclassified sessions and uses about 85% of the heaviest. You can change the weight before saving.</p>
+      <h3>Build to three sets of six</h3>
+      <p>Rate the last work set. Your highest work RPE counts. At RPE 7, add two reps total. At 7.5–8, add one. After three sets of six, add ${step} and start with four reps per set.</p>
+      <p>If three sets of five or six feel easy (RPE 6 or less), add ${step} and do three sets of five.</p>
+      <h3>When to repeat</h3>
+      <p>Repeat above RPE 8. After two missed targets or sessions at RPE 9 or higher, drop about 5%. Light sessions, warm-ups and short days don’t count as misses.</p>
+      <p>Use the session menu for an easier day or to return after time off. If something hurts, stop the lift.</p>
+    </div>`;
+  }
+
+  function openLiftTargets(lifts) {
+    openChartSheet('Next lifts', itemIconHtml('dumbbell'), (body) => {
+      const rows = lifts.map((ex) => {
+        const tip = liftTip(ex);
+        return { id: ex.id, icon: exerciseIconHtml(ex), name: exerciseLabelHtml(ex), sub: escapeHtml(tip.headline), value: '' };
+      });
+      body.innerHTML = areaListHtml('Choose a lift to log', rows) + liftGuideHtml();
+      wireAreaList(body, logExerciseFromDetail);
+    });
+  }
+
+  function sessionFieldHtml(entry) {
+    const value = entry ? (entry.training || (entry.light ? 'light' : 'free')) : 'main';
+    const options = Object.entries(Progression.sessions).filter(([key]) => !entry || key !== 'sick');
+    return `<label class="range-menu"><select class="lift-session" aria-label="Session type">
+      ${options.map(([key, label]) => `<option value="${key}"${value === key ? ' selected' : ''}>${label}</option>`).join('')}
+    </select>${uiIcon('chevron-down')}</label>`;
+  }
+
+  function renderLiftTip(container, exercise) {
+    const box = container.querySelector('.lift-target');
+    if (!box) return;
+    const date = document.getElementById('logDate').value || todayISO();
+    const session = container.querySelector('.lift-session').value;
+    const { headline, detail, plan } = liftTip(exercise, date, session);
+    const logged = entriesFor(exercise.id).some((e) => e.date === date && e.training === session && e.sets.some((s) => !s.warmup));
+    box.querySelector('.suggestion-label').textContent = logged ? 'Next session' : 'Suggested sets';
+    box.querySelector('.suggestion-headline').textContent = headline;
+    box.querySelector('.suggestion-detail').textContent = detail;
+    const use = box.querySelector('[data-action="use-target"]');
+    use.hidden = !plan.reps.length || logged;
+    const wrap = container.querySelector('.work-sets');
+    const values = () => Array.from(wrap.querySelectorAll('input'), (input) => input.value);
+    use.onclick = () => {
+      const current = values();
+      if (current.some(Boolean) && wrap.dataset.filled !== JSON.stringify(current)) {
+        toast('Clear your work sets before filling in a target.');
+        return;
+      }
+      wrap.innerHTML = plan.reps.map((reps, i) => setRowHtml('weight', i, { weight: plan.weight || null, reps }, usesPlates(exercise))).join('');
+      wrap.dataset.filled = JSON.stringify(values());
+      wireSetRemoveButtons(container);
+      wireSetPrimaryButtons(container);
+      updateBestNote(container, exercise);
+      const focus = plan.weight && state.settings.showRpe ? '.set-row:last-child .set-rpe' : '.set-weight';
+      wrap.querySelector(focus).focus();
+    };
+  }
 
   const WEIGHT_INCREMENTS = { upper: { lb: 5, kg: 2.5 }, lower: { lb: 10, kg: 5 } };
 
@@ -438,6 +513,7 @@
   function suggestNextTarget(exercise) {
     // Daily targets are open-ended, so they get no suggestion.
     if (sectionOf(exercise) === 'daily') return [];
+    if (plannedLift(exercise)) return [liftTip(exercise)];
     const usable = (s) => state.settings.showRpe || !s.needsRpe;
     const entries = entriesFor(exercise.id).filter((e) => !e.light).sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
     if (!entries.length) return [{ headline: 'Log a session to get a suggestion.', method: null }];
@@ -1495,7 +1571,7 @@
             <input type="number" step="1" min="1" inputmode="numeric" class="set-reps" value="${set.reps ?? ''}" placeholder="0" /></label>
           <label class="field"${rpeHidden()}><span class="field-label">RPE</span>
             <input type="number" step="0.5" min="1" max="10" inputmode="decimal" class="set-rpe" value="${set.rpe ?? ''}" placeholder="opt." /></label>
-          <button type="button" class="set-row-star ${set.primary ? 'is-active' : ''}" data-action="toggle-primary" aria-label="Mark as working set" title="Mark as working set (used for suggestions)">★</button>
+          <button type="button" class="set-row-star ${set.primary ? 'is-active' : ''}" data-action="toggle-primary" aria-label="Star this set" title="Use as the top set">★</button>
           <button type="button" class="set-row-remove" data-action="remove-set" aria-label="Remove set">${CLOSE_ICON_SVG}</button>
         </div>`;
     }
@@ -1712,23 +1788,45 @@
     }
     const sets = (existingEntry && existingEntry.sets && existingEntry.sets.length) ? existingEntry.sets : [{}];
     const plates = usesPlates(exercise);
+    const coach = showPlan(exercise) || (existingEntry && existingEntry.training);
+    const warmups = sets.filter((st) => st.warmup);
+    const work = sets.filter((st) => !st.warmup);
+    const rowHtml = (st, i) => setRowHtml(setRowKind(exercise), i, st, plates);
     // "Last time": the previous session on this exact exercise, with a one-tap way
     // to start from the same sets.
     const lastEntry = existingEntry ? null : entriesFor(exercise.id).filter((en) => en.sets && en.sets.length).sort((a, b) => (b.date + b.id).localeCompare(a.date + a.id))[0];
-    const setText = (st) => exercise.kind === 'weight' ? `${round(Units.lbToDisplay(st.weight), 2)} × ${st.reps}` : `${isTimed(exercise) ? fmtHold(st.reps) : st.reps}${st.addedWeight ? ` +${round(Units.lbToDisplay(st.addedWeight), 2)}` : ''}`;
+    const setText = (st) => exercise.kind === 'weight' ? `${st.warmup ? 'Warm-up ' : ''}${round(Units.lbToDisplay(st.weight), 2)} × ${st.reps}` : `${isTimed(exercise) ? fmtHold(st.reps) : st.reps}${st.addedWeight ? ` +${round(Units.lbToDisplay(st.addedWeight), 2)}` : ''}`;
     const lastHtml = lastEntry ? `
       <div class="last-time">
         <div class="last-time-head"><span class="last-time-label">Last time · ${escapeHtml(fmtDateShort(lastEntry.date))}</span><button type="button" class="btn btn-secondary btn-sm" data-action="copy-last">Copy sets</button></div>
         <div class="last-time-sets num">${lastEntry.sets.map(setText).join(' · ')}</div>
       </div>` : '';
     container.innerHTML = `
+      ${coach ? `<div class="lift-plan">
+        <div class="sets-label"><span class="field-label">Session</span>${sessionFieldHtml(existingEntry)}</div>
+        ${existingEntry ? '' : `<div class="lift-target" aria-live="polite">
+          <div class="last-time-head">
+            <div><div class="suggestion-label"></div><div class="suggestion-headline num"></div></div>
+            <button type="button" class="btn btn-secondary btn-sm" data-action="use-target">Use sets</button>
+          </div>
+          <div class="suggestion-detail"></div>
+        </div>`}
+      </div>` : ''}
       ${lastHtml}
       <div class="sets-wrap" data-kind="${exercise.kind}">
-        <div class="sets-label"><span class="field-label">Sets</span><button type="button" class="btn-ghost" data-action="add-set">+ Add set</button></div>
-        <div class="sets-container">${sets.map((s, i) => setRowHtml(setRowKind(exercise), i, s, plates)).join('')}</div>
-        ${rpeHintShown(exercise) ? '<p class="field-hint muted-text rpe-hint">RPE is how hard the set felt, from 1 to 10: 10 means no reps left. Optional.</p>' : ''}
+        ${coach ? `<div class="sets-label"><span class="field-label">Warm-ups</span><button type="button" class="btn-ghost" data-action="add-warmup">+ Warm-up</button></div>
+          <div class="sets-container warmup-sets">${warmups.map(rowHtml).join('')}</div>` : ''}
+        <div class="sets-label"><span class="field-label">${coach ? 'Work sets' : 'Sets'}</span><button type="button" class="btn-ghost" data-action="add-set">+ Add set</button></div>
+        <div class="sets-container work-sets">${(work.length ? work : [{}]).map(rowHtml).join('')}</div>
+        ${coach && state.settings.showRpe ? '<p class="field-hint">Rate your last work set. RPE 8 means two good reps left.</p>' : ''}
+        ${!coach && rpeHintShown(exercise) ? '<p class="field-hint muted-text rpe-hint">RPE is how hard the set felt, from 1 to 10: 10 means no reps left. Optional.</p>' : ''}
         ${exercise.kind === 'weight' ? '<div class="best-note" aria-live="polite"></div>' : ''}
       </div>`;
+    if (coach && !existingEntry) {
+      const session = container.querySelector('.lift-session');
+      session.addEventListener('change', () => renderLiftTip(container, exercise));
+      renderLiftTip(container, exercise);
+    }
     if (plates) container.querySelector('.sets-wrap').addEventListener('click', (ev) => {
       const btn = ev.target.closest('[data-action="plates"]');
       if (btn) openPlateCalculator(btn.closest('.set-row'));
@@ -1741,17 +1839,21 @@
     }
     const copyBtn = container.querySelector('[data-action="copy-last"]');
     if (copyBtn) copyBtn.addEventListener('click', () => {
-      container.querySelector('.sets-container').innerHTML = lastEntry.sets.map((st, i) => setRowHtml(setRowKind(exercise), i, { weight: st.weight, reps: st.reps, addedWeight: st.addedWeight }, plates)).join('');
+      const copy = (st) => ({ weight: st.weight, reps: st.reps, addedWeight: st.addedWeight });
+      const copied = lastEntry.sets.filter((st) => !coach || !st.warmup).map(copy);
+      if (coach) container.querySelector('.warmup-sets').innerHTML = lastEntry.sets.filter((st) => st.warmup).map(copy).map(rowHtml).join('');
+      container.querySelector('.work-sets').innerHTML = (copied.length ? copied : [{}]).map(rowHtml).join('');
       wireSetRemoveButtons(container); wireSetPrimaryButtons(container);
       if (exercise.kind === 'weight') updateBestNote(container, exercise, existingEntry);
     });
-    container.querySelector('[data-action="add-set"]').addEventListener('click', () => {
-      const wrap = container.querySelector('.sets-container');
-      const idx = wrap.children.length;
-      wrap.insertAdjacentHTML('beforeend', setRowHtml(setRowKind(exercise), idx, {}, plates));
+    function addRow(selector) {
+      const wrap = container.querySelector(selector);
+      wrap.insertAdjacentHTML('beforeend', rowHtml({}, wrap.children.length));
       wireSetRemoveButtons(container);
       wireSetPrimaryButtons(container);
-    });
+    }
+    container.querySelector('[data-action="add-set"]').addEventListener('click', () => addRow('.work-sets'));
+    if (coach) container.querySelector('[data-action="add-warmup"]').addEventListener('click', () => addRow('.warmup-sets'));
     wireSetRemoveButtons(container);
     wireSetPrimaryButtons(container);
   }
@@ -1787,15 +1889,14 @@
   function wireSetRemoveButtons(container) {
     container.querySelectorAll('[data-action="remove-set"]').forEach((btn) => {
       btn.onclick = () => {
-        const wrap = container.querySelector('.sets-container');
-        if (wrap.children.length <= 1) { toast('Keep at least one set, or pick a different exercise.'); return; }
+        const wrap = btn.closest('.sets-container');
+        if (wrap.children.length <= 1 && !wrap.classList.contains('warmup-sets')) { toast('Keep at least one set, or pick a different exercise.'); return; }
         btn.closest('.set-row').remove();
       };
     });
   }
 
-  // Only one set per entry can be the working set; starring one clears the others,
-  // since topSetOf() needs a single answer.
+  // The star picks a single top set for records. Progression uses all work sets.
   function wireSetPrimaryButtons(container) {
     container.querySelectorAll('[data-action="toggle-primary"]').forEach((btn) => {
       btn.onclick = () => {
@@ -1860,7 +1961,7 @@
         if (r <= 0 || !Number.isInteger(r)) return { error: 'Reps must be a whole number greater than zero.' };
         if (r > LIMITS.reps) return { error: 'That rep count is too large to be right.' };
         if (invalidRpe(rpe)) return { error: `RPE must be between ${RPE_MIN} and ${RPE_MAX}.` };
-        sets.push({ weight: fieldCanon(row.querySelector('.set-weight'), Units.displayToLb), reps: r, primary: row.dataset.primary === '1' || undefined, rpe: Number.isNaN(rpe) ? null : rpe });
+        sets.push({ weight: fieldCanon(row.querySelector('.set-weight'), Units.displayToLb), reps: r, warmup: !!row.closest('.warmup-sets') || undefined, primary: row.dataset.primary === '1' || undefined, rpe: Number.isNaN(rpe) ? null : rpe });
       } else {
         const r = parseFloat(row.querySelector('.set-reps').value);
         const aw = parseFloat(row.querySelector('.set-addedweight').value);
@@ -1877,7 +1978,10 @@
         sets.push({ reps: r, addedWeight: Number.isNaN(aw) ? 0 : fieldCanon(row.querySelector('.set-addedweight'), Units.displayToLb), rpe: Number.isNaN(rpe) ? null : rpe });
       }
     }
-    return sets.length ? { sets } : null;
+    const session = container.querySelector('.lift-session');
+    if (session && session.value === 'sick') return { error: 'Rest today. No workout is needed.' };
+    if (!sets.length) return null;
+    return session ? { sets, training: session.value } : { sets };
   }
 
   // Every date with something logged in a section you track (see
@@ -2415,12 +2519,15 @@
           return line(ex, `data-quick-ex="${ex.id}"`, prev ? `<span class="glance-count">${escapeHtml(lastResultText(ex, prev))}</span>` : '');
         }).join('');
     }
+    const planned = lifts.filter(showPlan);
     wrap.innerHTML = `${body}
       <div class="home-card-foot">
+        ${planned.length ? '<button type="button" class="btn btn-secondary btn-block" id="homeLiftTargets">Next lifts</button>' : ''}
         <button type="button" class="btn btn-primary btn-block" id="homeLogSetBtn">${uiIcon('plus')}Log a set</button>
       </div>`;
     wrap.querySelectorAll('[data-exercise-id]').forEach((row) => wireOpenable(row, () => openExerciseDetail(row.dataset.exerciseId)));
     wrap.querySelectorAll('[data-quick-ex]').forEach((row) => wireOpenable(row, () => openLogFor(row.dataset.quickEx)));
+    if (planned.length) document.getElementById('homeLiftTargets').addEventListener('click', () => openLiftTargets(planned));
     document.getElementById('homeLogSetBtn').addEventListener('click', () => openLogCategory('workout'));
   }
 
@@ -3066,14 +3173,14 @@
     const top = {};
     state.entries.forEach((e) => (e.sets || []).forEach((st) => {
       const k = e.exerciseId + e.date;
-      if (st.reps > 0 && st.weight > (top[k] || 0)) top[k] = st.weight;
+      if (!st.warmup && st.reps > 0 && st.weight > (top[k] || 0)) top[k] = st.weight;
     }));
     state.entries.forEach((e) => {
       if (e.date > todayISO()) return;
       const ex = exerciseById(e.exerciseId);
       if (!ex || !countsForMuscles(ex)) return;
       const floor = ex.kind === 'weight' ? (top[e.exerciseId + e.date] || 0) * S.WARMUP_CUTOFF : 0;
-      const sets = (e.sets || []).filter((st) => st.reps > 0 && (st.weight || 0) >= floor).length;
+      const sets = (e.sets || []).filter((st) => !st.warmup && st.reps > 0 && (st.weight || 0) >= floor).length;
       if (!sets) return;
       const m = exerciseMuscles(ex);
       items.push({ date: e.date, sets, primary: m.primary, secondary: m.secondary });
@@ -3173,14 +3280,14 @@
     const top = {};
     state.entries.forEach((e) => (e.sets || []).forEach((st) => {
       const k = e.exerciseId + e.date;
-      if (st.reps > 0 && st.weight > (top[k] || 0)) top[k] = st.weight;
+      if (!st.warmup && st.reps > 0 && st.weight > (top[k] || 0)) top[k] = st.weight;
     }));
     state.entries.forEach((e) => {
       if (e.date < from || e.date > todayISO()) return;
       const ex = exerciseById(e.exerciseId);
       if (!ex || !countsForMuscles(ex)) return;
       const floor = ex.kind === 'weight' ? (top[e.exerciseId + e.date] || 0) * S.WARMUP_CUTOFF : 0;
-      const work = (e.sets || []).filter((st) => st.reps > 0 && (st.weight || 0) >= floor);
+      const work = (e.sets || []).filter((st) => !st.warmup && st.reps > 0 && (st.weight || 0) >= floor);
       if (!work.length) return;
       const m = exerciseMuscles(ex);
       const hour = /^\d\d:\d\d$/.test(e.time || '') ? Number(e.time.slice(0, 2)) + Number(e.time.slice(3)) / 60 : R.startHour;
@@ -5318,6 +5425,7 @@
     select.value = prevValue && [...select.options].some((o) => o.value === prevValue) ? prevValue : '';
     document.getElementById('logDate').value = document.getElementById('logDate').value || todayISO();
     const ex = exerciseById(select.value);
+    syncLogLight(ex);
     renderDynamicFields(document.getElementById('logDynamicFields'), ex);
     syncLogWorkoutUI();
   }
@@ -5670,7 +5778,7 @@
     if (!exercise) return '';
     if (exercise.kind === 'habit') return entry.time ? `Done · ${new Date(`2000-01-01T${entry.time}`).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : 'Done';
     if (exercise.kind === 'weight') {
-      const sets = (entry.sets || []).map((s) => keepTogether(`${round(Units.lbToDisplay(s.weight), 1)} × ${s.reps}`));
+      const sets = (entry.sets || []).map((s) => keepTogether(`${s.warmup ? 'Warm-up ' : ''}${round(Units.lbToDisplay(s.weight), 1)} × ${s.reps}`));
       return sets.length ? `${sets.join(' · ')} ${Units.weightUnitLabel()}` : '';
     }
     if (exercise.kind === 'reps') {
@@ -5684,13 +5792,19 @@
     return bits.join(' · ');
   }
 
+  function sessionTag(entry) {
+    if (entry.light) return ' <span class="tag">Light</span>';
+    if (!Progression || !entry.training || entry.training === 'main') return '';
+    return ` <span class="tag">${escapeHtml(Progression.sessions[entry.training])}</span>`;
+  }
+
   function entryRowHtml(entry) {
     const ex = exerciseById(entry.exerciseId);
     return `
       <div class="entry-row" data-entry-id="${entry.id}">
         ${exerciseIconHtml(ex, true)}
         <div class="entry-row-main">
-          <div class="entry-row-title">${escapeHtml(ex ? exerciseLabel(ex) : 'Deleted exercise')}${entry.light ? ' <span class="tag">Light</span>' : ''}</div>
+          <div class="entry-row-title">${escapeHtml(ex ? exerciseLabel(ex) : 'Deleted exercise')}${sessionTag(entry)}</div>
           <div class="entry-row-sub">${escapeHtml(entrySummaryText(ex, entry))}${entry.note ? ` · ${escapeHtml(entry.note)}` : ''}</div>
         </div>
         <div class="entry-row-date">${fmtDateShort(entry.date)}</div>
@@ -6310,7 +6424,7 @@
 
   // The Light session switch shows for lifts and rep exercises, and starts off for each entry.
   function syncLogLight(ex) {
-    document.getElementById('logLightRow').hidden = !canBeLight(ex);
+    document.getElementById('logLightRow').hidden = !canBeLight(ex) || showPlan(ex);
     document.getElementById('logLightSwitch').setAttribute('aria-checked', 'false');
   }
 
@@ -6326,10 +6440,10 @@
     const date = readDate('logDate', todayISO());
     if (!date) return;
     const note = document.getElementById('logNote').value.trim();
-    // Lifting and rep exercises: logging the same exercise again on the same day adds sets to that
-    // day's entry rather than starting a second workout, since each time is another set toward
-    // the day's total. Cardio runs (and habits) stay separate entries.
-    const sameDay = Array.isArray(fields.sets) ? state.entries.filter((e) => e.exerciseId === ex.id && e.date === date && Array.isArray(e.sets) && e.sets.length).pop() : null;
+    // Add sets to the same session. Keep light practice separate from main work.
+    const light = fields.training ? fields.training === 'light' : canBeLight(ex) && isOn(document.getElementById('logLightSwitch'));
+    const sameDay = Array.isArray(fields.sets) ? state.entries.filter((e) => e.exerciseId === ex.id && e.date === date
+      && e.training === fields.training && Array.isArray(e.sets) && e.sets.length).pop() : null;
     let message = 'Entry saved';
     if (sameDay) {
       const hasPrimary = sameDay.sets.some((st) => st.primary);
@@ -6337,7 +6451,6 @@
       if (note) sameDay.note = sameDay.note && !sameDay.note.includes(note) ? `${sameDay.note} · ${note}` : (sameDay.note || note);
       message = `Added ${fields.sets.length === 1 ? 'a set' : `${fields.sets.length} sets`} to ${date === todayISO() ? "today's" : "that day's"} ${ex.name}`;
     } else {
-      const light = canBeLight(ex) && isOn(document.getElementById('logLightSwitch'));
       state.entries.push(Object.assign({ id: genId('en'), exerciseId: ex.id, date, note: note || null }, fields, light ? { light: true } : {}));
     }
     if (!save()) return;
@@ -6505,7 +6618,7 @@
     const days = weekDays(week).filter((d) => d <= todayISO());
     const inWeek = state.entries.filter((e) => days.includes(e.date));
     const top = {};
-    inWeek.forEach((e) => (e.sets || []).forEach((st) => { const k = e.exerciseId + e.date; if (st.reps > 0 && st.weight > (top[k] || 0)) top[k] = st.weight; }));
+    inWeek.forEach((e) => (e.sets || []).forEach((st) => { const k = e.exerciseId + e.date; if (!st.warmup && st.reps > 0 && st.weight > (top[k] || 0)) top[k] = st.weight; }));
     let sets = 0;
     let volume = 0;
     let best = null;
@@ -6518,7 +6631,7 @@
       if (ex.kind === 'cardio') { cardio += 1; return; }
       if (!countsForMuscles(ex)) return;
       const floor = ex.kind === 'weight' ? (top[e.exerciseId + e.date] || 0) * S.WARMUP_CUTOFF : 0;
-      sets += (e.sets || []).filter((st) => st.reps > 0 && (st.weight || 0) >= floor).length;
+      sets += (e.sets || []).filter((st) => !st.warmup && st.reps > 0 && (st.weight || 0) >= floor).length;
       if (ex.kind !== 'weight' || isDailyEx(ex)) return;
       (e.sets || []).forEach((st) => {
         if (!(st.reps > 0) || st.weight == null) return;
@@ -6688,9 +6801,17 @@
     wireEntryRowClicks(wrap);
   }
 
+  function refreshLiftTip(ex) {
+    if (showPlan(ex) && document.getElementById('logExercise').value === ex.id) {
+      renderLiftTip(document.getElementById('logDynamicFields'), ex);
+    }
+  }
+
   function openEntryModal(entryId) {
     const entry = state.entries.find((e) => e.id === entryId);
     if (!entry) return;
+    // An older cached page can open during an update, before it has the new script.
+    if (entry.training && !Progression) { toast('Reload Fit Log to edit this session.'); return; }
     const ex = exerciseById(entry.exerciseId);
     openModal(`
       <div class="modal-title-row"><h2>Edit entry</h2><button class="modal-close" data-action="close-modal" aria-label="Close">${CLOSE_ICON_SVG}</button></div>
@@ -6699,7 +6820,7 @@
         <label class="field"><span class="field-label">Date</span><input type="date" id="editEntryDate" value="${entry.date}" /></label>
         <div id="editEntryFields"></div>
         <label class="field"><span class="field-label">Note</span><input type="text" id="editEntryNote" value="${entry.note ? escapeHtml(entry.note) : ''}" maxlength="200" /></label>
-        ${canBeLight(ex) ? `<div class="setting-row"><span>Light session <span class="muted-text">(not a working day: left out of the trend and tips)</span></span>${switchHtml('id="editEntryLightSwitch"', 'Light session', entry.light)}</div>` : ''}
+        ${canBeLight(ex) && !showPlan(ex) && !entry.training ? `<div class="setting-row"><span>Light session <span class="muted-text">(not a working day: left out of the trend and tips)</span></span>${switchHtml('id="editEntryLightSwitch"', 'Light session', entry.light)}</div>` : ''}
         <div class="btn-row">
           <button class="btn btn-primary btn-block" id="saveEntryBtn">Save changes</button>
         </div>
@@ -6718,12 +6839,15 @@
       if (!newDate) return;
       entry.date = newDate;
       entry.note = document.getElementById('editEntryNote').value.trim() || null;
+      if (!entry.training && fields.training === 'free') delete fields.training;
       Object.assign(entry, fields);
-      if (lightSwitch && isOn(lightSwitch)) entry.light = true; else delete entry.light;
+      if (fields.training ? fields.training === 'light' : lightSwitch && isOn(lightSwitch)) entry.light = true;
+      else delete entry.light;
       if (!save()) return;
       closeModal();
       toast('Entry updated');
       if (logCategory === 'daily') renderLogDailyPanel();
+      refreshLiftTip(ex);
       renderRecentEntries(); renderDashboard(); renderHistory();
     });
     document.getElementById('deleteEntryBtn').addEventListener('click', () => {
@@ -6731,6 +6855,7 @@
         state.entries = state.entries.filter((e) => e.id !== entryId);
         if (!save()) return;
         toast('Entry deleted');
+        refreshLiftTip(ex);
         if (logCategory === 'daily') renderLogDailyPanel();
         renderRecentEntries(); renderDashboard(); renderHistory();
       }, true);
@@ -6820,7 +6945,7 @@
     return `
       <div class="entry-row" data-entry-id="${entry.id}">
         <div class="entry-row-main">
-          <div class="entry-row-title">${escapeHtml(entrySummaryText(ex, entry))}${entry.light ? ' <span class="tag">Light</span>' : ''}</div>
+          <div class="entry-row-title">${escapeHtml(entrySummaryText(ex, entry))}${sessionTag(entry)}</div>
           ${entry.note ? `<div class="entry-row-sub">${escapeHtml(entry.note)}</div>` : ''}
         </div>
         <div class="entry-row-date">${fmtDateShort(entry.date)}</div>
@@ -6975,7 +7100,7 @@
           ${sugg.method ? `<div class="suggestion-method">${SUGGESTION_METHOD_NOTE[sugg.method]}</div>` : ''}
         </div>` : ''}
 
-      <div class="section-head"><h2>How progression decisions work</h2></div>
+      ${sugg.plan ? liftGuideHtml() : `<div class="section-head"><h2>How progression decisions work</h2></div>
       <div class="info-block">
         <p>Each suggestion comes from two things you've logged: how hard your last top set or run felt (RPE, if you log it: 1 is easy, 10 is all-out) and how you did at the same weight, reps or pace from one session to the next.</p>
         <h3>When to increase weight (or reps, or pace)</h3>
@@ -6985,7 +7110,7 @@
         <h3>When to back off (and aim for more reps instead)</h3>
         <p>RPE 9–10, at or near failure, or reps or pace dropping two sessions in a row at the same load, means fatigue is building faster than you recover. The suggestion holds or trims the load a little and nudges reps up instead.</p>
         <p class="muted-text">These are rules of thumb (RPE-based autoregulation plus simple session-to-session trends), not personal coaching. They don't know about a bad night's sleep, an old injury or how the bar felt today, so adjust for how you feel. Logging an RPE after your top set or run makes them more specific.</p>
-      </div>
+      </div>`}
     `);
     document.querySelector('[data-action="back-to-exercise"]').addEventListener('click', () => renderExerciseDetail(exId));
   }
@@ -9312,6 +9437,10 @@
     wireFoodLog();
     wireManageFood();
     document.getElementById('logForm').addEventListener('submit', handleLogSubmit);
+    document.getElementById('logDate').addEventListener('change', () => {
+      const ex = exerciseById(document.getElementById('logExercise').value);
+      refreshLiftTip(ex);
+    });
 
     // Reuses renderLogMeasurementForm() for the label and the quality field.
     document.getElementById('logTracker').addEventListener('change', () => { renderLogMeasurementForm(); renderRecentEntries(); });

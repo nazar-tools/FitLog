@@ -13,6 +13,7 @@
 (function (root) {
   'use strict';
 
+  const progression = typeof module !== 'undefined' && module.exports ? require('./progression.js') : root.FitProgression;
   const EX_KINDS = new Set(['weight', 'reps', 'cardio', 'habit']);
   const TRACKER_KINDS = new Set(['metric', 'sleep']);
   const DIRECTIONS = new Set(['up', 'down']);
@@ -69,6 +70,7 @@
   // One logged set, checked against the kind of exercise it belongs to.
   function setError(kind, st, timed) {
     if (!isObj(st)) return 'is malformed';
+    if (st.warmup != null && typeof st.warmup !== 'boolean') return 'has an invalid warm-up flag';
     if (kind === 'weight') {
       if (!inRange(st.weight, 0.0001, LIMITS.weightLb)) return 'has an invalid weight';
       if (!Number.isInteger(st.reps) || st.reps < 1 || st.reps > LIMITS.reps) return 'has an invalid rep count';
@@ -114,6 +116,10 @@
       if (!ex) return "A logged entry belongs to an exercise that isn't in this backup.";
       const where = `${ex.name} on ${en.date}`;
       if (!validDate(en.date, todayIso)) return 'One of the logged entries has an invalid date.';
+      if (en.training != null && !progression) return 'Reload Fit Log to import sessions with lift targets.';
+      if (en.training != null && (typeof en.training !== 'string' || !Object.hasOwn(progression.sessions, en.training))) {
+        return `${where} has an unknown session type.`;
+      }
       if (en.sets != null && !Array.isArray(en.sets)) return `${where} has an invalid sets list.`;
       const kind = ex.kind || 'weight';
       if (kind === 'weight' || kind === 'reps') {

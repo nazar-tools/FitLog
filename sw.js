@@ -3,7 +3,7 @@
 // online users get new files anyway; the bump gives the new worker a fresh cache and drops
 // the old one, which is what makes the "new version is ready" prompt appear.
 const CACHE_PREFIX = 'fitlog-';
-const CACHE_VERSION = 'fitlog-v94';
+const CACHE_VERSION = 'fitlog-v95';
 const APP_SHELL = [
   './',
   './index.html',
@@ -13,6 +13,7 @@ const APP_SHELL = [
   './js/icons.js',
   './js/units.js',
   './js/calc.js',
+  './js/progression.js',
   './js/features.js',
   './js/catalog.js',
   './js/strength-data.js',
@@ -37,10 +38,10 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
+    self.clients.claim().then(() => caches.keys()).then((keys) =>
       // Only our own old caches: other apps on the same origin (e.g. GitHub Pages) may keep theirs.
       Promise.all(keys.filter((k) => k.startsWith(CACHE_PREFIX) && k !== CACHE_VERSION).map((k) => caches.delete(k)))
-    ).then(() => self.clients.claim())
+    )
   );
 });
 

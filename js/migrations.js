@@ -18,7 +18,7 @@
 (function (root) {
   'use strict';
 
-  const SCHEMA_VERSION = 16;
+  const SCHEMA_VERSION = 17;
 
   function genId(prefix) {
     return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
@@ -269,7 +269,8 @@
       data.settings.homeSections = Object.assign({}, HOME_SECTION_DEFAULTS, cur && typeof cur === 'object' ? cur : {});
       return data;
     },
-    // Next migration goes here, keyed `16: (data, deps) => { ...; return data; }`.
+    // v16 logs have no warm-up or session labels. Keep them unclassified.
+    16: (data) => data,
   };
 
   // Walks `data` forward through MIGRATIONS until it reaches SCHEMA_VERSION. `deps` holds

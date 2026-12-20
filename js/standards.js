@@ -315,7 +315,7 @@
       alt: { label: 'LeSuer et al. 1997, J Strength Cond Res 11(4): prediction equations tested on bench press, squat and deadlift', url: null },
       caveat: 'An estimate, not a tested max.' },
     { id: 'nextSession', title: 'Next session tips', kind: 'assumption',
-      summary: 'A tip compares the top set of your last session with the one before. With RPE logged: 6.5 or lower suggests a full step up, up to 7.5 half a step, under 9 one more rep at the same weight, and 9 or more holding the weight. Without RPE: matching or beating your reps at the same weight two sessions running, with 5 reps or more, suggests a step up. A step is 5 lb (2.5 kg) for upper-body lifts and 10 lb (5 kg) for lower-body lifts. Sessions marked Light are skipped.',
+      summary: 'Barbell bench press, squat and deadlift use work sets and the highest reported RPE. Start with two easy fives, then build three sets of four to six. A weight step is 5 lb or 2.5 kg. Light sessions and warm-ups stay out of main targets. Other lifts use your top set and recent results.',
       source: { label: 'Helms et al. 2016, Strength Cond J (RPE based on reps in reserve)', url: 'https://doi.org/10.1519/SSC.0000000000000218' },
       alt: { label: 'ACSM 2009 position stand, Med Sci Sports Exerc (raise load 2 to 10% once you beat the target by one to two reps)', url: 'https://pubmed.ncbi.nlm.nih.gov/19204579/' },
       caveat: 'The bands and step sizes are the app\'s own reading of these sources, not a program. Adjust for sleep, soreness and how the bar felt.' },

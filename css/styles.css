@@ -640,6 +640,11 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; marg
 .set-row-remove { color: var(--critical); }
 .set-row-star { color: var(--border); font-size: var(--fs-lg); line-height: 1; }
 .set-row-star.is-active { color: var(--accent); border-color: var(--accent); }
+.lift-plan { display: flex; flex-direction: column; gap: var(--sp-8); margin-bottom: var(--sp-12); }
+.lift-target { background: var(--surface-2); padding: var(--sp-12); border-radius: var(--radius-sm); }
+.lift-target .btn { flex: none; }
+.warmup-sets:empty { display: none; }
+.lift-plan + .last-time { margin-bottom: var(--sp-8); }
 .sets-wrap { display: flex; flex-direction: column; gap: var(--sp-8); }
 .sets-container { display: flex; flex-direction: column; gap: var(--sp-12); }
 .sets-label { display: flex; align-items: center; justify-content: space-between; }
