@@ -171,12 +171,31 @@ window.FitLabViews = function ({ read, write, today, esc, open, close, closeIcon
         .join('')}
       <button type="button" class="btn btn-secondary btn-block" data-lab-new>+ Log result</button></div>`;
   }
+  // Where the latest result sits in its printed reference range, as a short bar under the
+  // marker, so most results read without opening them.
+  function rangeBar(g) {
+    const r = g[0],
+      v = L.number(r.result),
+      b = L.range(r.reference);
+    if (!numeric(g) || v === null || !b) return '';
+    const values = [v, b.min, b.max].filter(Number.isFinite);
+    const lo = Math.min(...values),
+      hi = Math.max(...values),
+      span = hi - lo || Math.abs(v) * 0.2 || 1;
+    const at = (n) => Math.round((1000 * (n - lo + span * 0.25)) / (hi - lo + span * 0.5)) / 10;
+    const left = Number.isFinite(b.min) ? at(b.min) : 0,
+      right = Number.isFinite(b.max) ? at(b.max) : 100;
+    const label = (n, pos) => (Number.isFinite(n) ? `<span style="left:${pos}%">${n}</span>` : '');
+    return `<span class="lab-rbar" aria-hidden="true"><span class="lab-rbar-ok" style="left:${left}%;width:${right - left}%"></span><span class="lab-rbar-dot${L.flagged(r) ? ' is-out' : ''}" style="left:${at(v)}%"></span></span>
+      <span class="lab-rbar-labels" aria-hidden="true">${label(b.min, left)}${label(b.max, right)}</span>`;
+  }
   function marker(g, i) {
-    const r = g[0];
+    const r = g[0],
+      change = compare(g);
     return `<details class="lab-marker" data-series="${i}"><summary>
-      <span><b>${esc(r.marker)}</b><small>${date(r.date)}${g.length > 1 ? ' · ' + qty(g.length, 'result') : ''}</small></span>
+      <span><b>${esc(r.marker)}</b><small>${date(r.date)}${change ? ' · ' + change : g.length > 1 ? ' · ' + qty(g.length, 'result') : ''}</small></span>
       <span class="lab-end"><b>${value(r)}</b>${badge(r)}</span>${arrow}
-      ${numeric(g) && g.length > 1 ? `<span class="lab-delta">${plot(g, true)}${compare(g)}</span>` : ''}
+      ${rangeBar(g) ? `<span class="lab-delta">${rangeBar(g)}</span>` : ''}
       </summary></details>`;
   }
   function wireMarkers(root, groups) {
@@ -212,16 +231,13 @@ window.FitLabViews = function ({ read, write, today, esc, open, close, closeIcon
     root.innerHTML = `<details class="card card-list lab-wrap" ${state.collapsed ? '' : 'open'}>
       <summary class="pref-link"><span class="setting-icon">${labIcon}</span><span>Lab results<small>${summary(rows)} · Last ${date(days[0])}</small></span>${arrow}</summary>
       <div class="lab-controls">
-        <div class="lab-buttons"><button class="link-btn" data-log>+ Log result</button><button class="link-btn" data-import>Import data</button></div>
         <input type="search" aria-label="Find lab markers" placeholder="Find a marker or panel" id="labQuery" value="${esc(state.q)}">
-        <div class="lab-select"><select id="labFilter" aria-label="Show results"><option value="">All history</option>
-        <option value="flag">Latest flagged (${flags})</option>${days.map((d) => `<option value="${d}">${date(d)}</option>`).join('')}</select>
-        <button type="button" class="lab-filter" aria-pressed="${state.filter === 'flag'}" aria-label="Show latest flagged markers">${flags} flagged</button></div>
-        <p class="lab-caption">Flags use each report’s range or lab flag. Filter above by collection date.</p>
+        <div class="lab-select"><select id="labFilter" aria-label="Show results"><option value="">All dates</option>
+        <option value="flag">Flagged only (${flags})</option>${days.map((d) => `<option value="${d}">${date(d)}</option>`).join('')}</select>
+        <button type="button" class="btn btn-secondary" data-log>Add results</button></div>
       </div><div id="labGroups"></div></details>`;
     const filter = $('labFilter'),
-      search = $('labQuery'),
-      chip = root.querySelector('.lab-filter');
+      search = $('labQuery');
     root.firstElementChild.ontoggle = (e) => {
       if (root.isConnected) state.collapsed = !e.target.open;
     };
@@ -261,8 +277,12 @@ window.FitLabViews = function ({ read, write, today, esc, open, close, closeIcon
       const order = (name) => (preferred.includes(name) ? preferred.indexOf(name) : preferred.length);
       const flagged = (idx) => idx.filter((i) => L.flagged(visible[i][0])).length;
       const panels = [...byPanel].sort(([a, aa], [b, bb]) => flagged(bb) - flagged(aa) || order(a) - order(b) || a.localeCompare(b));
-      chip.setAttribute('aria-pressed', String(state.filter === 'flag'));
+      // Flagged results come first, each with its range bar; the panels below hold everything.
+      const out = state.filter || state.q.trim() ? [] : visible.map((g, i) => i).filter((i) => L.flagged(visible[i][0]));
       view.innerHTML =
+        (out.length
+          ? `<div class="lab-flagged"><h3>Needs a look · ${out.length}</h3>${out.map((i) => marker(visible[i], i)).join('')}</div>`
+          : '') +
         panels
           .map(([p, idx], j) => {
             const marked = flagged(idx);
@@ -283,12 +303,7 @@ window.FitLabViews = function ({ read, write, today, esc, open, close, closeIcon
       });
       wireMarkers(view, visible);
     }
-    root.querySelector('[data-import]').onclick = () => batch(true);
     root.querySelector('[data-log]').onclick = () => choose();
-    chip.onclick = () => {
-      filter.value = state.filter === 'flag' ? '' : 'flag';
-      filter.onchange();
-    };
     filter.onchange = () => {
       state.filter = filter.value;
       paint();
@@ -317,7 +332,7 @@ window.FitLabViews = function ({ read, write, today, esc, open, close, closeIcon
     open(
       header('Log a lab result') +
         `<input type="search" placeholder="Find a marker" aria-label="Find a marker" id="labFind">
-      <button class="link-btn" id="addMarker">+ New marker</button><div class="card card-list" id="labChoices"></div>`,
+      <div class="btn-row"><button type="button" class="btn btn-secondary" id="addMarker">New marker</button><button type="button" class="btn btn-secondary" id="importLabs">Import a report</button></div><div class="card card-list" id="labChoices"></div>`,
     );
     function update() {
       const q = $('labFind').value.trim().toLowerCase();
@@ -335,6 +350,10 @@ window.FitLabViews = function ({ read, write, today, esc, open, close, closeIcon
     }
     $('labFind').oninput = update;
     $('addMarker').onclick = () => edit();
+    $('importLabs').onclick = () => {
+      close();
+      batch(true);
+    };
     update();
   }
   function edit(seed = null, editing = false) {

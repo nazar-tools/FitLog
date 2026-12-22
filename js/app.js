@@ -784,13 +784,47 @@
   function wireSessions() {
     const form = document.getElementById('logForm');
     const host = document.getElementById('logDynamicFields');
-    document.getElementById('backToLog').onclick = () => {
+    // Closing keeps the sets as a draft, so there is nothing to confirm.
+    const closeLift = () => {
       rememberSets(host);
       logEx.pickerOpen = true;
       syncLogWorkoutUI();
       renderRecentEntries();
       window.scrollTo(0,0);
     };
+    document.getElementById('closeLift').onclick = closeLift;
+    // Drag the sheet's top down to close, like the other sheets. Only the top bar starts a
+    // drag, so scrolling through the sets never closes it.
+    const app = document.getElementById('app'), bar = document.getElementById('topbar');
+    let drag = null;
+    bar.addEventListener('pointerdown', e => {
+      if (!document.body.classList.contains('training') || e.target.closest('button')) return;
+      drag = { y: e.clientY, dy: 0, id: e.pointerId };
+      bar.setPointerCapture(e.pointerId);
+      app.classList.add('is-dragging');
+    });
+    bar.addEventListener('pointermove', e => {
+      if (!drag || e.pointerId !== drag.id) return;
+      drag.dy = Math.max(0, e.clientY - drag.y);
+      app.style.transform = `translateY(${drag.dy}px)`;
+    });
+    const release = () => {
+      if (!drag) return;
+      const close = drag.dy > Math.min(120, innerHeight * 0.18);
+      drag = null;
+      app.classList.remove('is-dragging');
+      app.classList.add('is-settling');
+      app.style.transform = close ? `translateY(${innerHeight}px)` : '';
+      setTimeout(() => {
+        app.classList.remove('is-settling');
+        if (close) {
+          app.style.transform = '';
+          closeLift();
+        }
+      }, 200);
+    };
+    bar.addEventListener('pointerup', release);
+    bar.addEventListener('pointercancel', release);
     form.addEventListener('click', e => {
       if (!host.querySelector('.lift-plan')) return;
       const b = e.target.closest('button');
@@ -3642,7 +3676,7 @@
       goal ? `of ${goal.toLocaleString()} cal` : protein,
       goal ? glanceMeter((v / goal) * 100, v > goal ? ' is-over' : '') : '',
     );
-    wrap.querySelector('.snap-main').onclick = () => goCharts('Nutrition');
+    wrap.querySelector('.snap-main').onclick = () => goCharts('food');
     wrap.querySelector('.snap-log').onclick = () => openLogCategory('food');
   }
   function trackerMiniHtml(t) {
@@ -3724,13 +3758,13 @@
     if (water) {
       const card = wrap.firstElementChild;
       card.id = 'homeWaterCard';
-      card.querySelector('.snap-main').onclick = () => goCharts('Nutrition', '#waterToday');
+      card.querySelector('.snap-main').onclick = () => goCharts('water');
       card.querySelector('.snap-log').onclick = () => openLogCategory('water');
     }
     trackers.forEach((t, i) => {
       const el = wrap.children[i + Number(water)];
       el.dataset.trackerId = t.id;
-      el.querySelector('.snap-main').onclick = () => goCharts('Body', null, t);
+      el.querySelector('.snap-main').onclick = () => goCharts('measurements', null, t);
       el.querySelector('.snap-log').onclick = () => quickMeasure(t.id);
     });
     wireCups(wrap);
@@ -3812,7 +3846,7 @@
     wrap.hidden = !homeSectionOn('goals') || !all.length;
     if (wrap.hidden) return;
     const pick = all.filter((g) => !g.met).sort((a, b) => b.pct - a.pct)[0] || all[0];
-    const area = { lift: 'Strength', body: 'Body', cardio: 'Daily' }[pick.type];
+    const area = { lift: 'workout', body: 'measurements', cardio: 'workout' }[pick.type];
     wrap.innerHTML = snapTile(
       pick.icon,
       'Goals',
@@ -3878,8 +3912,15 @@
   }
   const addDays = (iso, n) => window.FitCalc.addDaysISO(iso, n);
   const weekOf = (iso) => window.FitCalc.weekStartISO(iso);
+  // Tape measurements come every few months, so they keep their own range (All time unless
+  // changed on the Measurements card) instead of the Charts range.
+  const MEASURE_RANGES = [['3m', '3 mo', 91], ['6m', '6 mo', 182], ['1y', '1 yr', 365], ['all', 'All', null]];
+  let measureRange = 'all';
   function bodyFrom(t) {
-    if (chartRange() !== 'all') return rangeFrom();
+    if (t.unitKind === 'length') {
+      const days = MEASURE_RANGES.find((r) => r[0] === measureRange)[2];
+      if (days) return addDays(todayISO(), -days);
+    } else if (chartRange() !== 'all') return rangeFrom();
     return measurementsFor(t.id).reduce((start, m) => (m.date < start ? m.date : start), addDays(todayISO(), -6));
   }
   function rangeWeeks() {
@@ -3931,8 +3972,35 @@
       <button type="button" class="cc-goal${g.met ? ' is-complete' : ''}" data-goal-i="${i}">
         <span class="cc-goal-line"><span class="cc-goal-name">${escapeHtml(g.name)}</span>
           ${g.met ? '<span class="tag tag-good">Goal met</span>' : `<span class="cc-goal-value">${g.cur}<span class="muted-text"> ${g.arrow ? '→' : '/'} ${g.goal}</span></span>`}</span>
-        <span class="meter meter-sm"><span class="meter-fill${g.met ? ' is-complete' : ''}" style="--fill:${Math.min(100, g.pct || 0)}%"></span></span>
+        ${(g.type === 'lift' && liftLadderHtml(g)) || `<span class="meter meter-sm"><span class="meter-fill${g.met ? ' is-complete' : ''}" style="--fill:${Math.min(100, g.pct || 0)}%"></span></span>`}
       </button>`).join('')}</div>`;
+  }
+
+  // A lift goal drawn on its strength levels: six bands from Untrained to Elite for your sex
+  // and body weight, a dot at your best estimated 1RM and a dashed line at the goal. Null
+  // when the lift has no 1RM table or Profile lacks sex or weight; the plain bar shows then.
+  function liftLadderHtml(g) {
+    if (!state.settings.showStrengthLevel || g.ex.kind !== 'weight') return null;
+    const info = strengthLevelInfo(g.ex);
+    const r = info && info.results && info.results.find((x) => x.mode === '1rm');
+    if (!r || r.value == null) return null;
+    const cuts = r.thresholds,
+      goal = Number(g.ex.goal) || null;
+    const lo = cuts[0] * 0.6,
+      hi = Math.max(cuts[4] * 1.08, (goal || 0) * 1.04, r.value * 1.04);
+    const at = (v) => round((100 * (Math.min(Math.max(v, lo), hi) - lo)) / (hi - lo), 2);
+    const edges = [lo, ...cuts, hi];
+    const bands = edges
+      .slice(0, -1)
+      .map((e, i) => `<i class="tier-${i}" style="width:${round(at(edges[i + 1]) - at(e), 2)}%"></i>`)
+      .join('');
+    const short = ['Beg', 'Nov', 'Int', 'Adv', 'Elite'];
+    const ticks = cuts.map((c, i) => `<span style="left:${at(c)}%">${short[i]}</span>`).join('');
+    const tier = r.tier,
+      next = cuts[tier];
+    const note = `${S.TIER_LABELS[tier]} · est. 1RM ${fmtWeight(Math.round(r.value))}${next != null ? ` · ${fmtWeight(Math.ceil(next - r.value))} to ${S.TIER_LABELS[tier + 1]}` : ''}`;
+    return `<span class="ladder" aria-hidden="true">${bands}${goal ? `<span class="ladder-goal" style="left:${at(goal)}%"></span>` : ''}<span class="ladder-now" style="left:${at(r.value)}%"></span></span>
+      <span class="ladder-ticks" aria-hidden="true">${ticks}</span><span class="ladder-note">${note}</span>`;
   }
 
   // One chart card: { id, icon, name, sub, range, open, extra, plot, table, legend, note, goals, empty: { text, have, need } }.
@@ -4979,34 +5047,33 @@
   // Measurements start folded: they change every few months, the trackers above every day.
   const foldedBody = new Set(['measure']),
     bodySelection = {};
-  function nutritionTodayHtml() {
-    let html = domainTracked('food') ? '<div id="nutritionToday"></div>' : '';
-    if (!domainTracked('water')) return html;
+  // Today's food or water card at the top of its Charts tab.
+  function todayHtml(kind) {
+    if (kind === 'food') return domainTracked('food') ? '<div id="nutritionToday"></div>' : '';
     const { total, pct } = waterProgressPct(todayISO()),
       goal = state.water.goalMl;
-    return (
-      html +
-      `<div id="waterToday"><div class="section-head"><h2>Water today</h2>
+    return `<div id="waterToday"><div class="section-head"><h2>Water today</h2>
       <button type="button" class="icon-btn icon-btn-sm" id="homeWaterPencil" aria-label="Edit water goal">${EDIT_ICON_SVG}</button></div>
       <div class="card"><div class="water-row"><strong>${fmtVolume(total)}${goal ? ' / ' + fmtVolume(goal) : ''}</strong>
         <button class="link-btn" id="chartLogWater">+ Log water</button></div>
       ${goal ? glanceMeter(pct, total >= goal ? ' is-complete' : '') : ''}
-      <div class="quick-chips">${state.water.cups.map((c) => `<button class="quick-chip" data-cup-id="${c.id}">${uiIcon('plus')}<span>${escapeHtml(c.name)} · ${fmtVolume(c.amountMl)}</span></button>`).join('')}</div></div></div>`
-    );
+      <div class="quick-chips">${state.water.cups.map((c) => `<button class="quick-chip" data-cup-id="${c.id}">${uiIcon('plus')}<span>${escapeHtml(c.name)} · ${fmtVolume(c.amountMl)}</span></button>`).join('')}</div></div></div>`;
   }
   // BMI moves only with weight, so it gets a dial instead of a second trend line: the
   // four CDC adult bands on a 15 to 40 arc and a needle at the latest weigh-in.
   const BMI_DIAL = { min: 15, max: 40 };
-  function bmiGaugeSvg(value, adult) {
+  // `history` adds where you have been: a thin arc outside the bands from your lowest to your
+  // highest BMI, and a tick where you started.
+  function bmiGaugeSvg(value, adult, history) {
     const cx = 120,
       cy = 116,
-      r = 92;
+      r = 88;
     const angle = (v) => Math.PI * (1 - (Math.min(Math.max(v, BMI_DIAL.min), BMI_DIAL.max) - BMI_DIAL.min) / (BMI_DIAL.max - BMI_DIAL.min));
     const at = (v, rr) => [cx + rr * Math.cos(angle(v)), cy - rr * Math.sin(angle(v))].map((n) => round(n, 1));
-    const arc = (lo, hi) => {
-      const [x1, y1] = at(lo, r),
-        [x2, y2] = at(hi, r);
-      return `M${x1} ${y1}A${r} ${r} 0 0 1 ${x2} ${y2}`;
+    const arc = (lo, hi, rr = r) => {
+      const [x1, y1] = at(lo, rr),
+        [x2, y2] = at(hi, rr);
+      return `M${x1} ${y1}A${rr} ${rr} 0 0 1 ${x2} ${y2}`;
     };
     let bands = `<path class="bmi-arc" d="${arc(BMI_DIAL.min, BMI_DIAL.max)}"></path>`;
     let ticks = '';
@@ -5014,30 +5081,49 @@
       bands = BMI_CATEGORIES.map((c, i) => {
         const lo = i ? BMI_CATEGORIES[i - 1].max : BMI_DIAL.min,
           hi = Math.min(c.max, BMI_DIAL.max);
-        return `<path class="bmi-arc ${BMI_CATEGORY_CLASS[c.label]}" d="${arc(lo + (i ? 0.15 : 0), hi - 0.15)}"></path>`;
+        return `<path class="bmi-arc ${BMI_CATEGORY_CLASS[c.label]}" d="${arc(lo + (i ? 0.12 : 0), hi - (i < 3 ? 0.12 : 0))}"></path>`;
       }).join('');
       ticks = BMI_CATEGORIES.slice(0, -1)
         .map((c) => {
-          const [x, y] = at(c.max, r + 18);
+          const [x, y] = at(c.max, r - 22);
           return `<text x="${x}" y="${y + 4}" text-anchor="middle">${c.max}</text>`;
         })
         .join('');
     }
-    const [nx, ny] = at(value, r - 26);
-    return `<svg class="bmi-dial" viewBox="0 0 240 132" role="img" aria-label="BMI ${value}${adult ? ', ' + bmiCategory(value) : ''}">
-      ${bands}${ticks}
-      <line class="bmi-needle" x1="${cx}" y1="${cy}" x2="${nx}" y2="${ny}"></line><circle class="bmi-hub" cx="${cx}" cy="${cy}" r="6"></circle>
+    let been = '';
+    if (history && history.max - history.min >= 0.1) {
+      const [sx1, sy1] = at(history.start, r + 11),
+        [sx2, sy2] = at(history.start, r + 18);
+      been = `<path class="bmi-range" d="${arc(history.min, history.max, r + 13)}"></path><line class="bmi-start" x1="${sx1}" y1="${sy1}" x2="${sx2}" y2="${sy2}"></line>`;
+    }
+    const [nx, ny] = at(value, r - 34);
+    return `<svg class="bmi-dial" viewBox="-6 -6 252 136" role="img" aria-label="BMI ${value}${adult ? ', ' + bmiCategory(value) : ''}">
+      ${bands}${been}${ticks}
+      <line class="bmi-needle" x1="${cx}" y1="${cy}" x2="${nx}" y2="${ny}"></line><circle class="bmi-hub" cx="${cx}" cy="${cy}" r="7"></circle>
     </svg>`;
+  }
+  // Lowest, highest and first BMI from every weigh-in, at today's height.
+  function bmiHistory() {
+    const h = state.profile.heightCm;
+    const list = measurementsFor(BODY_WEIGHT_TRACKER_ID)
+      .filter((m) => m.value > 0 && m.date <= todayISO())
+      .sort((a, b) => (a.date + a.id).localeCompare(b.date + b.id));
+    if (!h || list.length < 2) return null;
+    const bmi = (m) => S.bmiFromKgCm(m.value * LB_PER_KG, h);
+    const values = list.map(bmi);
+    return { start: values[0], startDate: list[0].date, min: Math.min(...values), max: Math.max(...values) };
   }
   function bmiCardHtml() {
     if (!state.settings.showWeightInsights) return '';
     const bmi = weightInsights()?.bmi;
     const adult = !(state.profile.age != null && state.profile.age < 20);
+    const history = bmi ? bmiHistory() : null;
     if (!bmi)
       return `<div class="card bmi-card"><div class="bmi-title">BMI</div><p class="muted-text">${state.profile.heightCm ? 'Log your weight to see your BMI.' : 'Set your height in Settings to see your BMI.'}</p></div>`;
     return `<div class="card bmi-card">
       <div class="bmi-head"><div><div class="bmi-title">BMI</div><div class="cc-sub">${adult ? bmi.category : 'Adult ranges start at age 20'}</div></div><b class="bmi-value">${bmi.value}</b></div>
-      ${bmiGaugeSvg(bmi.value, adult)}
+      ${bmiGaugeSvg(bmi.value, adult, history)}
+      ${history ? `<div class="bmi-key"><span><i class="bmi-key-range"></i>Your range ${round(history.min, 1)}–${round(history.max, 1)}</span><span><i class="bmi-key-start"></i>Start ${round(history.start, 1)} · ${fmtDateShort(history.startDate)}</span></div>` : ''}
       ${adult ? `<details class="compact-fold"><summary>BMI ranges ${CHEVRON_RIGHT_SVG}</summary>${bmiRangesHtml(bmi.category)}</details>` : ''}
     </div>`;
   }
@@ -5051,7 +5137,7 @@
     const records = trackerRecords(t).map((r) => ({ value: r.value, label: r.label + ' · ' + r.sub }));
     return `<div class="weight-summary">
         ${trackerHeadlineHtml(t)}
-        <div class="weight-actions"><button class="link-btn" data-body-log="${t.id}">+ Log weight</button><button class="link-btn" data-weight-goal>Edit goal</button><button class="link-btn" data-weight-edit>Edit tracker</button></div>
+        <div class="weight-actions"><button type="button" class="btn btn-secondary" data-body-log="${t.id}">Log weight</button><button type="button" class="icon-btn" data-weight-edit aria-label="Edit weight goal and tracker">${EDIT_ICON_SVG}</button></div>
         ${kpiRowHtml(tiles)}
       </div>${chartCardHtml(card)}${bmiCardHtml()}
       <div class="weight-summary">
@@ -5062,63 +5148,49 @@
   }
   function renderProgressGroups(wrap, cards, quiet) {
     byId('nutritionStore').append(byId('nutritionHead'), byId('nutritionWrap'));
-    const available = [
-      ['Strength', state.settings.trackWorkout],
-      ['Daily', cardioTracked() || habitsTracked()],
-      ['Body', domainTracked('measurements')],
-      ['Nutrition', domainTracked('food') || domainTracked('water')],
-    ]
-      .filter(([, on]) => on)
-      .map(([name]) => name);
+    // The same five areas, names and icons as Log, History and Manage.
+    const available = availableDomainCategories();
     byId('dashboardEmpty').hidden = !!available.length;
     byId('progressRange').innerHTML = available.length ? rangeMenuHtml() : '';
     if (!available.length) {
       wrap.replaceChildren();
       return;
     }
-    // v103 and earlier called the Daily tab Activity.
-    const saved = state.settings.progressGroup === 'Activity' ? 'Daily' : state.settings.progressGroup;
-    const current = available.includes(saved) ? saved : available[0];
-    const tabs = available
-      .map((name) => `<button type="button" role="radio" aria-checked="${current === name}" data-progress="${name}">${name}</button>`)
-      .join('');
-    const goalTypes = { Strength: ['lift'], Daily: ['cardio', 'daily'], Body: ['body'], Nutrition: ['food'] };
+    // Names saved by v104 and earlier.
+    const legacy = { Strength: 'workout', Activity: 'daily', Daily: 'daily', Body: 'measurements', Nutrition: 'food' };
+    const saved = legacy[state.settings.progressGroup] || state.settings.progressGroup;
+    const current = available.some((c) => c.id === saved) ? saved : available[0].id;
+    const goalTypes = { workout: ['lift', 'cardio'], daily: ['daily'], measurements: ['body'], water: [], food: ['food'] };
     const goals = collectGoals().filter(
       (g) => goalTypes[current].includes(g.type) && g.tracker?.id !== BODY_WEIGHT_TRACKER_ID && g.tracker?.unitKind !== 'length',
     );
-    const allowed = {
-      Strength: ['workout', 'muscles', 'recovery'],
-      Daily: [...(cardioTracked() ? ['workout'] : []), 'daily'],
-      Body: [],
-      Nutrition: ['food', 'water'],
-    }[current];
-    // Each tab's summary tiles sit right under the tabs and only cover that tab's areas. Body
+    const allowed = { workout: ['workout', 'muscles', 'recovery'], daily: ['daily'], measurements: [], water: ['water'], food: ['food'] }[current];
+    // Each tab's summary tiles sit right under the tabs and only cover that tab's area. Body
     // has none here: its weight group carries its own.
+    const others = { workout: true, body: true, food: true, water: true };
     const tiles = {
-      Strength: () => overviewTiles({ ...quiet, body: true, food: true, water: true }),
-      Daily: () => overviewTiles({ ...quiet, body: true, food: true, water: true }),
-      Nutrition: () => overviewTiles({ workout: true, body: true }),
-      Body: () => [],
+      workout: () => overviewTiles({ ...others, workout: quiet.workout }),
+      daily: () => [],
+      measurements: () => [],
+      water: () => overviewTiles({ ...others, water: false }),
+      food: () => overviewTiles({ ...others, food: false }),
     }[current]();
-    let content = `<div class="segmented progress-tabs" role="radiogroup" aria-label="Chart category">${tabs}</div>${kpiRowHtml(tiles)}${current === 'Nutrition' ? nutritionTodayHtml() : ''}`;
+    let content = `<div class="domain-tabs progress-tabs" role="radiogroup" aria-label="Chart area">${domainTabsHtml(available, current)}</div>${kpiRowHtml(tiles)}`;
+    if (current === 'water' || current === 'food') content += todayHtml(current);
     const goalList = () =>
-      '<div class="card group-goals">' +
-      cardGoalsHtml(goals).replace('<span>Goals</span>', '<span>' + current + ' goals</span>') +
-      '</div>';
-    if (goals.length && current !== 'Body' && current !== 'Nutrition') content += goalList();
+      '<div class="card group-goals">' + cardGoalsHtml(goals).replace('<span>Goals</span>', '<span>' + DOMAIN_LABELS[current] + ' goals</span>') + '</div>';
+    if (goals.length && current !== 'measurements') content += goalList();
     const visible = cards.filter((c) => allowed.includes(c.id) && !(quiet.workout && ['muscles', 'recovery'].includes(c.id)));
-    if (current === 'Nutrition') {
+    if (current === 'food' || current === 'water') {
       content += '<div class="section-head"><h2>Trends</h2></div>';
-      if (domainTracked('food')) {
+      if (current === 'food')
         for (const extra of [proteinCard(), macroSplitCard()].filter(Boolean)) {
           cards.push(extra);
           visible.push(extra);
         }
-      }
-      visible.sort((a, b) => Number(a.id === 'water') - Number(b.id === 'water'));
     }
-    content += visible.map((c) => (current !== 'Nutrition' && quiet[c.id] ? quietCardHtml(c, quiet[c.id]) : chartCardHtml(c))).join('');
-    if (current === 'Body') {
+    content += visible.map((c) => (current !== 'food' && current !== 'water' && quiet[c.id] ? quietCardHtml(c, quiet[c.id]) : chartCardHtml(c))).join('');
+    if (current === 'measurements') {
       content += bodySections(cards);
       if (goals.length) content += goalList();
     } else if (!visible.length && !goals.length) content += '<p class="muted-text">Log an entry to see progress.</p>';
@@ -5133,17 +5205,16 @@
       byId('chartLogWater').onclick = () => openLogCategory('water');
       wireCups(byId('waterToday'));
     }
-    if (wrap.querySelector('[data-weight-goal]')) {
-      wrap.querySelector('[data-weight-goal]').onclick = () => openTrackerForm(BODY_WEIGHT_TRACKER_ID, { goalOnly: true });
+    if (wrap.querySelector('[data-weight-edit]')) {
       wrap.querySelector('[data-weight-edit]').onclick = () => openTrackerForm(BODY_WEIGHT_TRACKER_ID);
       const history = wrap.querySelector('[data-weight-history]');
       if (history) history.onclick = () => showInHistory('measurements', BODY_WEIGHT_TRACKER_ID);
       wireMeasurementRowClicks(wrap);
     }
-    wrap.querySelectorAll('[data-progress]').forEach(
+    wrap.querySelectorAll('.progress-tabs [data-domain-cat]').forEach(
       (b) =>
         (b.onclick = () => {
-          state.settings.progressGroup = b.dataset.progress;
+          state.settings.progressGroup = b.dataset.domainCat;
           save();
           renderProgressCharts();
         }),
@@ -5173,7 +5244,13 @@
         }),
     );
     wrap.querySelectorAll('[data-body-batch]').forEach((b) => (b.onclick = () => openBatch(false)));
-    wrap.querySelectorAll('[data-body-all]').forEach((b) => (b.onclick = () => openBodyCharts()));
+    wrap.querySelectorAll('[data-measure-range]').forEach(
+      (b) =>
+        (b.onclick = () => {
+          measureRange = b.dataset.measureRange;
+          redraw('measure');
+        }),
+    );
     wrap.querySelectorAll('[data-body-manage]').forEach((b) => (b.onclick = () => openManageCategory('measurements')));
     wrap.querySelectorAll('[data-body-log]').forEach(
       (b) =>
@@ -5186,6 +5263,15 @@
     );
   }
 
+  // Readings in the range as dots on a short line, for a Measurements row.
+  function tapeSparkSvg(pts) {
+    if (pts.length < 2) return '<span></span>';
+    const vals = pts.map((p) => p.value),
+      lo = Math.min(...vals),
+      hi = Math.max(...vals);
+    const xy = pts.map((p, i) => [round(4 + (i * 56) / (pts.length - 1), 1), round(20 - ((p.value - lo) / (hi - lo || 1)) * 16, 1)]);
+    return `<svg class="tape-spark" viewBox="0 0 64 24" aria-hidden="true"><polyline points="${xy.map((p) => p.join(',')).join(' ')}"></polyline>${xy.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="2.2"></circle>`).join('')}</svg>`;
+  }
   function bodySections(cards) {
     const trackers = activeTrackers();
     const groups = [
@@ -5230,21 +5316,24 @@
             if (key === 'measure') {
               const unit = Units.lengthUnitLabel();
               const display = (v) => (v == null ? '—' : round(Units.cmToDisplay(v), 2));
-              body += `<div class="tape-row tape-label"><span>Part (${unit})</span><span>Latest</span><span>Goal</span><span>Change</span></div>`;
+              body += `<div class="chips measure-range" role="radiogroup" aria-label="Measurement range">${MEASURE_RANGES.map(
+                ([id, label]) => `<button type="button" class="chip-option${measureRange === id ? ' is-active' : ''}" role="radio" aria-checked="${measureRange === id}" data-measure-range="${id}">${label}</button>`,
+              ).join('')}</div>`;
+              if (last && dayGap(last.date, todayISO()) > 60)
+                body += `<p class="stale-note">Last measured ${fmtDateShort(last.date)}, ${plural(Math.round(dayGap(last.date, todayISO()) / 30), 'month')} ago</p>`;
+              body += `<div class="tape-row tape-label"><span>Part (${unit})</span><span></span><span>Latest</span><span>Change</span></div>`;
               body += list
                 .map((t) => {
                   const { pts } = trackerTrend(t),
                     m = latestMeasurement(t.id);
-                  const change = pts.length > 1 ? signed(pts.at(-1).value - pts[0].value, 2) : '—';
+                  const change = pts.length > 1 ? signed(pts.at(-1).value - pts[0].value, 1) : '—';
                   const pct = m && t.goal > 0 && t.direction !== 'down' ? Math.round((100 * m.value) / t.goal) : null;
                   return `<button type="button" class="tape-row" data-body-select="${t.id}" aria-pressed="${t === selected}">
-              <span>${escapeHtml(t.name)}${pct == null ? '' : `<small>${pct}% of goal</small>`}</span>
-              <span>${display(m?.value)}</span><span>${display(t.goal)}</span><span>${change}</span></button>`;
+              <span>${escapeHtml(t.name)}${pct == null ? '' : `<small>${pct}% of goal ${display(t.goal)}</small>`}</span>
+              ${tapeSparkSvg(pts)}<span>${display(m?.value)}</span><span class="${pts.length > 1 ? 'tape-change' : ''}">${change}</span></button>`;
                 })
                 .join('');
-              body +=
-                '<p class="tape-foot">Change compares the first and last readings in the selected range. Goals are personal targets.</p>';
-              body += `<button type="button" class="link-btn log-body" data-body-log="${selected.id}">+ Log ${escapeHtml(selected.name)}</button>`;
+              body += '<p class="tape-foot">Change is first to last reading in the range. Tap a part for its chart.</p>';
             } else if (list.length > 1) {
               body += '<div class="metric-row metric-label"><span>Tracker</span><span>Latest</span><span>Change</span></div>';
               body += list
@@ -5257,16 +5346,14 @@
                 .join('');
             }
             if (key !== 'measure' && key !== 'weight')
-              body += `<button class="link-btn log-body" data-body-log="${selected.id}">+ Log ${escapeHtml(selected.name)}</button>`;
+              body += `<button type="button" class="btn btn-secondary log-body" data-body-log="${selected.id}">Log ${escapeHtml(selected.name)}</button>`;
           }
-          if (open && key === 'measure') body += '<button class="btn btn-secondary btn-block" data-body-batch>+ Log measurements</button>';
+          if (open && key === 'measure') body += '<button type="button" class="btn btn-secondary btn-block" data-body-batch>Log measurements</button>';
           const labsHere = key === 'measure' && labRows().length ? '<div id="bodyLabs"></div>' : '';
           return `<div class="card card-list body-group"><button class="pref-link" data-body-group="${key}" aria-expanded="${open}"><span class="setting-icon">${STATIC_ICONS[icon]}</span><span>${title}<small>${subtitle}</small></span>${uiIcon(open ? 'chevron-up' : 'chevron-down')}</button>${body}</div>${labsHere}`;
         })
         .join('') +
-      '<div class="btn-row body-actions">' +
-      (trackers.length > 1 ? '<button class="link-btn" data-body-all>All trackers</button>' : '') +
-      '<button class="link-btn" data-body-manage>Manage Body ›</button></div>'
+      `<div class="card card-list"><button type="button" class="pref-link" data-body-manage><span class="setting-icon">${STATIC_ICONS.gauge || itemIconSvg('gauge')}</span><span>Manage Body<small>Add, edit or hide trackers</small></span>${CHEVRON_RIGHT_SVG}</button></div>`
     );
   }
 
@@ -7093,12 +7180,7 @@
     const select = document.getElementById('logTracker');
     populateTrackerSelect(select);
     const tracker = trackerById(select.value);
-    const chips = document.getElementById('logTrackerChips');
-    chips.innerHTML = activeTrackers().map((t) => chipHtml(t.id, escapeHtml(t.name), null, t.id === select.value)).join('');
-    chips.querySelectorAll('[data-chip]').forEach((b) => b.addEventListener('click', () => {
-      select.value = b.dataset.chip;
-      select.dispatchEvent(new Event('change'));
-    }));
+    renderLogTrackerList();
     const dateEl = document.getElementById('logMeasurementDate');
     dateEl.value = dateEl.value || todayISO();
     syncMeasurementDateBtn();
@@ -7113,6 +7195,38 @@
       document.getElementById('logMeasurementValue').value = latest ? trackerDisplayFromCanonical(tracker, latest.value) : '';
       measFilledFor = tracker.id;
     }
+  }
+
+  // Everyday trackers (weight, sleep, headache...) newest entry first; tape measurements are
+  // one row that opens the form for every part, and lab results another. Search lists every
+  // tracker, parts included.
+  function renderLogTrackerList() {
+    const list = byId('logTrackerChips'),
+      select = byId('logTracker');
+    const q = byId('logTrackerSearch').value.trim().toLowerCase();
+    const last = (t) => latestMeasurement(t.id)?.date || '';
+    const all = activeTrackers();
+    const parts = all.filter((t) => t.unitKind === 'length');
+    let shown = q ? all.filter((t) => t.name.toLowerCase().includes(q)) : all.filter((t) => t.unitKind !== 'length');
+    if (!q && parts.some((t) => t.id === select.value)) shown = [trackerById(select.value), ...shown];
+    shown = shown.sort((a, b) => Number(b.id === select.value) - Number(a.id === select.value) || last(b).localeCompare(last(a)));
+    const row = (t) => {
+      const m = latestMeasurement(t.id);
+      return `<button type="button" class="pref-link" role="radio" aria-checked="${t.id === select.value}" data-tracker-pick="${t.id}">${trackerIconHtml(t)}<span>${escapeHtml(t.name)}<small>${m ? fmtTrackerValue(t, m.value) + ' · ' + relDay(m.date) : 'No entries yet'}</small></span></button>`;
+    };
+    const lastPart = parts.map(last).sort().pop();
+    let html = shown.map(row).join('');
+    if (!q && parts.length)
+      html += `<button type="button" class="pref-link" data-log-parts><span class="setting-icon">${itemIconSvg('ruler')}</span><span>Body measurements<small>${plural(parts.length, 'part')}${lastPart ? ' · last ' + fmtDateShort(lastPart) : ''}</small></span>${CHEVRON_RIGHT_SVG}</button>`;
+    if (!q || 'lab results'.includes(q))
+      html += `<button type="button" class="pref-link" data-log-lab><span class="setting-icon">${itemIconSvg('flask-conical')}</span><span>Lab result<small>Type in or import a report</small></span>${CHEVRON_RIGHT_SVG}</button>`;
+    list.innerHTML = html || '<p class="muted-text log-body-empty">No tracker by that name.</p>';
+    list.querySelectorAll('[data-tracker-pick]').forEach((b) => (b.onclick = () => {
+      select.value = b.dataset.trackerPick;
+      select.dispatchEvent(new Event('change'));
+    }));
+    list.querySelector('[data-log-parts]')?.addEventListener('click', () => openBatch(false));
+    list.querySelector('[data-log-lab]')?.addEventListener('click', () => (labRows().length ? labUI.choose() : labUI.entry()));
   }
 
   function syncMeasurementDateBtn() {
@@ -7357,8 +7471,6 @@
     document.getElementById('logForm').hidden = true;
     document.getElementById('logExercisePicker').hidden = true;
     document.getElementById('logSwitchCard').hidden = true;
-    byId('addLabReading').hidden = allOff || logCategory !== 'measurements' || !labRows().length;
-    byId('logMultiple').hidden = allOff || logCategory !== 'measurements';
     document.getElementById('logMeasurementForm').hidden = allOff || logCategory !== 'measurements';
     document.getElementById('logTrackerChipsWrap').hidden = allOff || logCategory !== 'measurements' || activeTrackers().length === 0;
     document.getElementById('logWaterPanel').hidden = allOff || logCategory !== 'water';
@@ -9488,7 +9600,7 @@
   function openTrackerDetail(trackerId, back) {
     if (trackerId === BODY_WEIGHT_TRACKER_ID && domainTracked('measurements') && activeTrackers().some((t) => t.id === trackerId)) {
       if (!modalRoot().hidden) closeModal();
-      goCharts('Body', null, trackerById(trackerId));
+      goCharts('measurements', null, trackerById(trackerId));
       return;
     }
     itemBack = back || null;
@@ -11363,13 +11475,13 @@
     download: downloadJson,
     batch: openBatch,
     tracker: () => openTrackerForm(null),
-    charts: () => goCharts('Body', '#bodyLabs'),
+    charts: () => goCharts('measurements', '#bodyLabs'),
   });
   function wireEvents() {
     arrangeLists();
     buildSettings();
-    byId('multiMeasure').onclick = byId('logMultiple').onclick = () => openBatch(false);
-    byId('addLabReading').onclick = () => labUI.choose();
+    byId('multiMeasure').onclick = () => openBatch(false);
+    byId('logTrackerSearch').addEventListener('input', renderLogTrackerList);
     byId('bodyImport').onclick = () => openBatch(true);
     wireSessions();
     document.getElementById('setupNextBtn').addEventListener('click', goSetupNext);

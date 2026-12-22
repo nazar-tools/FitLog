@@ -1879,7 +1879,7 @@ button.row-switch { width: 100%; border: 0; background: none; font: inherit; col
 #view-history .calendar-month-label { text-align: center; font-size: var(--fs-md); }
 #view-history .calendar-legend { margin-bottom: var(--sp-6); }
 #view-history .entry-row { padding-block: var(--sp-8); min-height: 54px; }
-#view-history .domain-tab, #view-manage .domain-tab { padding-block: var(--sp-6); }
+#view-history .domain-tab, #view-manage .domain-tab, #view-progress .domain-tab { padding-block: var(--sp-6); }
 
 
 /* "Your streak" sheet: the week strip, one card per area with its own 7 days, and a note for the picked day. */
@@ -1936,7 +1936,6 @@ button.row-switch { width: 100%; border: 0; background: none; font: inherit; col
 .training #recentEntries { display: none; }
 
 .progress-tabs { width: 100%; }
-.progress-tabs button { flex: 1 1 auto; min-width: 0; padding-inline: var(--sp-4); font-size: var(--fs-sm); }
 .group-goals .cc-goals { border-top: 0; }
 .group-goals .cc-goals-head { font-size: var(--fs-input); font-weight: 650; color: var(--text-primary); padding-top: 0; }
 .body-group .pref-link { padding-block: var(--sp-14); }
@@ -1956,15 +1955,24 @@ button.row-switch { width: 100%; border: 0; background: none; font: inherit; col
 .body-actions button { flex: 1 1 110px; white-space: normal; padding-inline: var(--sp-6); }
 #batchPreview ul { padding-left: 18px; max-height: 210px; overflow: auto; font-size: var(--fs-md); }
 #batchPreview li { padding-bottom: var(--sp-4); }
-@media (max-width: 350px) { .progress-tabs button { font-size: var(--fs-xs); padding-inline: var(--sp-2); } }
 
 /* Active lifts keep their own save bar. Other logging and editing forms stay independent. */
-#backToLog, .set-done, #setCount { display: none; }
+#closeLift, .lift-grab, .set-done, #setCount { display: none; }
 .session-bar { display: flex; align-items: center; gap: var(--sp-14); }
 .session-bar .btn { flex: 1; }
 .training { --gutter: var(--sp-16); --card-pad: var(--sp-12); }
 .training #topbar { padding-block: var(--sp-6); }
-.training #backToLog { display: inline-flex; min-height: 44px; align-items: center; }
+/* An active lift reads as a sheet over the app: a grabber and a close button on a rounded
+   top, the page dimmed above it. Drag the top down or tap the close button to put it away. */
+.training { background: color-mix(in srgb, var(--page) 55%, #000); }
+.training #app { margin-top: var(--sp-8); border-radius: var(--radius-lg) var(--radius-lg) 0 0; background: var(--page); box-shadow: var(--shadow-sheet); }
+.training #topbar { position: relative; border-radius: var(--radius-lg) var(--radius-lg) 0 0; touch-action: none; }
+.training .brand, .training #openSettingsBtn { visibility: hidden; }
+.training #openSettingsBtn { display: none; }
+.training #closeLift { display: grid; place-items: center; }
+.training .lift-grab { display: block; position: absolute; top: calc(var(--sp-6) + env(safe-area-inset-top)); left: 50%; width: 36px; height: 5px; border-radius: 3px; background: var(--border-strong); transform: translateX(-50%); }
+#app.is-dragging { transition: none; }
+#app.is-settling { transition: transform 0.2s ease; }
 .training #tabbar, .training #logCategorySegmented, .training #view-log > .section-head, .training #logChangeBtn, .training #logForm .set-more, .training #logForm .lift-info { display: none; }
 .training #logExerciseHead { padding: var(--sp-8) var(--sp-12); min-height: 62px; }
 .training #logFields { padding-inline: var(--sp-12); }
@@ -2083,8 +2091,8 @@ button.pref-link, .drag-home { cursor: pointer; }
 #waterToday .meter, #waterToday .quick-chips:not(:empty) { margin-top: var(--sp-12); }
 #nutritionToday .section-head, #waterToday .section-head { margin-top: 0; margin-bottom: var(--sp-8); }
 .weight-summary { padding: 0 var(--sp-14) var(--sp-12); }
-.weight-actions { flex-wrap: wrap; margin: var(--sp-6) 0 var(--sp-10); }
-.weight-actions .link-btn { font-size: var(--fs-sm); min-height: 38px; }
+.weight-actions { flex-wrap: nowrap; margin: var(--sp-6) 0 var(--sp-10); }
+.weight-actions .btn { flex: 1; }
 .weight-summary .kpi b { font-size: var(--fs-lg); }
 .weight-summary .compact-fold { margin-top: var(--sp-12); }
 .snap-value small { font-size: var(--fs-sm); font-weight: 400; color: var(--text-secondary); letter-spacing: 0; }
@@ -2108,11 +2116,9 @@ button.pref-link, .drag-home { cursor: pointer; }
 .lab-buttons .link-btn, .lab-reading .link-btn { min-height: 42px; font-size: var(--fs-md); }
 .lab-select { margin-top: var(--sp-8); }
 .lab-select select { font-size: var(--fs-md); flex: 1; }
-.lab-filter, .lab-badge { display: inline-flex; align-items: center; width: fit-content; border-radius: var(--radius-lg); font-weight: 500; color: var(--accent-strong); background: var(--accent-soft); }
+.lab-badge { display: inline-flex; align-items: center; width: fit-content; border-radius: var(--radius-lg); font-weight: 500; color: var(--accent-strong); background: var(--accent-soft); }
 .lab-badge { font-size: var(--fs-xs); padding: var(--sp-2) var(--sp-8); white-space: nowrap; }
-.lab-filter, .lab-alert { background: var(--warn-bg); color: var(--warning-ink); }
-.lab-filter { padding: var(--sp-8) var(--sp-12); font-size: var(--fs-sm); border: 1px solid transparent; min-height: 42px; cursor: pointer; }
-.lab-filter[aria-pressed="true"] { border-color: currentColor; }
+.lab-alert { background: var(--warn-bg); color: var(--warning-ink); }
 .lab-caption, .lab-provenance, .lab-preview p, .lab-preview li, .lab-empty { font-size: var(--fs-sm); color: var(--text-secondary); line-height: 1.45; margin: var(--sp-8) 0 0; }
 .lab-empty { padding: var(--sp-14); }
 .lab-panel, .lab-marker, .lab-reading { border-top: 1px solid var(--gridline); }
@@ -2124,7 +2130,7 @@ button.pref-link, .drag-home { cursor: pointer; }
 .lab-marker > summary .lab-end { display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-4); max-width: 118px; text-align: right; font-variant-numeric: tabular-nums; }
 .lab-end b { font-size: var(--fs-lg); max-width: 100%; }
 .lab-marker .lab-end small { display: inline; font-size: var(--fs-xs); }
-.lab-delta { grid-column: 1/3; display: flex; gap: var(--sp-12); align-items: center; font-size: var(--fs-xs); color: var(--text-secondary); }
+.lab-delta { grid-column: 1 / -1; display: block; padding-right: var(--sp-16); }
 .lab-spark { width: 71px; height: 29px; flex: none; }
 .lab-details { padding: 0 var(--sp-14) var(--sp-14); }
 .lab-range { font-size: var(--fs-sm); padding: var(--sp-10) var(--sp-12); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text-secondary); }
@@ -2177,7 +2183,7 @@ button.pref-link, .drag-home { cursor: pointer; }
 .body-group [data-chart-card="bmi"] { border-top: 1px solid var(--gridline); border-radius: 0; padding-top: var(--sp-14); }
 [data-chart-card="bmi"] .chart-band { fill: var(--good); opacity: .12; }
 .bmi-band-key::before { content: ''; width: 11px; height: 11px; background: var(--good); opacity: .6; border-radius: 3px; }
-.tape-row { display: grid; grid-template-columns: minmax(0, 1.45fr) 1fr .85fr 1fr; align-items: center; text-align: right; gap: var(--sp-4); min-height: 46px; font: inherit; font-size: var(--fs-md); color: var(--text-primary); font-variant-numeric: tabular-nums; background: none; border: 0; border-top: 1px solid var(--gridline); padding: var(--sp-8) var(--sp-14); width: 100%; cursor: pointer; }
+.tape-row { display: grid; grid-template-columns: minmax(0, 1fr) 64px 56px 52px; align-items: center; text-align: right; gap: var(--sp-4); min-height: 46px; font: inherit; font-size: var(--fs-md); color: var(--text-primary); font-variant-numeric: tabular-nums; background: none; border: 0; border-top: 1px solid var(--gridline); padding: var(--sp-8) var(--sp-14); width: 100%; cursor: pointer; }
 .tape-row span { min-width: 0; overflow-wrap: anywhere; }
 .tape-row span:first-child { text-align: left; font-weight: 550; }
 .tape-row small { display: block; font-size: var(--fs-xs); line-height: 1.4; color: var(--text-secondary); font-weight: 400; }
@@ -2189,18 +2195,69 @@ button.pref-link, .drag-home { cursor: pointer; }
   .tape-row small, .tape-label { font-size: var(--fs-2xs); }
 }
 
-/* BMI dial on Charts > Body and in the Weight details: four bands and a needle, no trend line. */
+/* BMI dial on Charts > Body and in the Weight details: four bands, a needle, and the range
+   you have been in. Inside the Weight group it is a section of that card, not a card of its own. */
 .bmi-card { display: grid; gap: var(--sp-8); padding: var(--sp-16); }
+.body-group .bmi-card { margin: 0; border: 0; border-top: 1px solid var(--gridline); border-radius: 0; background: none; box-shadow: none; padding: var(--sp-14) var(--sp-14) var(--sp-12); }
 .bmi-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-12); }
 .bmi-title { font-size: var(--fs-input); font-weight: 600; }
 .bmi-value { font-size: var(--fs-2xl); font-weight: 700; font-variant-numeric: tabular-nums; }
-.bmi-dial { display: block; width: 100%; max-width: 230px; margin: 0 auto; overflow: visible; }
-.bmi-arc { fill: none; stroke: var(--surface-2); stroke-width: 16; }
+.bmi-dial { display: block; width: 100%; max-width: 270px; margin: 0 auto; overflow: visible; }
+.bmi-arc { fill: none; stroke: var(--surface-2); stroke-width: 18; }
 .bmi-arc.is-underweight { stroke: var(--accent); }
 .bmi-arc.is-normal { stroke: var(--good); }
 .bmi-arc.is-overweight { stroke: var(--warning); }
 .bmi-arc.is-obese { stroke: var(--critical); }
-.bmi-dial text { font-size: var(--fs-xs); fill: var(--text-secondary); }
-.bmi-needle { stroke: var(--text-primary); stroke-width: 3; stroke-linecap: round; }
-.bmi-hub { fill: var(--text-primary); }
+.bmi-dial text { font-size: var(--fs-xs); fill: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.bmi-range { fill: none; stroke: var(--text-primary); stroke-width: 4; stroke-linecap: round; }
+.bmi-start { stroke: var(--text-primary); stroke-width: 3; stroke-linecap: round; }
+.bmi-needle { stroke: var(--text-primary); stroke-width: 4; stroke-linecap: round; }
+.bmi-hub { fill: var(--text-primary); stroke: var(--surface-1); stroke-width: 3; }
+.bmi-key { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-4) var(--sp-16); font-size: var(--fs-sm); color: var(--text-secondary); }
+.bmi-key span { display: inline-flex; align-items: center; gap: var(--sp-6); }
+.bmi-key i { display: inline-block; background: var(--text-primary); }
+.bmi-key-range { width: 16px; height: 4px; border-radius: 2px; }
+.bmi-key-start { width: 3px; height: 10px; border-radius: 2px; }
 .bmi-card .compact-fold { margin-top: 0; }
+
+/* Lift goals on their strength levels (Charts > Workout goals). */
+.ladder { position: relative; display: flex; height: 10px; margin-top: var(--sp-8); border-radius: 5px; }
+.ladder i { display: block; height: 100%; }
+.ladder i:first-child { border-radius: 5px 0 0 5px; }
+.ladder i:nth-last-child(1 of i) { border-radius: 0 5px 5px 0; }
+.ladder .tier-0 { background: var(--surface-2); }
+.ladder .tier-1 { background: color-mix(in srgb, var(--accent) 14%, var(--surface-2)); }
+.ladder .tier-2 { background: color-mix(in srgb, var(--accent) 30%, var(--surface-2)); }
+.ladder .tier-3 { background: color-mix(in srgb, var(--accent) 50%, var(--surface-2)); }
+.ladder .tier-4 { background: color-mix(in srgb, var(--accent) 72%, var(--surface-2)); }
+.ladder .tier-5 { background: var(--accent); }
+.ladder-now { position: absolute; top: 50%; width: 16px; height: 16px; border-radius: 50%; background: var(--text-primary); border: 3px solid var(--surface-1); transform: translate(-50%, -50%); }
+.ladder-goal { position: absolute; top: -5px; bottom: -5px; border-left: 2px dashed var(--text-primary); }
+.ladder-ticks { position: relative; display: block; height: 15px; margin-top: var(--sp-2); font-size: var(--fs-2xs); color: var(--muted); }
+.ladder-ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.ladder-ticks span:last-child { transform: translateX(-70%); }
+.ladder-note { display: block; font-size: var(--fs-sm); color: var(--text-secondary); text-align: left; }
+
+.measure-range { display: flex; gap: var(--sp-6); padding: 0 var(--sp-14) var(--sp-10); }
+.measure-range .chip-option { flex: 1; justify-content: center; }
+.stale-note { margin: 0 var(--sp-14) var(--sp-10); padding: var(--sp-8) var(--sp-10); border-radius: var(--radius-sm); background: var(--warn-bg); color: var(--warning-ink); font-size: var(--fs-sm); }
+.tape-spark { width: 64px; height: 24px; }
+.tape-spark polyline { fill: none; stroke: var(--accent); stroke-width: 1.5; }
+.tape-spark circle { fill: var(--accent); }
+.tape-row .tape-change { color: var(--text-primary); font-weight: 600; }
+.lab-select .btn { flex: none; min-height: 44px; }
+.lab-flagged { padding: var(--sp-4) var(--sp-14) var(--sp-8); }
+.lab-flagged h3 { font-size: var(--fs-md); color: var(--warning-ink); margin: var(--sp-8) 0 var(--sp-2); }
+.lab-flagged .lab-marker > summary { padding-inline: 0; }
+.lab-rbar { position: relative; display: block; height: 6px; margin-top: var(--sp-6); border-radius: 3px; background: var(--surface-2); }
+.lab-rbar-ok { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: color-mix(in srgb, var(--good) 35%, var(--surface-2)); }
+.lab-rbar-dot { position: absolute; top: 50%; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); border: 2px solid var(--surface-1); transform: translate(-50%, -50%); }
+.lab-rbar-dot.is-out { background: var(--warning-ink); }
+.lab-rbar-labels { position: relative; display: block; height: 14px; margin-top: var(--sp-2); font-size: var(--fs-2xs); color: var(--muted); }
+.lab-rbar-labels span { position: absolute; transform: translateX(-50%); }
+.lab-marker > summary > span:first-child small { display: block; font-size: var(--fs-xs); color: var(--text-secondary); line-height: 1.4; margin-top: var(--sp-2); }
+.log-body-pick { display: grid; gap: var(--sp-8); }
+.log-body-pick .pref-link { min-height: 54px; }
+.log-body-pick .pref-link[aria-checked="true"] { background: var(--accent-soft); }
+.log-body-pick .pref-link[aria-checked="true"] small { color: var(--accent-strong); }
+.log-body-empty { padding: var(--sp-14); }
