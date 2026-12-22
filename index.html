@@ -24,7 +24,7 @@
 <div id="app">
 
   <header class="topbar" id="topbar">
-    <h1 class="brand">Fit Log</h1>
+    <button id="backToLog" class="link-btn" type="button">‹ Log</button><h1 class="brand">Fit Log</h1>
     <button id="openSettingsBtn" class="icon-btn" aria-label="Settings" title="Settings">
       <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>
     </button>
@@ -167,13 +167,14 @@
             <button type="button" class="switch" id="logLightSwitch" role="switch" aria-checked="false" aria-label="Light session"><span class="switch-track"><span class="switch-thumb"></span></span></button>
           </div>
         </div>
-        <button type="submit" class="btn btn-primary btn-block">Save entry</button>
+        <div class="session-bar"><span id="setCount" aria-live="polite"></span><button type="submit" class="btn btn-primary btn-block">Save entry</button></div>
       </form>
 
       <div id="logSwitchCard" class="card card-list" hidden>
         <button type="button" class="setting-row row-switch" id="logSwitchBtn"></button>
       </div>
 
+      <button id="logMultiple" type="button" class="link-btn" hidden>+ Log several measurements</button>
       <form id="logMeasurementForm" class="card form-card" hidden>
         <select id="logTracker" hidden aria-hidden="true" tabindex="-1"></select>
         <div class="field">
@@ -256,7 +257,10 @@
 
     <!-- HISTORY -->
     <section id="view-history" class="view" data-view="history" hidden>
-      <div class="section-head"><h2>History</h2></div>
+      <div class="section-head"><h2>History</h2>
+        <div class="head-actions"><button class="link-btn" id="historyAll" type="button">All dates</button>
+        <button class="btn btn-secondary btn-sm" id="historyMode" type="button" aria-controls="calendarGrid" aria-expanded="false">Month</button></div>
+      </div>
 
       <div class="card calendar-card">
         <div class="calendar-header">
@@ -278,12 +282,15 @@
       <!-- Filled by renderHistoryCategorySegmented() with domainTabsHtml(), shared with Log and Manage. -->
       <div class="domain-tabs" id="historyCategorySegmented" role="radiogroup" aria-label="History category"></div>
       <!-- The tapped day's week, for the area shown (renderHistoryWeek). -->
-      <div id="historyWeek" hidden></div>
+      <details id="weekFold" class="compact-fold" hidden>
+        <summary><span id="weekFoldLabel">Weekly summary</span><span class="fold-arrow" aria-hidden="true">›</span></summary>
+        <div id="historyWeek" hidden></div>
+      </details>
       <div class="section-head">
         <h2 id="historyListHeading">All entries</h2>
       </div>
       <label class="field" id="historyFilterField">
-        <span class="field-label">Filter by exercise</span>
+        <span class="sr-only">Filter by exercise or daily item</span>
         <select id="historyFilter"></select>
       </label>
       <div id="historyList" class="entry-list"></div>
@@ -295,20 +302,23 @@
     <!-- MANAGE: one panel per area that is on (Workout, Daily, Body, Water, Food). Areas are switched in Settings. -->
     <section id="view-manage" class="view" data-view="manage" hidden>
       <div class="section-head">
-        <h2>Manage</h2>
+        <h2>Manage</h2><button type="button" class="link-btn manage-areas-link" id="manageAreasBtn">Turn areas on or off</button>
       </div>
       <!-- Filled by setManageCategory(). Manage always lists all five areas (ALL_DOMAIN_CATEGORIES),
            since it is where an area that is off gets turned back on. -->
       <div class="domain-tabs" id="manageCategorySegmented" role="radiogroup" aria-label="Manage category"></div>
       <p class="muted-text" id="manageAllOffHint" hidden>Nothing is being tracked yet.</p>
-      <button type="button" class="link-btn manage-areas-link" id="manageAreasBtn">Turn areas on or off</button>
+
 
       <div id="manageExercisesPanel">
         <p class="muted-text" id="trackWorkoutOffHint" hidden>Workout is off, so it's hidden from Home, Log and History. Nothing you logged is lost; turn it back on to see it again.</p>
 
         <div id="workoutTrackedFields">
-          <div id="importCard" class="card tidy-card" hidden></div>
+          <details class="compact-fold manage-tools">
+            <summary>Import &amp; organize<span class="fold-arrow" aria-hidden="true">›</span></summary>
+            <div id="importCard" class="card tidy-card" hidden></div>
           <div id="tidyCard" class="card tidy-card" hidden></div>
+          </details>
           <div class="section-head">
             <h2>Exercises</h2>
             <div class="head-actions"><button class="btn btn-secondary btn-sm" data-action="open-catalog" data-cat-tab-open="exercises">From catalog</button><button class="btn btn-secondary btn-sm btn-icon-label" data-action="add-exercise"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg><span>Add</span></button></div>
@@ -341,6 +351,7 @@
             <button class="btn btn-secondary btn-sm btn-icon-label" data-action="add-tracker"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg><span>Add tracker</span></button>
           </div>
           <p class="muted-text">Anything you want a number and a trend line for: weight, body fat %, a waist measurement, sleep hours, or whatever else you think of later.</p>
+          <div class="btn-row body-actions"><button id="multiMeasure" class="btn btn-secondary">Log measurements</button><button id="bodyImport" class="btn btn-secondary">Import data</button></div>
           <div id="trackerManageList" class="entry-list"></div>
         </div>
       </div>
@@ -677,6 +688,7 @@
 <script src="js/backup.js"></script>
 <script src="js/migrations.js"></script>
 <script src="js/catalog.js"></script>
+<script src="js/body.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

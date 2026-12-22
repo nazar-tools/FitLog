@@ -18,7 +18,7 @@
 (function (root) {
   'use strict';
 
-  const SCHEMA_VERSION = 18;
+  const SCHEMA_VERSION = 20;
 
   function genId(prefix) {
     return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
@@ -273,6 +273,16 @@
     16: (data) => data,
     // The new tip preferences are optional. normalize() fills in their defaults.
     17: (data) => data,
+    // Per-lift methods and live cues come from defaults. Repair old warm-up stars.
+    18: (data) => {
+      for (const entry of data.entries || []) {
+        if (Array.isArray(entry?.sets)) for (const set of entry.sets) if (set?.warmup) delete set.primary;
+      }
+      return data;
+    },
+    // v99 adds optional pending workouts, Home order and the selected Progress tab.
+    // Keep all v98 data as-is. The version mark keeps a cached v98 build read-only.
+    19: (data) => data,
   };
 
   // Walks `data` forward through MIGRATIONS until it reaches SCHEMA_VERSION. `deps` holds

@@ -262,7 +262,7 @@ const Charts = (() => {
       d.setDate(1);
       for (d.setMonth(d.getMonth() + 1); d.getTime() < dayMs(opts.to); d.setMonth(d.getMonth() + 1)) {
         const mx = x(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`);
-        if (mx - labels[labels.length - 1][0] > (labels.length === 1 ? 58 : 40) && todayX - mx > 36) labels.push([mx, d.toLocaleDateString(undefined, { month: 'short' }), 'middle']);
+        if (mx - labels[labels.length - 1][0] > (labels.length === 1 ? 58 : 40) && todayX - mx > 56) labels.push([mx, d.toLocaleDateString(undefined, { month: 'short' }), 'middle']);
       }
     }
     labels.push([todayX, 'Today', 'end']);

@@ -136,6 +136,28 @@
       }
     }
 
+    // v99 partial plans are optional. Permit unfinished fields, but only attach a
+    // draft to the exact session already present in the backup.
+    if (parsed.pendingLifts != null) {
+      if (!Array.isArray(parsed.pendingLifts)) return 'Invalid pending lift list.';
+      const seen = new Set();
+      const logged = new Map(parsed.entries.map(e=>[e.id,e]));
+      const draftNumber = v => v == null || v === '' ||
+        (typeof v === 'string' && Number.isFinite(Number(v)));
+      for (const p of parsed.pendingLifts) {
+        if (!isObj(p) || badId(p.exerciseId) || badId(p.entryId) || seen.has(p.exerciseId) ||
+            !Array.isArray(p.rows) || !p.rows.length) return 'Invalid pending workout.';
+        const entry = logged.get(p.entryId);
+        if (!entry?.sets?.length || entry.exerciseId !== p.exerciseId || p.date !== entry.date ||
+            !entry.training || entry.training !== p.session) return 'A pending workout has no matching session.';
+        seen.add(p.exerciseId);
+        for (const row of p.rows) {
+          if (!isObj(row) || !numOrNull(row.weight) || !draftNumber(row.reps) || !draftNumber(row.rpe))
+            return 'Check the remaining sets in a pending workout.';
+        }
+      }
+    }
+
     const trackerById = new Map();
     if (parsed.trackers != null) {
       if (!Array.isArray(parsed.trackers)) return 'Invalid tracker list.';

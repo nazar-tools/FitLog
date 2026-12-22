@@ -13,7 +13,7 @@ function log(day, reps, rpe, training = 'main', weight = 150) {
 }
 
 function next(entries, session = 'main', date = '2025-05-08') {
-  const { weight, reps } = suggest(entries, date, session, 5);
+  const { weight, reps } = suggest(entries, date, session, 5, { method: 'double' });
   return [weight, reps];
 }
 

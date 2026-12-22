@@ -10,11 +10,12 @@
   };
 
   const lifts = { bench: 'Bench', squat: 'Squat', deadlift: 'Deadlift' };
+  const methods = { adaptive: 'Adaptive', double: 'Double progression', linear: 'Linear' };
   const increments = [0.5, 1, 2];
   const ceilings = [7, 7.5, 8];
   const gaps = [7, 14, 21, 28];
   const defaults = { ceiling: 8, gap: 14, showLast: false };
-  for (const key of Object.keys(lifts)) defaults[key] = { increment: 1, start: null };
+  for (const key of Object.keys(lifts)) defaults[key] = { increment: 1, start: null, method: 'adaptive', live: true };
 
   function validSettings(prefs, maxWeight) {
     const object = (v) => v && typeof v === 'object' && !Array.isArray(v);
@@ -22,6 +23,8 @@
       && typeof prefs.showLast === 'boolean' && Object.keys(lifts).every((key) => {
         const p = prefs[key];
         return object(p) && increments.includes(p.increment)
+          && (p.method === undefined || (typeof p.method === 'string' && Object.hasOwn(methods, p.method)))
+          && (p.live === undefined || typeof p.live === 'boolean')
           && (p.start === null || (Number.isFinite(p.start) && p.start > 0 && p.start <= maxWeight));
       });
   }
@@ -34,12 +37,12 @@
 
   const target = (weight, reps, reason, misses = 0) => ({ weight, reps, reason, misses });
   const pause = (reason) => target(null, [], reason);
-  function reduce(weight, fraction, step) {
+  function reduce(weight, fraction, step, grid = step) {
     // Match the 45 lb and 20 kg bars in the plate calculator.
     const bar = step === 5 ? 45 : 8 * step;
     if (weight <= bar) return null;
-    const rounded = Math.round(weight * fraction / step) * step;
-    return Math.max(bar, Math.min(weight - step, rounded));
+    const rounded = Math.round(weight * fraction / grid) * grid;
+    return Math.max(bar, Math.min(weight - grid, rounded));
   }
 
   function starter(entries, step, start) {
@@ -54,7 +57,8 @@
     return target(null, [5, 5], 'Choose a weight you could lift for nine clean reps. Stop at five.');
   }
 
-  function advance(plan, entry, step, { increment = 1, ceiling = 8 }) {
+  function advance(plan, entry, step, options) {
+    const { increment = 1, ceiling = 8, method = 'adaptive' } = options;
     const jump = step * increment;
     const sets = entry.sets.filter((s) => !s.warmup);
     if (!sets.length) return plan;
@@ -63,6 +67,7 @@
     if (entry.training !== 'main' && entry.training !== 'missed') return plan;
 
     const weight = sets[0].weight;
+    if (method !== 'double') return progress(plan, entry, sets, step, options);
     if (sets.some((s) => Math.abs(s.weight - weight) > 0.02) || sets.length > 3) {
       return { ...plan, reason: 'Use the same weight for two or three work sets to update your target.' };
     }
@@ -101,6 +106,97 @@
     return target(weight, reps, total === 1 ? 'Add one rep at the same weight.' : 'Add two reps in total at the same weight.');
   }
 
+  const same = (a, b) => a != null && b != null && Math.abs(a - b) < 0.02;
+  const fives = () => [5, 5, 5];
+
+  // A completed set and the next workout are independent decisions. The UI
+  // must confirm any change and never rewrites the set that triggered it.
+  function liveAdjustment(plan, done, options = {}) {
+    const { method = 'adaptive', live = true, ceiling = 8, step = 5, increment = 1 } = options;
+    if (!live || method !== 'adaptive' || !done.length || !plan.reps.length) return null;
+    const last = done[done.length - 1];
+    if (!Number.isFinite(last.rpe) || last.rpe < 1 || last.rpe > 10 ||
+        !Number.isFinite(last.weight) || last.weight <= 0 || !(last.reps > 0)) return null;
+    if (last.rpe >= 10) return { stop: true, reason: 'Maximum effort. End heavy work here.' };
+    if (done.length >= plan.reps.length) return null;
+    const small = step * Math.min(1, increment);
+    if (last.rpe > ceiling || last.reps < plan.reps[done.length - 1]) {
+      const weight = reduce(last.weight, last.rpe >= 9 ? 0.925 : 0.95, step, small);
+      return weight ? { weight, reason: 'That set was hard. Ease off for the remaining work.' }
+        : { stop: true, reason: 'End heavy work here and reassess.' };
+    }
+    if (done.length !== 1 || last.rpe > 6 || last.reps < 5 || last.reps > 6 ||
+        (plan.weight != null && !same(last.weight, plan.weight)) || plan.misses || plan.recovery || options.raised) return null;
+    return { weight: last.weight + small, reason: 'Easy first set. Increase only if your form felt solid.' };
+  }
+
+  function progress(plan, entry, sets, step, options) {
+    const { method = 'adaptive', ceiling = 8, increment = 1 } = options;
+    const linear = method === 'linear';
+    const hold = (reason) => ({ ...plan, reason });
+    const weight = sets[0].weight;
+    const reps = sets.map((s) => s.reps);
+    const peak = Math.max(...sets.map((s) => s.rpe || 0));
+    const final = sets[sets.length - 1];
+    const mixed = sets.some((s) => !same(s.weight, weight));
+    const intro = plan.reps.length === 2 && sets.length <= 2;
+    const scheduled = same(plan.weight, weight);
+    const goal = intro ? [5, 5] : linear ? fives() :
+      scheduled && plan.reps.length === 3 ? plan.reps : [4, 4, 4];
+    const missed = entry.training === 'missed';
+    const hard = () => plan.misses && scheduled
+      ? target(reduce(weight, 0.95, step), linear ? fives() : [4, 4, 4], 'Two tough sessions. Rebuild about 5% lighter.')
+      : target(weight, goal, 'Repeat when rested. Stop before form breaks down.', 1);
+    if (sets.length > 3 || reps.some((n) => n > 6)) return hold('Use two introductory sets or three main sets of 4–6.');
+    if (missed) return scheduled ? hard() : hold('Missed a rep away from the target. Keep the original plan.');
+    if (sets.length < goal.length) return hold('Finish the planned sets to update your target.');
+    if (final.rpe == null) return hold('Rate the last work set to update your target.');
+
+    if (mixed) {
+      if (linear) return hold('Use the same weight for all work sets in Linear.');
+      const tail = sets.slice(1);
+      if (!tail.every((s) => same(s.weight, final.weight)) || reps.some((n) => n < 4)) {
+        if (scheduled && (peak >= 9 || reps.some((n) => n < 4))) return hard();
+        return hold('Repeat a consistent working weight before progressing.');
+      }
+      if (final.weight < weight) {
+        if (final.rpe > ceiling) return scheduled ? hard() : hold('Repeat your previous target when rested.');
+        return target(final.weight, intro ? [5, 5] : [4, 4, 4], 'Use the lighter finishing weight to rebuild.');
+      }
+      // A single heavier set is not enough to ratchet the baseline up.
+      if (peak >= 9) return scheduled ? hard() : hold('Stay at the previous target.');
+      if (intro && peak <= 7 && reps.every((n) => n >= 5))
+        return target(weight, fives(), 'Add a third set at the starting weight. Confirm heavier work with two sets.');
+      if (tail.length < 2 || peak > ceiling || !reps.every((n, i) => n >= goal[i]))
+        return hold('Confirm the increase with two clean sets within your RPE limit.');
+      return target(final.weight, tail.every((s) => s.reps >= 5) ? fives() : [4, 4, 4],
+        'Two sets confirmed the new weight. Use it across all three sets.');
+    }
+    if (!scheduled && reps.some((n) => n < 4)) return hold('Use at least four reps to establish a new weight.');
+    const met = goal.every((n, i) => reps[i] >= n);
+    if (intro) {
+      if (met && peak <= 7) return target(weight, fives(), 'Add a third set at this weight.');
+      if (met && peak <= ceiling) return target(weight, [5, 5], 'Repeat two sets until both feel like RPE 7 or easier.');
+      return target(reduce(weight, 0.95, step), [5, 5], 'Try a lighter starting weight.');
+    }
+    if (!met || peak >= 9) {
+      if (!scheduled && plan.weight && weight > plan.weight) return hold('Keep the previous target after a difficult increase.');
+      return hard();
+    }
+    if (peak > ceiling) return target(Math.min(weight, plan.weight || weight), goal, 'Repeat within your RPE limit.');
+    const jump = step * increment;
+    if (linear) return target(weight + jump, fives(), 'Three clean fives. Add one weight step.');
+    const min = Math.min(...reps);
+    if (min >= 5 && (peak <= 6 || (peak <= 7 && scheduled && plan.reps.length === 3)))
+      return target(weight + jump, fives(), 'Comfortable fives. Add one step and keep five reps.');
+    if (min === 6) return target(weight + jump, [4, 4, 4], 'All sixes complete. Add one step and reset to fours.');
+    if (peak <= 7.5) return target(weight, reps.map((n) => Math.min(6, n + 1)), 'Add a rep to each set below six.');
+    // At higher effort, build the shortest sets first instead of forcing load.
+    const count = Math.min(2, 18 - reps.reduce((a, b) => a + b, 0));
+    for (let i = 0; i < count; i++) reps[reps.indexOf(Math.min(...reps))]++;
+    return target(weight, reps, count === 1 ? 'Add one rep at the same weight.' : 'Add two reps at the same weight.');
+  }
+
   function suggest(entries, date, session, step, options = {}) {
     const gap = options.gap || defaults.gap;
     if (session === 'sick') return pause('Take the day off. Your last target stays on file.');
@@ -135,6 +231,7 @@
       return target(weight, [4, 4], 'Warm up first. Keep both sets at RPE 6 or below. Your usual target stays on file.');
     }
     const latest = main[0];
+    plan.recovery = recent?.training === 'return' || latest?.training === 'form';
     if (latest && latest.training === 'main') {
       const sets = latest.sets.filter((s) => !s.warmup);
       if (sets[sets.length - 1].rpe != null) {
@@ -150,6 +247,7 @@
     const rows = [];
     if (!plan.weight || !plan.reps.length) return rows;
     for (let i = 0; i < 6; i++) {
+      if (!plan.weight) break;
       const rpe = plan.reps.length === 2 ? 6 : effort;
       const weight = plan.weight;
       rows.push({ weight, reps: plan.reps, rpe });
@@ -159,7 +257,7 @@
     return rows;
   }
 
-  const api = { sessions, lifts, increments, ceilings, gaps, defaults, validSettings, supports, suggest, preview };
+  const api = { methods, liveAdjustment, sessions, lifts, increments, ceilings, gaps, defaults, validSettings, supports, suggest, preview };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FitProgression = api;
 })(typeof window !== 'undefined' ? window : globalThis);

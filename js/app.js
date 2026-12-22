@@ -411,7 +411,9 @@
   // The main barbell lifts use all work sets. Other lifts still use the top set.
   const Progression = window.FitProgression;
   const plannedLift = (ex) => !!ex && !!Progression && Progression.supports(ex, exStandardKey(ex)) && looksLikeBarbell(ex);
-  const showPlan = (ex) => state.settings.showSuggestions && plannedLift(ex);
+  // A loaded plan keeps its checkboxes until it is saved, even if tips are turned off.
+  const showPlan = (ex) => plannedLift(ex) && (state.settings.showSuggestions ||
+    !!pendingSession(ex.id) || !!setDrafts.get(ex.id)?.session);
 
   // The small step uses a pair of 1.25 lb plates or 0.5 kg plates.
   function incrementFactor(value) {
@@ -422,7 +424,7 @@
     const prefs = state.settings.liftTips;
     const step = Units.displayToLb(Units.weightUnitLabel() === 'kg' ? 2.5 : 5);
     const lift = prefs[exStandardKey(ex)];
-    return { step, ceiling: prefs.ceiling, gap: prefs.gap, start: lift.start, increment: incrementFactor(lift.increment) };
+    return { step, method: lift.method, live: lift.live, ceiling: prefs.ceiling, gap: prefs.gap, start: lift.start, increment: incrementFactor(lift.increment) };
   }
 
   function liftReps(reps) {
@@ -431,7 +433,8 @@
 
   function liftTip(ex, date = todayISO(), session = 'main', entries = entriesFor(ex.id)) {
     const options = liftOptions(ex);
-    const plan = Progression.suggest(entries, date, session, options.step, options);
+    const pending = pendingSession(ex.id);
+    const plan = Progression.suggest(entries.filter(e => e.id !== pending?.entryId), date, session, options.step, options);
     const load = plan.weight ? `${round(Units.lbToDisplay(plan.weight), 2)} ${Units.weightUnitLabel()} · ` : '';
     const headline = plan.reps.length ? load + liftReps(plan.reps) : 'No target today';
     let detail = plan.reason;
@@ -443,15 +446,18 @@
 
   function liftGuideHtml(options = state.settings.liftTips) {
     const jump = options.step ? `${round(Units.lbToDisplay(options.step * options.increment), 2)} ${Units.weightUnitLabel()}` : 'your chosen increase';
+    const method = options.method || 'adaptive';
+    const guide = {
+      adaptive: `When three sets of five feel like RPE 7 or easier at your target, add ${jump}. At higher effort, build toward three sixes, then add weight and restart at four. Two successful sets at a higher weight confirm that load for next time.`,
+      double: `Add up to two reps at RPE 7 or below, otherwise one. Three easy fives at RPE 6 or below add ${jump} straight away. Three sixes within your limit also add weight and restart at four.`,
+      linear: `Keep three sets of five. Add ${jump} after all three are complete at the same weight within your RPE limit.`,
+    };
     return `<div class="info-block">
-      <h3>Start with two sets of five</h3>
-      <p>Leave four good reps in reserve (RPE 6). Once both sets feel that easy, add a third set at the same weight. You can set a starting weight in Settings. Auto uses about 85% of the heaviest set of 5–8 reps in your last three workouts without a session type.</p>
-      <h3>Build to three sets of six</h3>
-      <p>Rate the last work set. The highest work RPE counts. If you hit the target at RPE 7 or less, add up to two reps total. ${options.ceiling > 7 ? `From RPE 7.5 through ${options.ceiling}, add one.` : ''} Fill the shortest set first.</p>
-      <p>Finish three sixes within your limit to add ${jump} and start again at three fours. If all three sets have at least five reps at RPE 6 or below, add weight and do three fives.</p>
-      <h3>When to repeat</h3>
-      <p>Repeat the target above RPE ${options.ceiling}. After two missed targets or sessions at RPE 9 or higher at the same weight, take about 5% off. Warm-ups and light days don’t count.</p>
-      <p>After ${options.gap} days away, choose Back after a break for two lighter sets. Stop if the lift hurts.</p>
+      <h3>${Progression.methods[method]}</h3>
+      <p>Start with two sets of five. Add a third set next time if both feel like RPE ${method === 'double' ? 6 : 7} or easier. Auto starts around 85% of your recent 5–8 rep weight.</p>
+      <p>${guide[method]}</p>
+      ${method === 'adaptive' && options.live ? '<p>Enter RPE after each set, before saving. A first set of five or six at RPE 6 or below can trigger one small increase. Accept it or keep the plan. Above your limit, you can reduce the load. Stop if you feel pain.</p>' : ''}
+      <p>Rate the last work set. Your highest work RPE counts. Above RPE ${options.ceiling}, repeat the target. Two hard sessions at the same target can reduce the load by about 5%. Warm-ups and light days stay separate.</p>
     </div>`;
   }
 
@@ -490,8 +496,8 @@
     return `<div class="lift-report">
       <div class="suggestion-headline num">${escapeHtml(tip.headline)}</div>
       ${liftPreviewHtml(tip, interactive)}
-      <details class="compact-fold"><summary>How progression works${CHEVRON_RIGHT_SVG}</summary>${liftGuideHtml(tip.options)}</details>
-      <p class="field-hint">Change your plan in Settings → Lifting → Next session tips.</p>
+      <details class="compact-fold"><summary>${Progression.methods[tip.options.method]} · How it works${CHEVRON_RIGHT_SVG}</summary>${liftGuideHtml(tip.options)}</details>
+      <p class="field-hint">Change your plan in Settings → Lifting & progression → Next session tips.</p>
     </div>`;
   }
 
@@ -508,49 +514,105 @@
     const choices = (values, current, label) => values.map((v) =>
       `<option value="${v}"${v === current ? ' selected' : ''}>${label(v)}</option>`).join('');
     const rows = Object.entries(Progression.lifts).map(([key, name]) => {
-      const { increment, start } = prefs[key];
-      return `<div class="lift-pref-row">
-        <strong>${name}</strong>
-        <input type="number" step="any" inputmode="decimal" min="0.01" aria-label="${name} starting weight (${unit})" placeholder="Auto"
-          data-start="${key}" value="${start == null ? '' : round(Units.lbToDisplay(start), 2)}"${canonAttr(start)}>
-        <select data-jump="${key}" aria-label="${name} increase (${unit})">${choices(Progression.increments, increment, (n) => '+' + incrementFactor(n) * step)}</select>
-      </div>`;
+      const { increment, start, method, live } = prefs[key];
+      return `<section class="method-card" data-lift-card="${key}" ${key==='bench'?'':'hidden'}>
+        <label class="lift-setting"><strong>${name}</strong><select data-method="${key}" aria-label="${name} progression">${choices(Object.keys(Progression.methods), method, (m) => Progression.methods[m])}</select></label>
+        <p class="field-hint" data-method-note></p>
+        <div class="load-controls">
+          <label class="field"><span class="field-label">Start (${unit})</span>
+          <input type="number" step="any" inputmode="decimal" min="0.01" aria-label="${name} starting weight (${unit})" placeholder="Auto"
+            data-start="${key}" value="${start == null ? '' : round(Units.lbToDisplay(start), 2)}"${canonAttr(start)}></label>
+          <label class="field"><span class="field-label">Increase (${unit})</span>
+          <select data-jump="${key}" aria-label="${name} increase (${unit})">${choices(Progression.increments, increment, (n) => '+' + incrementFactor(n) * step)}</select></label>
+        </div>
+        <div class="lift-setting live-switch">Live suggestions${switchHtml(`data-live="${key}"`, name + ' live suggestions', live)}</div>
+      </section>`;
     }).join('');
     openModal(`<div class="modal-title-row"><h2>Next session tips</h2><button class="modal-close" data-action="close-modal">${CLOSE_ICON_SVG}</button></div>
       <form class="form-card lift-settings" id="liftPrefs">
-        <div class="lift-pref-row field-label"><span>Lift</span><span>Start (${unit})</span><span>Increase</span></div>
+        <div class="segmented lift-tabs" role="radiogroup" aria-label="Lift">${Object.entries(Progression.lifts).map(([key,name])=>`<button type="button" role="radio" data-lift-tab="${key}" aria-checked="${key==='bench'}">${name}</button>`).join('')}</div>
         ${rows}
-        <p class="field-hint">Use Start for the first workout or leave it on Auto to use recent sets of 5–8 reps. To adjust an ongoing lift, change its weight in Log.</p>
+        <strong>All three lifts</strong>
         <label class="lift-setting">RPE limit<select id="liftCeiling">${choices(Progression.ceilings, prefs.ceiling, String)}</select></label>
-        <p class="field-hint">Above this effort, hold the target. RPE 8 means two good reps left.</p>
-        <label class="lift-setting">Suggest an easy return after<select id="liftGap">${choices(Progression.gaps, prefs.gap, (n) => n + ' days')}</select></label>
+
+        <label class="lift-setting">Easy return after<select id="liftGap">${choices(Progression.gaps, prefs.gap, (n) => n + ' days')}</select></label>
         <div class="lift-setting">Expand last workout in Log${switchHtml('id="liftShowLast"', 'Expand last workout', prefs.showLast)}</div>
-        <p class="field-hint">${!state.settings.showSuggestions ? 'Turn on Next session tips to show targets. ' : ''}${!state.settings.showRpe ? 'Enable RPE to advance. ' : ''}Saving recalculates suggestions and keeps your logged sets.</p>
+        <details class="compact-fold" id="previewLift"><summary>Preview six sessions ${CHEVRON_RIGHT_SVG}</summary><div class="preview-table"></div></details>
+        <details class="compact-fold"><summary>How settings work ${CHEVRON_RIGHT_SVG}</summary>
+        <p class="field-hint">Auto starts from your recent 5–8 reps. Start sets a first workout only. For an ongoing lift, change the weight in Log. Above the RPE limit, hold the target.</p>
+        <p class="field-hint">${!state.settings.showSuggestions ? 'Turn on Next session tips to show targets. ' : ''}${!state.settings.showRpe ? 'Enable RPE to advance. ' : ''}Saving recalculates suggestions and keeps your logged sets.</p></details>
         <div class="btn-row"><button type="button" class="btn btn-secondary" id="resetLiftPrefs">Reset</button><button type="submit" class="btn btn-primary">Save settings</button></div>
       </form>`);
     const form = document.getElementById('liftPrefs');
     modalSheet().querySelector('.modal-close').focus({ preventScroll: true });
+    const explain = () => form.querySelectorAll('[data-method]').forEach((el) => {
+      const card = el.closest('.method-card');
+      card.querySelector('.live-switch').hidden = el.value !== 'adaptive';
+      card.querySelector('[data-method-note]').textContent = {
+        adaptive: 'Add weight after comfortable fives. Build reps when the effort goes up.',
+        linear: 'Add weight after three sets of five within your RPE limit.',
+        double: 'Build from four to six reps before adding weight. Easy fives can skip ahead.',
+      }[el.value];
+    });
+    let liftKey='bench';
+    const preview=()=>{
+      const fold=form.querySelector('#previewLift');
+      if (!fold.open) return;
+      const input=form.querySelector('[data-start="'+liftKey+'"]');
+      const ex=activeExercises().find(e=>plannedLift(e) && exStandardKey(e)===liftKey);
+      const step=Units.displayToLb(unit==='kg'?2.5:5);
+      const options={step, method:form.querySelector('[data-method="'+liftKey+'"]').value,
+        ceiling:Number(form.querySelector('#liftCeiling').value), gap:Number(form.querySelector('#liftGap').value),
+        increment:incrementFactor(Number(form.querySelector('[data-jump="'+liftKey+'"]').value)),
+        start:input.value?fieldCanon(input,Units.displayToLb):null};
+      const entries=ex?entriesFor(ex.id).filter(e=>e.id!==pendingSession(ex.id)?.entryId):[];
+      const plan=Progression.suggest(entries,todayISO(),'main',step,options);
+      fold.querySelector('.preview-table').innerHTML=plan.weight?liftPreviewHtml({plan,options,session:'main',detail:plan.reason}):'<p class="field-hint">Enter a starting weight or log a session first.</p>';
+    };
+    form.querySelectorAll('[data-lift-tab]').forEach(btn=>btn.onclick=()=>{
+      liftKey=btn.dataset.liftTab;
+      form.querySelectorAll('[data-lift-tab]').forEach(b=>b.setAttribute('aria-checked',String(b===btn)));
+      form.querySelectorAll('[data-lift-card]').forEach(c=>c.hidden=c.dataset.liftCard!==liftKey);
+      preview();
+    });
+    form.querySelector('#previewLift').ontoggle=preview;
+    form.oninput=()=>{form.dataset.dirty='1';preview();};
+    form.addEventListener('click',e=>{if(e.target.closest('[role="switch"]'))form.dataset.dirty='1';});
+    form.onchange=()=>{explain();preview();};
+    form.querySelectorAll('[data-start]').forEach(f=>f.oninvalid=()=>form.querySelector('[data-lift-tab="'+f.dataset.start+'"]').click());
+    explain();
+    form.querySelectorAll('[data-live]').forEach((el) => {
+      el.onclick = () => el.setAttribute('aria-checked', String(!isOn(el)));
+    });
     const last = form.querySelector('#liftShowLast');
     last.onclick = () => last.setAttribute('aria-checked', String(!isOn(last)));
     form.querySelector('#resetLiftPrefs').onclick = () => {
+      if (!confirm('Reset settings for all three lifts? Your logged sets will stay unchanged.')) return;
+      form.dataset.dirty='1';
       form.querySelectorAll('[data-start]').forEach((el) => { el.value = ''; });
+      form.querySelectorAll('[data-method]').forEach((el) => { el.value = 'adaptive'; });
+      form.querySelectorAll('[data-live]').forEach((el) => el.setAttribute('aria-checked', 'true'));
+      explain();
       form.querySelectorAll('[data-jump]').forEach((el) => { el.value = '1'; });
       form.querySelector('#liftCeiling').value = Progression.defaults.ceiling;
       form.querySelector('#liftGap').value = Progression.defaults.gap;
-      last.setAttribute('aria-checked', 'false');
+      last.setAttribute('aria-checked', 'false'); preview();
     };
     form.onsubmit = (ev) => {
       ev.preventDefault();
       const next = { ceiling: Number(form.querySelector('#liftCeiling').value), gap: Number(form.querySelector('#liftGap').value), showLast: isOn(last) };
       for (const key of Object.keys(Progression.lifts)) {
         const input = form.querySelector(`[data-start="${key}"]`);
-        next[key] = { start: input.value ? fieldCanon(input, Units.displayToLb) : null,
+        next[key] = { method: form.querySelector(`[data-method="${key}"]`).value,
+          live: isOn(form.querySelector(`[data-live="${key}"]`)), start: input.value ? fieldCanon(input, Units.displayToLb) : null,
           increment: Number(form.querySelector(`[data-jump="${key}"]`).value) };
       }
       if (!Progression.validSettings(next, LIMITS.weightLb)) { toast('Check your starting weights.'); return; }
       state.settings.liftTips = next;
       if (!save()) { state.settings.liftTips = prefs; return; }
+      delete form.dataset.dirty;
       closeModal();
+      settingsCaptions();
       renderDashboard();
       refreshLiftTip(exerciseById(document.getElementById('logExercise').value));
       toast('Next session tips saved');
@@ -562,9 +624,10 @@
     openChartSheet('Next lifts', itemIconHtml('dumbbell'), (body) => {
       const rows = lifts.map((ex) => {
         const tip = liftTip(ex);
-        return { id: ex.id, icon: exerciseIconHtml(ex), name: exerciseLabelHtml(ex), sub: escapeHtml(tip.headline), value: '' };
+        return { id: ex.id, icon: exerciseIconHtml(ex), name: exerciseLabelHtml(ex), sub: escapeHtml(pickTarget(ex) || tip.headline) + ' · ' + Progression.methods[tip.options.method], value: '' };
       });
-      body.innerHTML = areaListHtml('Choose a lift to log', rows) + liftGuideHtml();
+      body.innerHTML = areaListHtml('Choose a lift to log', rows) +
+        '<p class="field-hint">Open a lift and tap Plan to see its next six sessions. Change each method in Settings → Lifting & progression → Next session tips.</p>';
       wireAreaList(body, logExerciseFromDetail);
     });
   }
@@ -598,6 +661,165 @@
     }
   }
 
+  // Only an explicit partial save persists a plan. History contains completed sets only.
+  function pendingSession(id) {
+    const list = state.pendingLifts;
+    return Array.isArray(list) && list.find(p => p?.exerciseId === id && Array.isArray(p.rows)
+      && state.entries.some(e => e.id === p.entryId && e.exerciseId === id && e.date === p.date && e.training === p.session && e.sets?.length));
+  }
+  function restoreSessions(onlyId) {
+    if (!Array.isArray(state.pendingLifts)) return;
+    for (const ex of state.exercises.filter(plannedLift)) {
+      if (onlyId && onlyId !== ex.id) continue;
+      const p = pendingSession(ex.id);
+      if (!p || !p.rows.length) continue;
+      // Drafts can arrive via a backup. Rebuild only the fields the form knows.
+      const rows = p.rows.filter(r => r && typeof r === 'object').map(r => ({
+        weight: Number.isFinite(r.weight) ? r.weight : null,
+        reps: /^\d{0,6}$/.test(String(r.reps)) ? r.reps : '',
+        rpe: /^\d{0,2}(\.\d+)?$/.test(String(r.rpe)) ? r.rpe : '',
+        edited: !!r.edited, warmup: !!r.warmup, primary: !!r.primary && !r.warmup,
+      }));
+      if (rows.length) setDrafts.set(ex.id, { kind: 'weight', rows, date: p.date, note: '', session: p.session, raised: p.raised });
+    }
+  }
+  function updateSessionUI() {
+    const form = document.getElementById('logForm');
+    const active = form.classList.contains('is-lift') && !form.hidden && !document.getElementById('view-log').hidden;
+    document.body.classList.toggle('training', active);
+    const saveButton = form.querySelector('.session-bar button');
+    saveButton.textContent = active ? 'Review & save' : 'Save entry';
+    if (!active) return;
+    const host = document.getElementById('logDynamicFields');
+    const pending = pendingSession(host.dataset.exercise);
+    const previous = pending && state.entries.find(e => e.id === pending.entryId);
+    const saved = previous ? previous.sets.filter(s => !s.warmup).length : 0;
+    const work = host.querySelector('.work-sets');
+    const count = work.querySelectorAll('.finished').length;
+    const warm = host.querySelectorAll('.warmup-sets .finished').length;
+    document.getElementById('setCount').innerHTML = `<b>${count+saved} of ${work.children.length+saved} done</b><small>Work sets${warm ? ' · '+warm+' warm-up' : ''}</small>`;
+    host.querySelectorAll('.sets-container').forEach(group => [...group.children].forEach((row, i) => {
+      row.querySelector('.set-done').setAttribute('aria-label', (group === work ? 'Work set ' : 'Warm-up ') + (i+1) + ' done');
+    }));
+    const edit = host.querySelector('#editSets');
+    const use = host.querySelector('[data-action=use-target]');
+    const ready = [...work.querySelectorAll('input')].some(el => el.value) || !!pending;
+    use.hidden = use.dataset.available !== 'true' || ready;
+    edit.hidden = !use.hidden && !host.querySelector('.warmup-sets .set-row') && work.children.length === 1 && !host.classList.contains('editing-sets');
+    const target = host.querySelector('.lift-target .last-time-head');
+    if (edit.parentElement !== target && use.hidden) target.append(edit);
+    if (!use.hidden) host.querySelector('.session-actions').prepend(edit);
+    edit.textContent = host.classList.contains('editing-sets') ? 'Close edits' : 'Edit sets';
+    edit.setAttribute('aria-expanded', String(host.classList.contains('editing-sets')));
+    host.querySelector('#finishDraft').hidden = !pending;
+    host.querySelectorAll('.set-actions').forEach(el => el.hidden = !host.classList.contains('editing-sets'));
+    updateBestNote(host, exerciseById(host.dataset.exercise));
+  }
+  function wireSessions() {
+    const form = document.getElementById('logForm');
+    const host = document.getElementById('logDynamicFields');
+    document.getElementById('backToLog').onclick = () => {
+      rememberSets(host);
+      logEx.pickerOpen = true;
+      syncLogWorkoutUI();
+      renderRecentEntries();
+      window.scrollTo(0,0);
+    };
+    form.addEventListener('click', e => {
+      if (!host.querySelector('.lift-plan')) return;
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.matches('.set-done')) {
+        const row = b.closest('.set-row');
+        const on = row.classList.toggle('finished');
+        b.setAttribute('aria-pressed', String(on));
+        delete host.querySelector('.work-sets').dataset.filled;
+        host.querySelector('.work-sets').refreshCue?.();
+      }
+      if (b.id === 'editSets') host.classList.toggle('editing-sets');
+      if (b.id === 'finishDraft') {
+        if (!confirm('Finish with the saved sets and discard the remaining draft?')) return;
+        const id = host.dataset.exercise;
+        const prior = state.pendingLifts;
+        state.pendingLifts = prior.filter(p => p.exerciseId !== id);
+        if (!save()) { state.pendingLifts = prior; return; }
+        resetSession(exerciseById(id),host);
+      }
+      updateSessionUI();
+    });
+    form.addEventListener('input',updateSessionUI);
+  }
+  function resetSession(ex,host) {
+    setDrafts.delete(ex.id);
+    host.dataset.exercise = '';
+    host.classList.remove('editing-sets');
+    document.getElementById('logNote').value = '';
+    document.getElementById('logDate').value = todayISO();
+    restoreSessions(ex.id);
+    showLogFields(host,ex);
+    syncLogWorkoutUI();
+    renderRecentEntries(); renderDashboard(); renderHistory();
+  }
+  function reviewSession(ex,host) {
+    const rows = [...host.querySelectorAll('.set-row')];
+    const count = rows.filter(r => r.classList.contains('finished')).length;
+    const planned = rows.length-count;
+    const date = readDate('logDate',todayISO());
+    if (!date) return;
+    const pending = pendingSession(ex.id);
+    if (pending && (pending.date !== date || pending.session !== host.querySelector('.lift-session').value)) {
+      toast('Resume the original date and session type or use Finish session first.'); return;
+    }
+    const fields = readDynamicFields(host,ex);
+    if (fields?.error) { toast(fields.error); return; }
+    const summary = fields?.sets.map(s => `<li>${s.warmup?'Warm-up · ':''}${fmtWeight(s.weight)} × ${s.reps}${s.rpe ? ' · RPE '+s.rpe : ''}</li>`).join('') || '';
+    openModal(`<div class="modal-title-row"><h2>Review sets</h2><button class="modal-close" data-action="close-modal">${CLOSE_ICON_SVG}</button></div>
+      <strong>${escapeHtml(exerciseLabel(ex))} · ${escapeHtml(fmtDateShort(date))}</strong>
+      <div class="review-count">${count} complete · ${planned} planned</div>
+      ${summary?'<ol class="review-sets">'+summary+'</ol>':''}
+      <p class="muted-text">${planned ? 'Only checked sets count. Remaining sets stay in your draft.' : 'All listed sets will be saved.'}</p>
+      <div class="btn-row"><button class="btn btn-secondary" data-action="close-modal">Keep lifting</button>
+      ${planned?'<button id="markAll" class="btn btn-secondary">Mark all done</button>':''}</div>
+      ${count?'<button class="btn btn-primary" id="commitSets">Save '+plural(count,'set')+'</button>':''}`);
+    const mark = document.getElementById('markAll');
+    if (mark) mark.onclick = () => {
+      rows.filter(r=>!r.classList.contains('finished')).forEach(r => r.querySelector('.set-done').click());
+      if (readDynamicFields(host,ex)?.error) closeModal();
+      reviewSession(ex,host);
+    };
+    const commit = document.getElementById('commitSets');
+    if (!commit) return;
+    commit.onclick = () => {
+      rememberSets(host);
+      const draft = setDrafts.get(ex.id);
+      if (!draft || fields.sets.length !== count) { toast('Check your completed sets.'); return; }
+      const old = state.entries;
+      const prior = state.pendingLifts;
+      const same = pending ? old.find(e => e.id === pending.entryId) :
+        old.filter(e => e.exerciseId === ex.id && e.date === date && e.training === fields.training && e.sets?.length).pop();
+      const note = draft.note.trim();
+      if (pending && (!same || same.id !== pendingSession(ex.id)?.entryId)) {
+        toast('The saved session changed. Review your sets again.'); return;
+      }
+      const entry = same ? {...same,sets:[...same.sets]} : {id:genId('en'),exerciseId:ex.id,date,training:fields.training,sets:[],note:null};
+      if (fields.training === 'light') entry.light = true;
+      if (note && note !== entry.note) entry.note = [entry.note,note].filter(Boolean).join(' · ');
+      if (entry.note?.length > 2000) { toast('Shorten the combined session notes to 2,000 characters.'); return; }
+      if (fields.sets.some(s => s.primary)) entry.sets = entry.sets.map(s => ({...s,primary:undefined}));
+      entry.sets.push(...fields.sets);
+      const remaining = draft.rows.filter(r => !r.done);
+      if (remaining.length && remaining.every(r => r.warmup)) remaining.push({reps:'',rpe:''});
+      state.pendingLifts = (Array.isArray(prior)?prior:[]).filter(p=>p?.exerciseId !== ex.id);
+      if (remaining.length) state.pendingLifts.push({exerciseId:ex.id,entryId:entry.id,date,session:fields.training,rows:remaining,raised:draft.raised});
+      state.entries = same ? old.map(e=>e===same?entry:e) : [...old,entry];
+      if (!save()) { state.entries=old; state.pendingLifts=prior; return; }
+      commit.disabled = true;
+      closeModal();
+      resetSession(ex,host);
+      toast(remaining.length ? 'Sets saved. Resume here or finish the session.' : 'Session saved');
+    };
+  }
+
   function renderLiftTip(container, exercise) {
     const box = container.querySelector('.lift-target');
     if (!box) return;
@@ -605,15 +827,27 @@
     const session = container.querySelector('.lift-session').value;
     const tip = liftTip(exercise, date, session);
     const { headline, detail, plan } = tip;
-    const logged = entriesFor(exercise.id).some((e) => e.date === date && e.training === session && e.sets?.some((s) => !s.warmup));
-    box.querySelector('.suggestion-label').textContent = logged ? 'Next session' : 'Target';
+    const pending = pendingSession(exercise.id);
+    const live = state.settings.showSuggestions && date === todayISO() && state.settings.showRpe && tip.options.live && tip.options.method === 'adaptive' && session === 'main' && plan.reps.length;
+    const logged = entriesFor(exercise.id).some((e) => e.id !== pending?.entryId && e.date === date && e.training === session && e.sets?.some((s) => !s.warmup));
+    box.querySelector('.suggestion-label').textContent = (logged ? 'Next session' : 'Target') + ' · ' + Progression.methods[tip.options.method];
+    const hint = container.querySelector('.work-rpe-hint');
+    if (hint) hint.textContent = live && !logged ? 'Rate each set for live suggestions. RPE 8 = two reps left.' : 'Rate the last work set. RPE 8 = two reps left.';
     box.querySelector('.suggestion-headline').textContent = headline;
     const reason = box.querySelector('.suggestion-detail');
     reason.textContent = detail;
     reason.hidden = !!plan.weight && state.settings.showRpe && !logged && session === 'main';
     container.querySelector('[data-action="lift-info"]').onclick = () => openLiftReport(exercise, tip);
     const use = box.querySelector('[data-action="use-target"]');
-    use.hidden = !plan.reps.length || logged || ['short', 'missed'].includes(session);
+    use.hidden = !state.settings.showSuggestions || !plan.reps.length || logged || ['short', 'missed'].includes(session);
+    use.dataset.available = String(!use.hidden);
+    if (!state.settings.showSuggestions) {
+      box.querySelector('.suggestion-label').textContent = 'In progress';
+      box.querySelector('.suggestion-headline').textContent = 'Review your sets';
+      reason.hidden = true;
+    }
+    container.querySelector('.lift-session').disabled = !!pending;
+    document.getElementById('logDate').disabled = !!pending;
     const wrap = container.querySelector('.work-sets');
     const values = () => Array.from(wrap.querySelectorAll('input'), (input) => input.value);
     function fill() {
@@ -624,7 +858,7 @@
       updateBestNote(container, exercise);
     }
     // A change of session can replace an untouched suggestion, never a typed set.
-    const unchanged = wrap.dataset.filled === JSON.stringify(values());
+    const unchanged = !wrap.querySelector('.finished') && wrap.dataset.filled === JSON.stringify(values());
     if (unchanged && !use.hidden) fill();
     if (unchanged && !plan.reps.length && session === 'sick') {
       wrap.innerHTML = setRowHtml('weight', 0, {}, usesPlates(exercise), true);
@@ -640,9 +874,100 @@
         return;
       }
       fill();
-      const focus = plan.weight && state.settings.showRpe ? '.set-row:last-child .set-rpe' : '.set-weight';
+      const focus = live && plan.weight ? '.set-rpe' : plan.weight && state.settings.showRpe ? '.set-row:last-child .set-rpe' : '.set-weight';
       wrap.querySelector(focus).focus();
+      refreshCue();
     };
+
+    // Only untouched target rows or empty rows can be filled by a cue.
+    const cue = container.querySelector('.live-cue');
+    function refreshCue() {
+      updateSessionUI();
+      cue.hidden = true;
+      cue.replaceChildren();
+      if (!live || logged) return;
+      const rows = Array.from(wrap.children);
+      const done = pending && pending.date === date && pending.session === session
+        ? state.entries.find(e => e.id === pending.entryId).sets.filter(s => !s.warmup) : [];
+      let index = 0;
+      for (const row of rows) {
+        const rating = row.querySelector('.set-rpe');
+        if (!row.classList.contains('finished')) break;
+        if (!rating.value) return;
+        if (!rating.validity.valid) return;
+        const weight = fieldCanon(row.querySelector('.set-weight'), Units.displayToLb);
+        const reps = Number(row.querySelector('.set-reps').value);
+        if (!Number.isInteger(reps) || reps < 1 || reps > 6 || !(weight > 0 && weight <= LIMITS.weightLb)) return;
+        done.push({ weight, reps, rpe: Number(rating.value) });
+        index++;
+      }
+      if (rows.slice(index).some(r => r.classList.contains('finished')) || done.some(s => !s.rpe)) return;
+      const action = Progression.liveAdjustment(plan, done, { ...tip.options, raised: !!wrap.dataset.raised });
+      if (!action || action.weight > LIMITS.weightLb) return;
+      const key = JSON.stringify([date, done, action.weight]);
+      if (wrap.dataset.dismissed === key) return;
+      if (action.stop) {
+        cue.textContent = action.reason;
+        const pending = rows.slice(index);
+        if (pending.length && pending.every((row) => !row.dataset.edited && row.dataset.primary !== '1' &&
+          Array.from(row.querySelectorAll('input')).every((el) => el.value === el.defaultValue && (!el.classList.contains('set-rpe') || !el.value)))) {
+          const finish = document.createElement('button');
+          finish.type = 'button';
+          finish.className = 'btn btn-secondary btn-sm';
+          finish.textContent = 'Remove remaining sets';
+          finish.onclick = () => {
+            pending.forEach((row) => row.remove());
+            delete wrap.dataset.filled;
+            updateBestNote(container, exercise);
+            refreshCue();
+          };
+          cue.append(finish);
+        }
+        cue.hidden = false;
+        return;
+      }
+      const rest = rows.slice(index);
+      if (rows.length > plan.reps.length || rest.some((row) => row.dataset.edited || row.dataset.primary === '1' ||
+        Array.from(row.querySelectorAll('input')).some((el) => el.value && (el.value !== el.defaultValue || el.classList.contains('set-rpe'))))) return;
+      const label = round(Units.lbToDisplay(action.weight), 2) + ' ' + Units.weightUnitLabel();
+      cue.innerHTML = `<strong>Next ${rest.length > 1 ? 'sets' : 'set'} · ${label}</strong><span>${action.reason}</span>
+        <div><button type="button" class="btn btn-primary btn-sm" data-action="accept-live">Use ${label}</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-action="keep-live">Keep plan</button></div>`;
+      cue.hidden = false;
+      cue.querySelector('[data-action="keep-live"]').onclick = () => {
+        wrap.dataset.dismissed = key;
+        cue.hidden = true;
+        rows[index]?.querySelector('.set-rpe').focus();
+      };
+      cue.querySelector('[data-action="accept-live"]').onclick = () => {
+        if (action.weight > done[done.length - 1].weight) wrap.dataset.raised = 'yes';
+        if (!rest.length) {
+          container.querySelector('[data-action="add-set"]').click();
+          rest.push(wrap.lastElementChild);
+        }
+        for (const row of rest) {
+          const input = row.querySelector('.set-weight');
+          input.value = input.defaultValue = round(Units.lbToDisplay(action.weight), 2);
+          input.dataset.canon = action.weight;
+        }
+        delete wrap.dataset.filled;
+        wrap.dataset.dismissed = key;
+        const next = rest[0].querySelector('.set-reps');
+        (next.value ? rest[0].querySelector('.set-rpe') : next).focus();
+        next.dispatchEvent(new Event('input', { bubbles: true }));
+      };
+    }
+    wrap.refreshCue = refreshCue;
+    wrap.oninput = (ev) => {
+      const input = ev.target;
+      if (input.matches('.set-reps, .set-weight') && input.value !== input.defaultValue)
+        input.closest('.set-row').dataset.edited = '1';
+      refreshCue();
+    };
+    wrap.closest('.sets-wrap').onclick = (ev) => {
+      if (ev.target.closest('[data-action]')) queueMicrotask(refreshCue);
+    };
+    refreshCue();
   }
 
   function wireEditPreview(container, ex, entry) {
@@ -686,12 +1011,18 @@
       const dest = row.parentElement === work ? warm : work;
       const empty = work.children.length === 1 && !Array.from(work.querySelectorAll('input')).some((el) => el.value);
       if (dest === work && empty) work.replaceChildren();
+      if (dest === warm) {
+        row.dataset.primary = '0';
+        const star = row.querySelector('.set-row-star');
+        star.classList.remove('is-active');
+        star.setAttribute('aria-pressed', 'false');
+      }
       dest.append(row);
       if (!work.children.length) wrap.querySelector('[data-action="add-set"]').click();
       menu.hidden = true;
       toggle.setAttribute('aria-expanded', 'false');
       delete work.dataset.filled;
-      toggle.focus();
+      (row.closest('#logForm') ? row.querySelector('.set-done') : toggle).focus();
       row.dispatchEvent(new Event('input', { bubbles: true }));
     });
   }
@@ -854,7 +1185,7 @@
     if (v == null || Number.isNaN(v)) return '—';
     switch (tracker.unitKind) {
       case 'weight': return fmtWeight(v);
-      case 'length': return fmtLength(v);
+      case 'length': return round(Units.cmToDisplay(v),2)+' '+Units.lengthUnitLabel();
       case 'percent': return `${round(v, 1)}%`;
       case 'hours': return `${round(v, 1)} hr`;
       case 'rating': return `${Math.round(v)}/${Number(tracker.ratingMax) || 5}`;
@@ -917,7 +1248,7 @@
   function trackerDisplayFromCanonical(tracker, v) {
     if (v == null) return '';
     if (tracker.unitKind === 'weight') return round(Units.lbToDisplay(v), 1);
-    if (tracker.unitKind === 'length') return round(Units.cmToDisplay(v), 1);
+    if (tracker.unitKind === 'length') return round(Units.cmToDisplay(v), 2);
     return v;
   }
   function trackerCanonicalFromDisplay(tracker, v) {
@@ -1391,7 +1722,11 @@
     handlingPopState = true;
     try {
       if (!modalRoot().hidden) { closeModal(); return; }
-      if (!document.getElementById('view-settings').hidden) { closeSettings(); return; }
+      if (!document.getElementById('view-settings').hidden) {
+        if (settingsPage) { showSettingsPage(''); history.pushState({nav:NAV_SETTINGS},''); }
+        else closeSettings();
+        return;
+      }
       const activeTab = document.querySelector('.tab[aria-current="page"]');
       if (activeTab && activeTab.dataset.tab !== 'dashboard') { switchTab('dashboard'); return; }
       // At Dashboard with nothing open: warn once and re-arm the guard. A second press
@@ -1440,6 +1775,8 @@
   // like any sheet; keepSheetHeight() stops one shrinking when its content changes.
   function openModal(html, { tall = false, split = false } = {}) {
     sheetRepaint = null;
+    const notice=document.getElementById('toast');
+    if (!notice.querySelector('.toast-action')) notice.hidden=true;
     // Opening a modal over an open one replaces its content, so Back still sees one level.
     const wasOpen = !modalRoot().hidden;
     const sheet = modalSheet();
@@ -1458,7 +1795,7 @@
     const heading = sheet.querySelector('h2');
     if (heading) { heading.id = 'modalTitle'; sheet.setAttribute('aria-labelledby', 'modalTitle'); }
     else sheet.removeAttribute('aria-labelledby');
-    modalLastFocusedEl = document.activeElement;
+    if (!wasOpen) modalLastFocusedEl = document.activeElement;
     modalRoot().hidden = false;
     wireModalSwipeToClose(sheet);
     document.addEventListener('keydown', handleModalKeydown);
@@ -1472,6 +1809,11 @@
     if (!wasOpen) navPushModal();
   }
   function closeModal() {
+    if (modalSheet().querySelector('#liftPrefs[data-dirty], .body-batch[data-dirty]') && !confirm('Discard unsaved changes?')) {
+      modalSheet().style.transform='';
+      if(handlingPopState) history.pushState({nav:NAV_MODAL},'');
+      return;
+    }
     modalRoot().hidden = true;
     modalSheet().innerHTML = '';
     document.removeEventListener('keydown', handleModalKeydown);
@@ -1557,11 +1899,11 @@
   function swipePage(step) {
     const view = document.querySelector('.view:not([hidden])');
     const typing = document.activeElement && document.activeElement.matches('input, textarea');
-    if (!view || typing) return;
+    if (!view || typing || document.body.classList.contains('training')) return;
     if (hasUnsavedTyping(view)) { toast('Save or clear what you typed before swiping away'); return; }
     const from = step > 0 ? 'right' : 'left';
     if (view.dataset.view === 'settings') {
-      if (step < 0) { slideFrom = from; closeSettings(); }
+      if (step < 0) { slideFrom = from; if (settingsPage) showSettingsPage(''); else closeSettings(); }
       return;
     }
     const at = PAGE_ORDER.indexOf(view.dataset.view);
@@ -1623,7 +1965,7 @@
     document.addEventListener('touchstart', (ev) => {
       gesture = null;
       const el = ev.target;
-      if (ev.touches.length !== 1 || !el.closest || el.closest('input, textarea, select, .modal-handle')) return;
+      if (ev.touches.length !== 1 || !el.closest || el.closest('input, textarea, select, .modal-handle, .drag-home')) return;
       // A sheet is the modal sheet or the plate calculator, which opens above everything.
       const sheet = el.closest('#modalSheet, dialog[open]');
       if (!sheet && !modalRoot().hidden) return;
@@ -1766,7 +2108,7 @@
   const rpeHintShown = (ex) => state.settings.showRpe && (ex.kind === 'weight' || ex.kind === 'reps') && !isTimed(ex)
     && !state.entries.some((e) => (e.sets || []).some((st) => st.rpe != null));
   function setRowHtml(kind, idx, set, plates, compact = false) {
-    set = set || {};
+    set = set?.warmup ? { ...set, primary: false } : set || {};
     const timed = kind === 'timed';
     if (kind === 'weight') {
       const w = set.weight != null ? round(Units.lbToDisplay(set.weight), 2) : '';
@@ -1777,13 +2119,13 @@
         ? `<div class="field"><span class="field-label" aria-hidden="true">${label}</span><div class="weight-plates">${input}<button type="button" class="plates-btn" data-action="plates" aria-label="Plate calculator" title="Plate calculator">${PLATES_ICON_SVG}</button></div></div>`
         : `<label class="field"><span class="field-label">${label}</span>${input}</label>`;
       return `
-        <div class="set-row set-row-3${plates ? ' has-plates' : ''}${state.settings.showRpe ? '' : ' no-rpe'}" data-set-idx="${idx}" data-primary="${set.primary ? '1' : '0'}">
+        <div class="set-row set-row-3${set.done ? ' finished' : ''}${plates ? ' has-plates' : ''}${state.settings.showRpe ? '' : ' no-rpe'}" data-set-idx="${idx}" data-primary="${set.primary ? '1' : '0'}">
           ${weightField}
           <label class="field"><span class="field-label">Reps</span>
             <input type="number" step="1" min="1" inputmode="numeric" class="set-reps" value="${set.reps ?? ''}" placeholder="0" /></label>
           <label class="field"${rpeHidden()}><span class="field-label">RPE</span>
             <input type="number" step="0.5" min="1" max="10" inputmode="decimal" class="set-rpe" value="${set.rpe ?? ''}" placeholder="opt." /></label>
-          ${compact ? `<button type="button" class="set-more" data-action="set-options" aria-expanded="false" aria-label="Set options">${uiIcon('more')}</button>
+          ${compact ? `<button type="button" class="set-done" aria-label="Done" aria-pressed="${!!set.done}">${CHECK_ICON_SVG}</button><button type="button" class="set-more" data-action="set-options" aria-expanded="false" aria-label="Set options">${uiIcon('more')}</button>
           <div class="set-actions" hidden>
             <button type="button" class="btn-ghost" data-action="move-set"><span class="to-work">Work set</span><span class="to-warm">Warm-up</span></button>` : ''}
           <button type="button" class="set-row-star ${set.primary ? 'is-active' : ''}" data-action="toggle-primary" aria-pressed="${!!set.primary}" aria-label="Star this set" title="Use as the top set">★${compact ? ' Top set' : ''}</button>
@@ -1831,7 +2173,7 @@
      standard bar (45 lb or 20 kg, following the weight unit), adds plates in pairs, and can work
      back from a typed total. Use fills that set's weight. It is a <dialog>, so it opens above the
      Edit entry sheet as well as the Log form without replacing either. */
-  const PLATES_ICON_SVG = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h2M7 12h1M10.5 12h3M16 12h1M20 12h2"/><rect x="4" y="5" width="3" height="14" rx="1"/><rect x="8" y="7.5" width="2.5" height="9" rx="1"/><rect x="13.5" y="7.5" width="2.5" height="9" rx="1"/><rect x="17" y="5" width="3" height="14" rx="1"/></svg>';
+  const PLATES_ICON_SVG = '<svg class="icon" viewBox="0 0 26 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M1.5 12H3m7.5 0h5m7.5 0h1.5"/><rect x="3" y="7.5" width="3.4" height="9" rx="1"/><rect x="6.4" y="4" width="4" height="16" rx="1.4"/><rect x="15.6" y="4" width="4" height="16" rx="1.4"/><rect x="19.6" y="7.5" width="3.4" height="9" rx="1"/></svg>';
   // [height, width] of each plate in the drawing, so bigger plates read as bigger.
   const PLATE_SIZE = {
     lb: { 1.25: [36, 12], 45: [104, 24], 35: [94, 22], 25: [82, 20], 10: [64, 16], 5: [52, 14], 2.5: [44, 12] },
@@ -1991,6 +2333,9 @@
   function renderDynamicFields(container, exercise, existingEntry) {
     const form = container.closest('#logForm');
     if (form) {
+      container.dataset.exercise = exercise?.id || '';
+      container.dataset.kind = exercise?.kind || '';
+      document.getElementById('logDate').disabled = false;
       container.dataset.liftId = showPlan(exercise) ? exercise.id : '';
       container.dataset.unit = Units.weightUnitLabel();
       container.dataset.rpe = String(state.settings.showRpe);
@@ -2019,7 +2364,8 @@
     // "Last time": the previous session on this exact exercise, with a one-tap way
     // to start from the same sets.
     const logDate = document.getElementById('logDate').value || todayISO();
-    const lastEntry = existingEntry ? null : entriesFor(exercise.id).filter((en) => en.date <= logDate && en.sets && en.sets.length).sort((a, b) => (b.date + b.id).localeCompare(a.date + a.id))[0];
+    const partialId = pendingSession(exercise.id)?.entryId;
+    const lastEntry = existingEntry ? null : entriesFor(exercise.id).filter((en) => en.id !== partialId && en.date <= logDate && en.sets && en.sets.length).sort((a, b) => (b.date + b.id).localeCompare(a.date + a.id))[0];
     const setText = (st) => exercise.kind === 'weight' ? `${st.warmup ? 'Warm-up ' : ''}${round(Units.lbToDisplay(st.weight), 2)} × ${st.reps}` : `${isTimed(exercise) ? fmtHold(st.reps) : st.reps}${st.addedWeight ? ` +${round(Units.lbToDisplay(st.addedWeight), 2)}` : ''}`;
     const lastHtml = lastEntry ? `
       <div class="last-time">
@@ -2044,8 +2390,10 @@
         <div class="sets-label"><span class="field-label">${coach ? 'Work sets' : 'Sets'}</span>
           ${coach ? '<button type="button" class="btn-ghost" data-action="add-warmup">+ Warm-up</button>' : ''}
           <button type="button" class="btn-ghost" data-action="add-set">+ Add set</button></div>
+        ${coach && !existingEntry ? '<div class="session-actions"><button type="button" class="link-btn" id="editSets">Edit sets</button><button type="button" class="link-btn" id="finishDraft" hidden>Finish session</button></div>' : ''}
         <div class="sets-container work-sets">${(work.length ? work : [{}]).map(rowHtml).join('')}</div>
-        ${coach && state.settings.showRpe ? '<p class="field-hint">Rate the last work set. RPE 8 = two reps left.</p>' : ''}
+        ${coach && !existingEntry ? '<div class="live-cue" aria-live="polite" hidden></div>' : ''}
+        ${coach && state.settings.showRpe ? '<p class="field-hint work-rpe-hint">Rate the last work set. RPE 8 = two reps left.</p>' : ''}
         ${!coach && rpeHintShown(exercise) ? '<p class="field-hint muted-text rpe-hint">RPE is how hard the set felt, from 1 to 10: 10 means no reps left. Optional.</p>' : ''}
         ${exercise.kind === 'weight' ? '<div class="best-note" aria-live="polite"></div>' : ''}
       </div>
@@ -2077,7 +2425,7 @@
     }
     const copyBtn = container.querySelector('[data-action="copy-last"]');
     if (copyBtn) copyBtn.addEventListener('click', () => {
-      if (coach && Array.from(container.querySelectorAll('.set-row input')).some((input) => input.value)) {
+      if (Array.from(container.querySelectorAll('.set-row input')).some((input) => input.value)) {
         toast('Clear the current sets before copying a workout.');
         return;
       }
@@ -2120,8 +2468,8 @@
     if (priorLb == null) { note.innerHTML = '<span class="muted-text">No best yet. Your heaviest set here becomes it.</span>'; return; }
     let running = round(Units.lbToDisplay(priorLb), 2);
     const tagged = new Set(); const tags = [];
-    Array.from(container.querySelectorAll('.set-row')).forEach((row, i) => {
-      if (row.closest('.warmup-sets')) return;
+    Array.from(container.querySelectorAll('.work-sets .set-row')).forEach((row, i) => {
+      if (compact && !existingEntry && !row.classList.contains('finished')) return;
       const w = round(parseFloat(row.querySelector('.set-weight').value), 2);
       const r = parseFloat(row.querySelector('.set-reps').value);
       if (Number.isNaN(w) || Number.isNaN(r) || w <= 0) return;
@@ -2155,6 +2503,7 @@
     container.querySelectorAll('[data-action="toggle-primary"]').forEach((btn) => {
       btn.onclick = () => {
         const row = btn.closest('.set-row');
+        if (row.closest('.warmup-sets')) return;
         const turningOn = row.dataset.primary !== '1';
         container.querySelectorAll('.set-row').forEach((r) => {
           r.dataset.primary = '0';
@@ -2196,7 +2545,7 @@
         rpe: Number.isNaN(rpeV) ? null : rpeV,
       };
     }
-    const rows = Array.from(container.querySelectorAll('.set-row'));
+    const rows = Array.from(container.querySelectorAll(container.id === 'logDynamicFields' && container.querySelector('.lift-plan') ? '.set-row.finished' : '.set-row'));
     const sets = [];
     for (const row of rows) {
       if (exercise.kind === 'weight') {
@@ -2205,7 +2554,7 @@
         const rpe = parseFloat(row.querySelector('.set-rpe').value);
         const hasW = !Number.isNaN(w);
         const hasR = !Number.isNaN(r);
-        if (!hasW && !hasR) continue; // fully blank row: not a set, ignore it
+        if (!hasW && !hasR && !row.classList.contains('finished')) continue; // fully blank row: not a set, ignore it
         // A set needs weight and reps together. Filling the missing side with 0 would
         // write a fake set, so a half-filled row is rejected.
         if (!hasW || !hasR) return { error: 'Each set needs both a weight and reps. Fill in the missing one, or clear the row.' };
@@ -2216,7 +2565,7 @@
         if (r <= 0 || !Number.isInteger(r)) return { error: 'Reps must be a whole number greater than zero.' };
         if (r > LIMITS.reps) return { error: 'That rep count is too large to be right.' };
         if (invalidRpe(rpe)) return { error: `RPE must be between ${RPE_MIN} and ${RPE_MAX}.` };
-        sets.push({ weight: fieldCanon(row.querySelector('.set-weight'), Units.displayToLb), reps: r, warmup: !!row.closest('.warmup-sets') || undefined, primary: row.dataset.primary === '1' || undefined, rpe: Number.isNaN(rpe) ? null : rpe });
+        sets.push({ weight: fieldCanon(row.querySelector('.set-weight'), Units.displayToLb), reps: r, warmup: !!row.closest('.warmup-sets') || undefined, primary: (!row.closest('.warmup-sets') && row.dataset.primary === '1') || undefined, rpe: Number.isNaN(rpe) ? null : rpe });
       } else {
         const r = parseFloat(row.querySelector('.set-reps').value);
         const aw = parseFloat(row.querySelector('.set-addedweight').value);
@@ -2249,7 +2598,134 @@
   function computeStreak() { return window.FitCalc.computeStreak(activityDays(), todayISO()); }
 
   // The streak card at the top of Home: the current streak over a dot for each of
-  // the last 7 days. The whole card is a button that opens History.
+  // the last 7 days. The card opens a breakdown with a link to History.
+  const homeBlocks = {
+    checklist:['Daily','dailyTargetsHead','dailyTargetsWrap'],
+    training:['Next lifts','trainingHead','trainingWrap'],
+    nutrition:['Nutrition','nutritionHead','nutritionWrap'],
+    mini:['Water & trackers','miniGrid'],
+    goals:['Goals','goalsHead','goalsWrap']
+  };
+  function homeOrder() {
+    const order = state.settings.homeOrder;
+    return [...new Set([...(Array.isArray(order)?order:[]).filter(k=>typeof k==='string' && Object.hasOwn(homeBlocks,k)), ...Object.keys(homeBlocks)])];
+  }
+  function applyHomeOrder() {
+    const home = document.getElementById('view-dashboard');
+    for (const key of homeOrder()) for (const id of homeBlocks[key].slice(1)) home.append(document.getElementById(id));
+  }
+  function pickTarget(ex, long=false) {
+    const draft = setDrafts.get(ex.id);
+    if (draft?.rows.length && plannedLift(ex)) {
+      const pending = pendingSession(ex.id);
+      const saved = pending ? state.entries.find(e=>e.id===pending.entryId).sets.filter(s=>!s.warmup).length : 0;
+      const done = saved + draft.rows.filter(r=>r.done && !r.warmup).length;
+      return 'Resume · '+ (done ? done+' done' : plural(draft.rows.length,'set'));
+    }
+    if (!showPlan(ex)) return '';
+    return (long ? 'Target · ' : '') + liftTip(ex).headline;
+  }
+  function streakDetails() {
+    const days = Array.from({length:7},(_,i)=>addDays(todayISO(),i-6));
+    const activity = activityDays();
+    const counters = calendarStreaks();
+    const areas = [['daily','Daily','daily'],['workout','Workout','workout'],['measurements','Body','measurements'],['water','Water','water']];
+    function entries(area,d) {
+      if (!domainTracked(area)) return [];
+      if (area==='water') return waterEntriesForDate(d);
+      if (area==='measurements') return state.measurements.filter(m=>m.date===d);
+      if (area==='food') return state.food.entries.filter(e=>e.date===d);
+      return state.entries.filter(e=>e.date===d && isDailyEntry(e)===(area==='daily'));
+    }
+    function summary(key, list, d) {
+      if (!list.length) {
+        if (key==='workout' && domainTracked(key)) {
+          const last=state.entries.filter(e=>!isDailyEntry(e) && e.date<d).map(e=>e.date).sort().pop();
+          if(last)return 'None · last '+chartDay(last);
+        }
+        return 'No entries';
+      }
+      if (key==='water') return fmtVolume(waterTotalForDate(d)) + (state.water.goalMl?' / '+fmtVolume(state.water.goalMl):'');
+      if (key==='measurements') {
+        const m=list[list.length-1],t=trackerById(m.trackerId);
+        return (t ? escapeHtml(t.name)+' · '+fmtTrackerValue(t,m.value) : 'Measurement')+(list.length>1?' +'+(list.length-1):'');
+      }
+      return list.slice(0,2).map(e=>{
+        const ex=exerciseById(e.exerciseId);
+        return escapeHtml(ex?.name || 'Entry')+(ex?.kind==='weight'?' · '+plural((e.sets||[]).filter(s=>!s.warmup).length,'set'):ex && ex.kind!=='habit'?' · '+escapeHtml(entrySummaryText(ex,e)):'');
+      }).join(' / ')+(list.length>2?' +'+(list.length-2):'');
+    }
+    openModal(`<div class="modal-title-row"><h2>Your streak</h2><button class="modal-close" data-action="close-modal">${CLOSE_ICON_SVG}</button></div><div id="streakDetails"></div>`);
+    const root=document.getElementById('streakDetails');
+    function select(d) {
+      const labels=[];
+      const strip=days.map(day=>`<button class="dhd ${day===d?'marked':''}" aria-label="${fmtDateShort(day)}" aria-pressed="${day===d}" data-day="${day}"><small>${dayLabel(day)[0]}</small><b>${Number(day.slice(-2))}</b><span class="streak-dot ${activity.has(day)?'on':''}">${activity.has(day)?CHECK_ICON_SVG:''}</span></button>`).join('');
+      const cards=areas.map(([key,label,icon])=>{
+        const hits=days.map(day=>entries(key,day).length>0),count=hits.filter(Boolean).length;
+        const selected=entries(key,d);
+        if (selected.length) labels.push([key,label]);
+        const run=counters[key];
+        const caption=!domainTracked(key)?'Tracking off':key==='water'&&!state.water.goalMl?'No goal':plural(run.current,run.unit)+(key==='water'?' at goal':'');
+        return `<div class="statcard"><div class="sttop"><span class="setting-icon">${STATIC_ICONS[icon] || itemIconSvg(icon)}</span><b>${label}</b><span>${FLAME_ICON_SVG}${caption}</span></div>
+          <div class="daygrid">${hits.map((hit,i)=>`<button data-day="${days[i]}" aria-label="${label} · ${fmtDateShort(days[i])} · ${hit?'Logged':'No entry'}" class="hole ${days[i]===d?'marked':''}"><i class="${hit?'active4':''}"></i></button>`).join('')}</div>
+          <div class="bar4"><progress max="7" value="${count}"></progress><small>${count}/7 days</small><span>${summary(key,selected,d)}</span></div></div>`;
+      }).join('');
+      if (entries('food',d).length) labels.push(['food','Food']);
+      root.innerHTML=`<div class="hot4">${FLAME_ICON_SVG}${plural(computeStreak(),'day')} in a row<span>${chartDay(days[0])} – ${chartDay(days[6])}</span></div>
+        <div class="daygrid">${strip}</div>${cards}
+        <div class="reason"><b>${dayLabel(d)} ${Number(d.slice(-2))} · ${labels.map(a=>a[1]).join(', ')||'No activity'}</b>
+        <span>${labels.length?'Each logged area counts toward this check.':'No tracked entries for this date.'}</span></div>
+        <button class="link-btn link4">View day in History ›</button>`;
+      root.querySelectorAll('[data-day]').forEach(btn=>btn.onclick=()=>{select(btn.dataset.day);root.querySelector('.dhd.marked').focus({preventScroll:true});});
+      root.querySelector('.link4').onclick=()=>{
+        closeModal();historyCategory=labels[0]?.[0]||historyCategory;
+        calendarAnchor=historySelectedDate=d;
+        document.getElementById('historyFilter').value='__all__';switchTab('history');
+      };
+    }
+    select(todayISO());
+  }
+
+  let expandedHistory=null;
+  function renderSessionHistory(wrap,list) {
+    wrap.innerHTML=list.map(e=>{
+      const ex=exerciseById(e.exerciseId);
+      if (!e.sets?.length || ex?.kind!=='weight') return entryRowHtml(e);
+      const ordered=[...e.sets.filter(s=>s.warmup),...e.sets.filter(s=>!s.warmup)];
+      let workNumber=0;
+      const table=ordered.map(s=>`<tr><th scope="row">${s.warmup?'Warm-up':++workNumber}${s.primary && !s.warmup?' ★':''}</th><td>${fmtWeight(s.weight)}</td><td>${Number(s.reps)}</td><td>${s.rpe==null?'—':Number(s.rpe)}</td></tr>`).join('');
+      return `<div class="history-session"><div class="entry-row"><button class="session-toggle" aria-expanded="${expandedHistory===e.id}" data-expand="${e.id}">${exerciseIconHtml(ex,true)}<span class="entry-row-main"><b>${escapeHtml(exerciseLabel(ex))}${sessionTag(e)}</b><span class="entry-row-sub">${fmtDateShort(e.date)} · ${plural(e.sets.length,'set')}${e.note?' · '+escapeHtml(e.note):''}</span></span>${uiIcon(expandedHistory===e.id?'chevron-up':'chevron-down')}</button><button class="link-btn" data-edit-log="${e.id}">Edit</button></div>
+      <table class="lift-table" ${expandedHistory===e.id?'':'hidden'}><thead><tr><th>Set</th><th>Weight</th><th>Reps</th><th>RPE</th></tr></thead><tbody>${table}</tbody></table></div>`;
+    }).join('');
+    wireEntryRowClicks(wrap);
+    wrap.querySelectorAll('[data-expand]').forEach(b=>b.onclick=()=>{
+      expandedHistory=expandedHistory===b.dataset.expand?null:b.dataset.expand;
+      const y=b.getBoundingClientRect().top;
+      renderSessionHistory(wrap,list);
+      const next=[...wrap.querySelectorAll('[data-expand]')].find(el=>el.dataset.expand===b.dataset.expand);
+      next.focus({preventScroll:true}); window.scrollBy(0,next.getBoundingClientRect().top-y);
+    });
+    wrap.querySelectorAll('[data-edit-log]').forEach(b=>b.onclick=()=>openEntryModal(b.dataset.editLog));
+  }
+  function arrangeLists() {
+    document.getElementById('historyEmpty').after(document.getElementById('weekFold'));
+    const panel=document.getElementById('workoutTrackedFields');
+    const title=panel.querySelector('.section-head');
+    title.before(panel.querySelector('.search-row'),panel.querySelector('.filter-note'));
+    panel.append(panel.querySelector('.manage-tools'));
+    const actions=title.querySelector('.head-actions');
+    actions.hidden=true;
+    const add=document.createElement('button');
+    add.className='btn btn-secondary btn-sm';
+    add.textContent='+ Add';
+    title.append(add);
+    add.onclick=()=>{
+      openModal(`<div class="modal-title-row"><h2>Add exercise</h2><button class="modal-close" data-action="close-modal">${CLOSE_ICON_SVG}</button></div><button class="btn btn-primary" id="catalogAdd">From catalog</button><button class="btn btn-secondary" id="customAdd">Custom exercise</button>`);
+      document.getElementById('catalogAdd').onclick=()=>openCatalogSheet('exercises');
+      document.getElementById('customAdd').onclick=()=>openExerciseForm(null);
+    };
+  }
+
   function renderSummary() {
     const days = activityDays();
     const today = new Date(todayISO() + 'T00:00:00');
@@ -2261,7 +2737,7 @@
     }
     const streak = computeStreak();
     const card = document.getElementById('streakCard');
-    card.hidden = streak === 0 && !week.some((d) => d.on);
+    card.hidden = !availableDomainCategories().length;
     card.classList.toggle('is-hot', streak > 0);
     card.innerHTML = `
       <span class="streak-top">
@@ -2743,9 +3219,13 @@
     const doneToday = lifts
       .filter((e) => entriesFor(e.id).some((en) => en.date === today))
       .sort((a, b) => latestTodayEntryId(b.id).localeCompare(latestTodayEntryId(a.id)));
-    const favs = lifts.filter(isFavoriteExercise).slice(0, 3);
+    const planned = lifts.filter(showPlan);
+    const favs = [...new Set([...lifts.filter(e=>pendingSession(e.id)), ...lifts.filter(isFavoriteExercise), ...planned])].slice(0,3);
+    const heading = document.getElementById('trainingHead');
+    heading.innerHTML = '<h2>' + (planned.length ? 'Next lifts' : 'Workout') + '</h2>' +
+      (planned.length ? '<button type="button" class="link-btn" id="homeLiftTargets">All plans ›</button>' : '');
     // Names drop their equipment unless two rows would read the same.
-    const shown = doneToday.length ? doneToday : favs;
+    const shown = [...new Set([...doneToday,...favs])];
     const nameOf = (ex) => (shown.filter((e) => e.name === ex.name).length > 1 ? exerciseLabelHtml(ex) : escapeHtml(ex.name));
     const line = (ex, attrs, right) => `<div class="glance-row glance-item" ${attrs}>${exerciseIconHtml(ex)}<span class="glance-name">${nameOf(ex)}</span>${right}</div>`;
     let body;
@@ -2774,16 +3254,19 @@
           return line(ex, `data-quick-ex="${ex.id}"`, prev ? `<span class="glance-count">${escapeHtml(lastResultText(ex, prev))}</span>` : '');
         }).join('');
     }
-    const planned = lifts.filter(showPlan);
-    wrap.innerHTML = `${body}
-      <div class="home-card-foot">
-        ${planned.length ? '<button type="button" class="btn btn-secondary btn-block" id="homeLiftTargets">Next lifts</button>' : ''}
-        <button type="button" class="btn btn-primary btn-block" id="homeLogSetBtn">${uiIcon('plus')}Log a set</button>
-      </div>`;
+    if (planned.length) {
+      const targets = favs.map(ex => {
+        const last = entriesFor(ex.id).sort((a,b)=>b.date.localeCompare(a.date))[0];
+        const text = pickTarget(ex) || (last ? lastResultText(ex,last) : 'Log');
+        return line(ex, `data-quick-ex="${ex.id}"`, `<span class="glance-count">${escapeHtml(text)}</span>${CHEVRON_RIGHT_SVG}`);
+      }).join('');
+      body = targets + (doneToday.length ? '<div class="mini-title">Logged today</div>'+body : '');
+    }
+    wrap.innerHTML = body + '<div class="home-card-foot"><button type="button" class="btn btn-primary btn-block" id="homeLogSetBtn">'+uiIcon('plus')+(planned.length?'Log another exercise':'Log a set')+'</button></div>';
     wrap.querySelectorAll('[data-exercise-id]').forEach((row) => wireOpenable(row, () => openExerciseDetail(row.dataset.exerciseId)));
     wrap.querySelectorAll('[data-quick-ex]').forEach((row) => wireOpenable(row, () => openLogFor(row.dataset.quickEx)));
     if (planned.length) document.getElementById('homeLiftTargets').addEventListener('click', () => openLiftTargets(planned));
-    document.getElementById('homeLogSetBtn').addEventListener('click', () => openLogCategory('workout'));
+    document.getElementById('homeLogSetBtn').onclick = () => { logEx.pickerOpen=true; openLogCategory('workout'); };
   }
 
   function foodRingHtml(eaten, goal) {
@@ -3012,6 +3495,7 @@
     renderNutrition();
     renderMiniGrid();
     renderGoalsStrip();
+    applyHomeOrder();
   }
 
   /* Progress charts
@@ -3725,7 +4209,7 @@
     measurementsFor(t.id).filter((m) => m.value != null).sort((a, b) => (a.date + a.id).localeCompare(b.date + b.id)).forEach((m) => { byDate[m.date] = m; });
     return Object.keys(byDate).sort().map((d) => ({ date: d, value: Number(trackerDisplayFromCanonical(t, byDate[d].value)) }));
   }
-  const trackerFmt = (t) => (v) => `${round(v, 1)}${trackerUnitLabel(t) ? ` ${trackerUnitLabel(t)}` : ''}`;
+  const trackerFmt = (t) => (v) => `${round(v, t.unitKind==='length'?2:1)}${trackerUnitLabel(t) ? ` ${trackerUnitLabel(t)}` : ''}`;
   const trackerNoun = (t) => (t.id === BODY_WEIGHT_TRACKER_ID ? ['weigh-in', 'weigh-ins'] : t.unitKind === 'hours' ? ['night', 'nights'] : ['entry', 'entries']);
   const SLEEP_BAND = { lo: 7, hi: 9 };
 
@@ -3816,7 +4300,7 @@
       estimate = [{ date: lastDate, value: tr.last }, { date: addDays(lastDate, Math.round(ext)), value: tr.last + tr.trend.slope * Math.round(ext) }];
     }
     const avgByDate = Object.fromEntries(tr.avg.map((p) => [p.date, p.value]));
-    const dotNoun = one[0].toUpperCase() + one.slice(1);
+    const dotNoun = many[0].toUpperCase() + many.slice(1);
     return {
       ...base,
       sub: subs.join(', '),
@@ -3832,7 +4316,7 @@
         label: `${t.name} over ${rangeInfo()[3]}: ${subs.join(', ')}`,
       }),
       legend: tr.daily
-        ? [keyItem('dt', `${dotNoun}s`), keyItem('ln', '7-day average'), estimate ? keyItem('ln est', 'Estimate') : ''].join('')
+        ? [keyItem('dt', dotNoun), keyItem('ln', '7-day average'), estimate ? keyItem('ln est', 'Estimate') : ''].join('')
         : estimate ? keyItem('ln est', 'Estimate') : '',
       table: { head: tr.daily ? ['Date', dotNoun, '7-day avg'] : ['Date', dotNoun], rows: tr.pts.map((p) => (tr.daily ? [chartDay(p.date), fmt(p.value), fmt(avgByDate[p.date])] : [chartDay(p.date), fmt(p.value)])) },
       note: estimate && tr.weeksToGoal <= 104 ? `Estimate: about ${new Date(addDays(todayISO(), Math.round(tr.weeksToGoal * 7)) + 'T00:00:00').toLocaleDateString(undefined, { month: 'short', year: 'numeric' })} at the pace of the last 4 weeks.` : '',
@@ -4131,23 +4615,165 @@
     </div>`;
   }
 
+  let bodyOpen='weight', selectedBodyId=null;
+  function renderProgressGroups(wrap,cards,quiet) {
+    const available=[
+      ['Strength',state.settings.trackWorkout],
+      ['Activity',cardioTracked()||habitsTracked()],
+      ['Body',domainTracked('measurements')],
+      ['Nutrition',domainTracked('food')||domainTracked('water')]
+    ].filter(([,on])=>on).map(([name])=>name);
+    byId('dashboardEmpty').hidden=!!available.length;
+    byId('progressRange').innerHTML=available.length?rangeMenuHtml():'';
+    if(!available.length){wrap.replaceChildren();return;}
+    const current=available.includes(state.settings.progressGroup)?state.settings.progressGroup:available[0];
+    const tabs=available.map(name=>`<button type="button" role="radio" aria-checked="${current===name}" data-progress="${name}">${name}</button>`).join('');
+    const goalTypes={Strength:['lift'],Activity:['cardio','daily'],Body:['body'],Nutrition:['food']};
+    const goals=collectGoals().filter(g=>goalTypes[current].includes(g.type));
+    const allowed={Strength:['workout','muscles','recovery'],Activity:[...(cardioTracked()?['workout']:[]),'daily'],Body:[],Nutrition:['food','water']}[current];
+    let content=`<div class="segmented progress-tabs" role="radiogroup" aria-label="Progress category">${tabs}</div>${current==='Body'?'':kpiRowHtml(overviewTiles(quiet))}`;
+    const goalList=()=>'<div class="card group-goals">'+cardGoalsHtml(goals).replace('<span>Goals</span>','<span>'+current+' goals</span>')+'</div>';
+    if (goals.length && current!=='Body') content+=goalList();
+    const visible=cards.filter(c=>allowed.includes(c.id) && !(quiet.workout && ['muscles','recovery'].includes(c.id)));
+    content+=visible.map(c=>quiet[c.id]?quietCardHtml(c,quiet[c.id]):chartCardHtml(c)).join('');
+    if (current==='Body') {
+      if (quiet.body) content+=quietCardHtml({id:'body',name:'Body',icon:itemIconHtml('scale')},quiet.body);
+      content+=bodySections(cards);
+      if(goals.length) content+=goalList();
+      content+=kpiRowHtml(overviewTiles(quiet));
+    } else if(!visible.length && !goals.length) content+='<p class="muted-text">Log an entry to see progress.</p>';
+    wrap.innerHTML=content;
+    wrap.querySelectorAll('[data-progress]').forEach(b=>b.onclick=()=>{
+      state.settings.progressGroup=b.dataset.progress;save();renderProgressCharts();
+    });
+    wrap.querySelectorAll('.group-goals [data-goal-i]').forEach(b=>b.onclick=()=>goals[Number(b.dataset.goalI)].open());
+    function redraw(id) {
+      const top=wrap.querySelector('[data-body-group="'+id+'"]')?.getBoundingClientRect().top;
+      renderProgressCharts();
+      const el=wrap.querySelector('[data-body-group="'+id+'"]');
+      if(el&&top!=null)window.scrollBy(0,el.getBoundingClientRect().top-Math.min(top,165));
+    }
+    wrap.querySelectorAll('[data-body-group]').forEach(b=>b.onclick=()=>{
+      bodyOpen=bodyOpen===b.dataset.bodyGroup?'':b.dataset.bodyGroup;
+      redraw(b.dataset.bodyGroup);
+    });
+    wrap.querySelectorAll('[data-body-select]').forEach(b=>b.onclick=()=>{selectedBodyId=b.dataset.bodySelect;redraw(bodyOpen);});
+    wrap.querySelectorAll('[data-body-batch]').forEach(b=>b.onclick=()=>openBatch(false));
+    wrap.querySelectorAll('[data-body-all]').forEach(b=>b.onclick=()=>openBodyCharts());
+    wrap.querySelectorAll('[data-body-manage]').forEach(b=>b.onclick=()=>openManageCategory('measurements'));
+    wrap.querySelectorAll('[data-body-log]').forEach(b=>b.onclick=()=>{openLogCategory('measurements');const sel=byId('logTracker');sel.value=b.dataset.bodyLog;sel.dispatchEvent(new Event('change'));});
+  }
+
+  function bodySections(cards) {
+    const trackers=activeTrackers();
+    const groups=[
+      ['weight','Weight','scale',trackers.filter(t=>t.id===BODY_WEIGHT_TRACKER_ID)],
+      ['measure','Measurements','ruler',trackers.filter(t=>t.unitKind==='length')],
+      ['sleep','Sleep','moon',trackers.filter(t=>t.kind==='sleep')],
+      ['other','Other trackers','gauge',trackers.filter(t=>t.id!==BODY_WEIGHT_TRACKER_ID && t.kind!=='sleep' && t.unitKind!=='length')]
+    ];
+    return groups.filter(([key,,,list])=>list.length||key==='measure').map(([key,title,icon,list])=>{
+      const open=bodyOpen===key;
+      const selected=list.find(t=>t.id===selectedBodyId)||list[0];
+      const last=list.map(t=>latestMeasurement(t.id)).filter(Boolean).sort((a,b)=>b.date.localeCompare(a.date))[0];
+      const subtitle=(key==='measure'||key==='other'?plural(list.length,'tracker'):last?fmtTrackerValue(selected,last.value):'No entries')+(last?' · '+chartDay(last.date):'');
+      let body='';
+      if(open && selected) {
+        const card=trackerChartCard(selected,{withEstimate:true,open:()=>openTrackerDetail(selected.id)});
+        cards.push(card);
+        body+=chartCardHtml(card);
+        if(list.length>1 || key==='measure') {
+          body+='<div class="metric-row metric-label"><span>Tracker</span><span>Latest</span><span>Change</span></div>';
+          body+=list.map(t=>{
+            const {pts}=trackerTrend(t),m=latestMeasurement(t.id);
+            const delta=pts.length>1?round(pts[pts.length-1].value-pts[0].value,2):null;
+            return `<button class="metric-row" data-body-select="${t.id}" aria-pressed="${t===selected}"><span>${escapeHtml(t.name)}</span><span>${m?fmtTrackerValue(t,m.value):'—'}</span><span>${delta==null?'—':(delta>0?'+':'')+delta}</span></button>`;
+          }).join('');
+        }
+        if(key!=='measure') body+=`<button class="link-btn log-body" data-body-log="${selected.id}">+ Log ${escapeHtml(selected.name)}</button>`;
+      }
+      if(open && key==='measure')body+='<button class="btn btn-secondary btn-block" data-body-batch>+ Log measurements</button>';
+      return `<div class="card card-list body-group"><button class="pref-link" data-body-group="${key}" aria-expanded="${open}"><span class="setting-icon">${STATIC_ICONS[icon]}</span><span>${title}<small>${subtitle}</small></span>${uiIcon(open?'chevron-up':'chevron-down')}</button>${body}</div>`;
+    }).join('')+'<div class="btn-row body-actions"><button class="link-btn" data-body-all>All trackers</button><button class="link-btn" data-body-manage>Manage Body ›</button></div>';
+  }
+
+  function openBatch(importing) {
+    const B=window.FitBody;
+    const unit=Units.lengthUnitLabel();
+    const length=activeTrackers().filter(t=>t.unitKind==='length');
+    const names=[...length.map(t=>t.name),...B.presets.filter(name=>!state.trackers.some(t=>B.key(t.name)===B.key(name)))];
+    const fields=names.map((name,i)=>`<label class="field"><span class="field-label">${escapeHtml(name)}</span><input type="number" min="0.01" step="any" inputmode="decimal" data-measure="${i}" placeholder="—"></label>`);
+    openModal(`<div class="modal-title-row"><h2>${importing?'Import Body data':'Log measurements'}</h2><button class="modal-close" data-action="close-modal">${CLOSE_ICON_SVG}</button></div>
+      <form class="form-card body-batch">
+      ${importing?`<p class="field-hint">Choose a Body JSON file. This adds readings only. Existing tracker dates will be skipped.</p>
+        <input type="file" accept=".json,application/json" id="measureFile" required>
+        <details class="compact-fold"><summary>File format ${CHEVRON_RIGHT_SVG}</summary><p class="field-hint">Use a JSON list with tracker, date, value, unit and optional note. New length trackers can use in or cm. Other trackers must already exist.</p>
+        <pre>[{"tracker":"Waist","date":"2026-01-05","value":32,"unit":"in"}]</pre><button type="button" id="sampleBody" class="link-btn">Download example</button></details>`:
+        `<label class="field"><span class="field-label">Date</span><input id="measureDay" required type="date" value="${todayISO()}" max="${todayISO()}"></label>
+        <p class="field-hint">Enter ${unit}. Blank fields stay empty. New measurements become Body trackers.</p>
+        <div class="measure-grid">${fields.slice(0,8).join('')}</div>
+        <details class="compact-fold"><summary>More measurements ${CHEVRON_RIGHT_SVG}</summary><div class="measure-grid">${fields.slice(8).join('')}</div>
+        <label class="field">Custom name<input id="extraMeasure" maxlength="60"></label>
+        <label class="field">Value (${unit})<input id="extraValue" type="number" min="0.01" step="any" inputmode="decimal"></label></details>
+        <label class="field">Notes<input id="measureNote" maxlength="200" placeholder="Morning · relaxed"></label>`}
+        <div id="batchPreview" aria-live="polite"></div><button class="btn btn-primary" id="applyBatch" type="submit">Review measurements</button></form>`);
+    const form=modalSheet().querySelector('.body-batch');
+    const preview=byId('batchPreview'), button=byId('applyBatch');
+    let stage=null,revision=0,source=null;
+    form.oninput=()=>{revision++;form.dataset.dirty='1';stage=null;preview.replaceChildren();button.textContent='Review measurements';};
+    if(importing)byId('sampleBody').onclick=()=>downloadJson('body-example.json',JSON.stringify([{tracker:'Waist',date:todayISO(),value:unit==='cm'?81:32,unit}],null,2));
+    function manualRows() {
+      const date=byId('measureDay').value, note=byId('measureNote').value;
+      const rows=[...form.querySelectorAll('[data-measure]')].filter(i=>i.value).map(i=>{
+        const k=Number(i.dataset.measure);
+        return {tracker:names[k],trackerId:length[k]?.id,date,note,unit,value:i.valueAsNumber};
+      });
+      if(byId('extraValue').value)rows.push({tracker:byId('extraMeasure').value,date,note,unit,value:byId('extraValue').valueAsNumber});
+      return rows;
+    }
+    form.onsubmit=async ev=>{
+      ev.preventDefault();
+      if (!stage) {
+        const token=revision;
+        try {
+          if (importing && byId('measureFile').files[0].size > MAX_IMPORT_BYTES) throw Error('Use a Body file under 25 MB.');
+          const rows=importing?JSON.parse(await byId('measureFile').files[0].text()):manualRows();
+          if(token!==revision||!form.isConnected)return;
+          const next=B.stage(rows,state,{id:genId,validDate:d=>FitBackup.validDate(d,todayISO()) && d<=todayISO(),check:measurementError,kgPerLb:LB_PER_KG});
+          const {trackers,additions,skipped}=next;
+          const namesById=new Map(trackers.map(t=>[t.id,t]));
+          const fresh=new Set(trackers.slice(state.trackers.length).map(t=>t.id));
+          const log=additions.map(m=>{const t=namesById.get(m.trackerId);return `<li>${m.date} · ${escapeHtml(t.name)} · ${fmtTrackerValue(t,m.value)}${fresh.has(t.id)?' (new tracker)':''}</li>`;});
+          const skip=skipped.map(m=>`<li>${m.date} · ${escapeHtml(m.name)} · ${m.reason}</li>`);
+          preview.innerHTML=`<b>${additions.length} to add · ${skipped.length} skipped</b><ul>${[...log,...skip].join('')}</ul>`;
+          if(additions.length){source=state;stage=next;button.textContent='Save '+plural(additions.length,'measurement');}
+          button.scrollIntoView({block:'nearest'});
+        } catch(err){preview.textContent=err instanceof SyntaxError?'Check the JSON file format.':err.message;}
+        return;
+      }
+      if (source !== state) {
+        form.oninput();preview.textContent='Your data changed. Review these measurements again.';return;
+      }
+      const previous=state;
+      state={...state,measurements:[...state.measurements,...stage.additions],trackers:stage.trackers.map(t=>({...t})),exercises:state.exercises.map(e=>({...e}))};
+      for(const t of state.trackers) if(t.goal!=null && t.baseline==null && stage.additions.some(m=>m.trackerId===t.id)) {
+        t.baseline=previous.measurements.filter(m=>m.trackerId===t.id).sort((a,b)=>b.date.localeCompare(a.date))[0]?.value ??
+          stage.additions.filter(m=>m.trackerId===t.id).sort((a,b)=>a.date.localeCompare(b.date))[0].value;
+      }
+      if(stage.additions.some(m=>m.trackerId===BODY_WEIGHT_TRACKER_ID))recomputeStandardGoals();
+      if(!save()){state=previous;return;}
+      delete form.dataset.dirty;
+      closeModal();renderAll();toast('Saved '+plural(stage.additions.length,'measurement'));
+    };
+  }
+
   function renderProgressCharts() {
     const wrap = document.getElementById('chartsOverview');
     Charts.setWidth(chartWidthIn(wrap));
     chartsDrawnAt = wrap.clientWidth;
     const cards = [workoutOverviewCard(), muscleSetsCard(), recoveryCard(), dailyOverviewCard(), bodyOverviewCard(), waterOverviewCard(), domainTracked('food') ? caloriesCard(() => openFoodCharts()) : null].filter(Boolean);
-    // Long-term goals sit under their area's chart. Today's targets (Daily, food) stay on Home and Log.
-    const goals = collectGoals();
-    cards.forEach((c) => {
-      if (c.id === 'workout') c.goals = goals.filter((g) => g.type === 'lift' || g.type === 'cardio');
-      if (c.id === 'body') c.goals = goals.filter((g) => g.type === 'body');
-    });
     const quiet = quietAreas();
-    const cardHtml = (c) => (quiet[c.id] ? quietCardHtml(c, quiet[c.id]) : chartCardHtml(c));
-    document.getElementById('dashboardEmpty').hidden = cards.length > 0;
-    document.getElementById('progressRange').innerHTML = cards.length ? rangeMenuHtml() : '';
-    wrap.innerHTML = cards.length ? `${kpiRowHtml(overviewTiles(quiet))}${cards.filter((c) => !((c.id === 'muscles' || c.id === 'recovery') && quiet.workout)).map(cardHtml).join('')}` : '';
-    if (!cards.length) return;
+    renderProgressGroups(wrap,cards,quiet);
     wrap.querySelectorAll('[data-quiet-log]').forEach((b) => b.addEventListener('click', () => openLogCategory(b.dataset.quietLog)));
     wrap.querySelectorAll('[data-quiet-off]').forEach((b) => b.addEventListener('click', () => {
       const area = QUIET_AREAS[b.dataset.quietOff];
@@ -4822,6 +5448,9 @@
     });
     document.getElementById('tidyApplyBtn').addEventListener('click', () => {
       const chosen = items.filter((c, i) => on.has(i));
+      if (chosen.some(item=>pendingSession(item.ex.id))) {
+        toast('Finish the pending session before reorganizing that lift.');return;
+      }
       if (!applyTidy(chosen)) return;
       closeModal(); renderAll(); toast(`Tidied up ${chosen.length}`, { label: 'Undo', run: undoTidy });
     });
@@ -5142,7 +5771,7 @@
           ${exerciseIconHtml(ex, true)}
           <div class="entry-row-main">
             <div class="entry-row-title">${exerciseLabelHtml(ex)}</div>
-            <div class="entry-row-sub">${isDailyEx(ex) ? 'Daily · ' : ''}${escapeHtml(exercisePickSub(ex, lastMap))}</div>
+            <div class="entry-row-sub">${isDailyEx(ex) ? 'Daily · ' : ''}${escapeHtml(pickTarget(ex, true) || exercisePickSub(ex, lastMap))}</div>
           </div>
           ${starButtonHtml('data-fav', ex.id, isFavoriteExercise(ex))}
         </div>`).join('');
@@ -5175,7 +5804,9 @@
         ${compact ? menu : `<div class="entry-row-sub">${escapeHtml(exercisePickSub(ex, lastEntryMap()))}</div>`}
       </div>
       <button type="button" class="btn btn-secondary btn-sm" id="logChangeBtn">Change</button>
+      ${compact ? '<button type="button" class="link-btn" id="sessionPlan">Plan</button>' : ''}
       ${compact ? '' : variants}`;
+    if (compact) head.querySelector('#sessionPlan').onclick = () => document.querySelector('#logForm .lift-info').click();
     function changeVariant(eq) {
       let target = variantRecord(mv.id, eq) || legacyVariantMatch(mv, eq);
       if (!target) {
@@ -5184,7 +5815,10 @@
         if (!save()) return;
         renderAll();
       }
-      if (target && target.id !== ex.id) openLogFor(target.id);
+      if (target && target.id !== ex.id) {
+        openLogFor(target.id);
+        if (setDrafts.has(ex.id)) toast('Draft kept for ' + equipmentLabel(ex.equipment) + '. Switch back to resume.');
+      }
     }
     head.querySelectorAll('[data-variant]').forEach((btn) => btn.addEventListener('click', () => changeVariant(btn.dataset.variant)));
     head.querySelector('.lift-equipment')?.addEventListener('change', (ev) => changeVariant(ev.target.value));
@@ -5218,6 +5852,7 @@
     if (on) renderLogGlance();
     if (pickerShown) renderLogExercisePicker();
     if (formShown) renderLogExerciseHead();
+    updateSessionUI();
     if (on && ex) {
       document.getElementById('logSwitchBtn').innerHTML = logEx.pickerOpen
         ? `<span>Back to ${exerciseLabelHtml(ex)}<span class="muted-text">Close the list</span></span>${uiIcon('chevron-up')}`
@@ -5353,6 +5988,9 @@
     // A small list opens fully; a long one starts with just Pinned open so
     // the group headers (with counts) are what you scan.
     const totalActive = state.exercises.filter((e) => !e.archived && !isDailyEx(e)).length;
+    const tools=wrap.parentElement.querySelector('.manage-tools');
+    if (totalActive && tools.previousElementSibling!==wrap) wrap.after(tools);
+    else if (!totalActive && tools.nextElementSibling!==wrap) wrap.before(tools);
     const filtering = !!q || manageEx.filter !== 'all';
     const isOpen = (key) => {
       if (filtering) return true;
@@ -5683,6 +6321,81 @@
     });
   }
 
+  // Drafts live only in this tab. Each equipment variant is a separate
+  // exercise. Keep partial rows (including rows without reps) out of history.
+  const setDrafts = new Map();
+  function rememberSets(host) {
+    const { exercise: id, kind, unit } = host.dataset;
+    if (!id || !['weight', 'reps'].includes(kind)) return;
+    const work = host.querySelector('.work-sets');
+    if (!work) return;
+    const session = host.querySelector('.lift-session')?.value || work.dataset.session;
+    const light = isOn(document.getElementById('logLightSwitch'));
+    const note = document.getElementById('logNote').value;
+    const date = document.getElementById('logDate').value;
+    const rows = Array.from(host.querySelectorAll('.set-row'), (row) => {
+      const input = row.querySelector('.set-weight, .set-addedweight');
+      const lb = fieldCanon(input, (v) => unit === 'kg' ? v / LB_PER_KG : v);
+      const reps = row.querySelector('.set-reps').value;
+      const rpe = row.querySelector('.set-rpe').value;
+      return { [kind === 'weight' ? 'weight' : 'addedWeight']: Number.isFinite(lb) ? lb : null,
+        reps, rpe, done: row.classList.contains('finished'), primary: row.dataset.primary === '1', warmup: !!row.closest('.warmup-sets'),
+        edited: row.dataset.edited || Array.from(row.querySelectorAll('input:not(.set-rpe)')).some((el) => el.value !== el.defaultValue) };
+    });
+    const active = pendingSession(id) || note || light || (session && session !== 'main') || rows.length > 1 ||
+      rows.some((r) => r.reps || r.rpe || r.weight != null || r.addedWeight != null || r.primary || r.warmup);
+    if (!active) { setDrafts.delete(id); return; }
+    setDrafts.set(id, { kind, rows, note, date, session, light, raised: work.dataset.raised, dismissed: work.dataset.dismissed });
+  }
+
+  function showLogFields(host, ex) {
+    const previous = host.dataset.exercise;
+    rememberSets(host);
+    const draft = ex && setDrafts.get(ex.id);
+    const sameExercise = previous && previous === ex?.id;
+    if (!sameExercise && previous) {
+      document.getElementById('logNote').value = '';
+      document.getElementById('logDate').value = todayISO();
+    }
+    if (draft) {
+      document.getElementById('logDate').value = draft.date;
+      document.getElementById('logNote').value = draft.note;
+    }
+    syncLogLight(ex);
+    if (draft?.light || (!showPlan(ex) && draft?.session === 'light'))
+      document.getElementById('logLightSwitch').setAttribute('aria-checked', 'true');
+    // Preserve focus, selection and unfinished decimal input on ordinary redraws.
+    if (sameExercise && draft && draft.kind === ex.kind && host.dataset.unit === Units.weightUnitLabel()
+        && host.dataset.rpe === String(state.settings.showRpe) && !!host.dataset.liftId === !!showPlan(ex)) {
+      if (showPlan(ex)) renderLiftTip(host, ex);
+      return;
+    }
+    renderDynamicFields(host, ex);
+    if (!draft || draft.kind !== ex.kind) return;
+    const work = host.querySelector('.work-sets');
+    const coach = !!host.querySelector('.lift-session');
+    if (coach && (draft.session || draft.light)) host.querySelector('.lift-session').value = draft.session || 'light';
+    if (draft.session) work.dataset.session = draft.session;
+    if (draft.raised) work.dataset.raised = draft.raised;
+    if (draft.dismissed) work.dataset.dismissed = draft.dismissed;
+    let warm = host.querySelector('.warmup-sets');
+    if (!warm && draft.rows.some((r) => r.warmup)) {
+      warm = document.createElement('div');
+      warm.className = 'sets-container warmup-sets';
+      work.closest('.sets-wrap').prepend(warm);
+    }
+    work.replaceChildren();
+    for (const r of draft.rows) {
+      const dest = r.warmup ? warm : work;
+      dest.insertAdjacentHTML('beforeend', setRowHtml(setRowKind(ex), dest.children.length, r, usesPlates(ex), coach));
+      if (r.edited) dest.lastElementChild.dataset.edited = '1';
+    }
+    wireSetRemoveButtons(host);
+    wireSetPrimaryButtons(host);
+    if (coach) renderLiftTip(host, ex);
+    if (ex.kind === 'weight') updateBestNote(host, ex);
+  }
+
   function renderLogForm() {
     const select = document.getElementById('logExercise');
     const prevValue = select.value;
@@ -5694,14 +6407,7 @@
     document.getElementById('logDate').value = document.getElementById('logDate').value || todayISO();
     const ex = exerciseById(select.value);
     const fields = document.getElementById('logDynamicFields');
-    // Keep the actual input nodes when returning from Settings or History.
-    const draft = ex && fields.dataset.liftId === ex.id && fields.dataset.unit === Units.weightUnitLabel()
-      && fields.dataset.rpe === String(state.settings.showRpe) && showPlan(ex)
-      && (Array.from(fields.querySelectorAll('.set-row input')).some((el) => el.value)
-          || fields.querySelector('.lift-session')?.value !== 'main');
-    syncLogLight(ex);
-    if (draft) renderLiftTip(fields, ex);
-    else renderDynamicFields(fields, ex);
+    showLogFields(fields, ex);
     syncLogWorkoutUI();
   }
 
@@ -5913,7 +6619,7 @@
           ${itemIconHtml('dumbbell')}
           <div class="glance-main">
             <div class="glance-line">
-              <span class="glance-name">Workout</span>
+              <span class="glance-name">Activity goal</span>
               <span class="glance-value">${value}</span>
             </div>
             <div class="meter meter-sm"><div class="meter-fill${done ? ' is-complete' : ''}" style="--fill:${round(share * 100, 1)}%"></div></div>
@@ -5986,6 +6692,7 @@
     document.getElementById('logForm').hidden = true;
     document.getElementById('logExercisePicker').hidden = true;
     document.getElementById('logSwitchCard').hidden = true;
+    byId('logMultiple').hidden=allOff || logCategory!=='measurements';
     document.getElementById('logMeasurementForm').hidden = allOff || logCategory !== 'measurements';
     document.getElementById('logTrackerChipsWrap').hidden = allOff || logCategory !== 'measurements' || activeTrackers().length === 0;
     document.getElementById('logWaterPanel').hidden = allOff || logCategory !== 'water';
@@ -6368,10 +7075,7 @@
     return parts.join(' · ');
   }
 
-  /* Log glance card
-     Every Log tab opens with the same small two-line card: the number, then a thin meter
-     (week dots for Workout), one short status and one link. Streaks live in the History
-     calendar's legend (calendarStreaks), so Log stays about logging. */
+  // The weekly summaries now live in the Home streak sheet.
   function relDay(iso) {
     const gap = dayGap(iso, todayISO());
     if (gap === 0) return 'today';
@@ -6390,62 +7094,17 @@
       <div class="lg-r2">${row2}</div>`;
   }
 
-  function workoutGlance() {
-    const dates = new Set(state.entries.filter((e) => !isDailyEntry(e)).map((e) => e.date));
-    const today = todayISO();
-    const monday = new Date(today + 'T00:00:00');
-    monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
-    const week = Array.from({ length: 7 }, (_, i) => { const d = new Date(monday); d.setDate(d.getDate() + i); return localDateISO(d); });
-    const last = [...dates].sort().pop();
-    const dots = `<div class="lg-dots" aria-label="${week.filter((d) => dates.has(d)).length} workout days this week">${week.map((d) => `<i class="${dates.has(d) ? 'on' : ''}${d === today ? ' is-today' : ''}"></i>`).join('')}</div>`;
+  function logGoalLink() {
+    const water = logCategory === 'water';
+    const t = !water && trackerById(byId('logTracker').value);
+    if (!water && !t) return null;
+    const goal = water ? state.water.goalMl : t.goal;
+    const last = t && latestMeasurement(t.id);
+    const value = water ? fmtVolume(waterTotalForDate(todayISO())) + (goal ? ' of ' + fmtVolume(goal) : ' today')
+      : last ? fmtTrackerValue(t,last.value) + ' · ' + relDay(last.date) : 'No readings yet';
     return {
-      html: glanceHtml({ eyebrow: 'This week', value: week.filter((d) => dates.has(d)).length, unit: 'of 7 days',
-        row2: `${dots}<span class="lg-tx">${last ? `Last: ${relDay(last)}` : 'No workouts yet'}</span>` }),
-    };
-  }
-  function dailyGlance() {
-    const { done, total } = dailyTally();
-    const left = total - done;
-    return {
-      html: glanceHtml({ eyebrow: 'Today', value: done, unit: `of ${total} done`,
-        row2: `${glanceMeter(total ? (done / total) * 100 : 0, total && !left ? ' is-complete' : '')}<span class="lg-tx">${!total ? 'Nothing due' : left ? `${left} left` : 'All done'}</span>` }),
-    };
-  }
-  function bodyGlance() {
-    const t = trackerById(document.getElementById('logTracker').value);
-    if (!t) return null;
-    const list = measurementsFor(t.id).sort((a, b) => (a.date + a.id).localeCompare(b.date + b.id));
-    const latest = list[list.length - 1];
-    const base = { eyebrow: escapeHtml(t.name) };
-    if (!latest) {
-      return { html: glanceHtml({ ...base, empty: true, row2: `${glanceMeter(0)}<span class="lg-tx">Log your first entry to start</span>`, action: t.goal != null ? 'Edit goal' : 'Set goal' }), link: () => openTrackerForm(t.id, { goalOnly: true }) };
-    }
-    let row2;
-    if (t.kind === 'sleep') {
-      const recent = list.slice(-7);
-      const avg = recent.reduce((sum, m) => sum + m.value, 0) / recent.length;
-      row2 = `${t.goal != null ? glanceMeter((latest.value / t.goal) * 100, latest.value >= t.goal ? ' is-complete' : '') : ''}<span class="lg-tx">Avg ${round(avg, 1)} hr, last ${recent.length} night${recent.length === 1 ? '' : 's'}</span>`;
-    } else if (t.goal != null) {
-      const { pct, achieved } = trackerProgressPct(t, latest.value);
-      row2 = `${glanceMeter(pct, achieved ? ' is-complete' : '')}<span class="lg-tx">${achieved ? 'Goal reached' : `${fmtTrackerValue(t, Math.abs(t.goal - latest.value))} to go`}</span>`;
-    } else {
-      row2 = `<span class="lg-tx">Last: ${relDay(latest.date)}</span>`;
-    }
-    return {
-      html: glanceHtml({ ...base, value: trackerDisplayFromCanonical(t, latest.value), unit: trackerUnitLabel(t), row2, action: t.goal != null ? 'Edit goal' : 'Set goal' }),
-      link: () => openTrackerForm(t.id, { goalOnly: true }),
-    };
-  }
-  function waterGlance() {
-    const goal = state.water.goalMl;
-    const total = waterTotalForDate(todayISO());
-    const unit = Units.volumeUnitLabel();
-    const show = (ml) => round(Units.mlToDisplay(ml), 0);
-    const status = !goal ? 'No daily goal' : total >= goal ? 'Goal met' : `${show(goal - total)} to go of ${show(goal)} ${unit}`;
-    return {
-      html: glanceHtml({ eyebrow: 'Today', value: show(total), unit,
-        row2: `${goal ? glanceMeter((total / goal) * 100, total >= goal ? ' is-complete' : '') : ''}<span class="lg-tx">${status}</span>`, action: goal ? 'Edit goal' : 'Set goal' }),
-      link: () => openManageCategory('water'),
+      html: `<div class="lg-r1"><span class="muted-text">${escapeHtml(value)}</span><button type="button" class="link-btn" data-glance-link>${goal != null ? 'Edit' : 'Set'} goal</button></div>`,
+      link: () => water ? openManageCategory('water') : openTrackerForm(t.id, {goalOnly:true})
     };
   }
   function foodGlance() {
@@ -6460,13 +7119,14 @@
       link: () => openFoodDetail(),
     };
   }
-  const GLANCES = { workout: workoutGlance, daily: dailyGlance, measurements: bodyGlance, water: waterGlance, food: foodGlance };
 
   function renderLogGlance() {
     const card = document.getElementById('logGlance');
     const on = availableDomainCategories().some((c) => c.id === logCategory) || (logWorkoutBorrowed && logCategory === 'workout');
-    const focusLift = logCategory === 'workout' && !logEx.pickerOpen && showPlan(exerciseById(document.getElementById('logExercise').value));
-    const g = on && !focusLift ? GLANCES[logCategory]() : null;
+
+    const g = on && logCategory === 'food' ? foodGlance() :
+      on && ['water','measurements'].includes(logCategory) ? logGoalLink() : null;
+    card.classList.toggle('inline-goal',logCategory !== 'food');
     card.hidden = !g;
     if (!g) return;
     card.innerHTML = g.html;
@@ -6710,7 +7370,9 @@
     const ex = exerciseById(select.value);
     if (!ex) { toast('Pick an exercise first.'); return; }
     if (ex.kind === 'habit') return;
-    const fields = readDynamicFields(document.getElementById('logDynamicFields'), ex);
+    const host = document.getElementById('logDynamicFields');
+    if (host.querySelector('.lift-plan')) { reviewSession(ex, host); return; }
+    const fields = readDynamicFields(host, ex);
     if (fields && fields.error) { toast(fields.error); return; }
     if (!fields) { toast('Enter at least one value before saving.'); return; }
     const date = readDate('logDate', todayISO());
@@ -6719,18 +7381,22 @@
     // Add sets to the same session. Keep light practice separate from main work.
     const light = fields.training ? fields.training === 'light' : canBeLight(ex) && isOn(document.getElementById('logLightSwitch'));
     const sameDay = Array.isArray(fields.sets) ? state.entries.filter((e) => e.exerciseId === ex.id && e.date === date
-      && e.training === fields.training && Array.isArray(e.sets) && e.sets.length).pop() : null;
+      && e.training === fields.training && !!e.light===!!light && Array.isArray(e.sets) && e.sets.length).pop() : null;
     let message = 'Entry saved';
+    const originalEntries=state.entries;
     if (sameDay) {
-      const hasPrimary = sameDay.sets.some((st) => st.primary);
-      sameDay.sets = sameDay.sets.concat(fields.sets.map((st) => (hasPrimary && st.primary ? Object.assign({}, st, { primary: undefined }) : st)));
-      if (note) sameDay.note = sameDay.note && !sameDay.note.includes(note) ? `${sameDay.note} · ${note}` : (sameDay.note || note);
+      const hasPrimary = sameDay.sets.some((st) => !st.warmup && st.primary);
+      const sets = sameDay.sets.concat(fields.sets.map((st) => (hasPrimary && st.primary ? Object.assign({}, st, { primary: undefined }) : st)));
+      const combined = note && note !== sameDay.note ? [sameDay.note,note].filter(Boolean).join(' · ') : sameDay.note;
+      if (combined?.length > 2000) { toast('Shorten the session notes to 2,000 characters.'); return; }
+      state.entries = state.entries.map(e => e === sameDay ? {...e,sets,note:combined} : e);
       message = `Added ${fields.sets.length === 1 ? 'a set' : `${fields.sets.length} sets`} to ${date === todayISO() ? "today's" : "that day's"} ${ex.name}`;
     } else {
-      state.entries.push(Object.assign({ id: genId('en'), exerciseId: ex.id, date, note: note || null }, fields, light ? { light: true } : {}));
+      state.entries = [...originalEntries, Object.assign({ id: genId('en'), exerciseId: ex.id, date, note: note || null }, fields, light ? { light: true } : {})];
     }
-    if (!save()) return;
+    if (!save()) {state.entries=originalEntries;return;}
     toast(message);
+    setDrafts.delete(ex.id);
     document.getElementById('logNote').value = '';
     syncLogLight(ex);
     renderDynamicFields(document.getElementById('logDynamicFields'), ex);
@@ -6749,6 +7415,8 @@
 
   // Date filter for the "All entries" list; null shows everything. Starts as today.
   let historySelectedDate = todayISO();
+  let calendarExpanded = false;
+  let calendarAnchor = historySelectedDate;
 
   // Fixed order (left to right) for the calendar dots and their legend.
   const CAL_DOT_SLOTS = [['workout', 'cal-dot-workout'], ['daily', 'cal-dot-daily'], ['water', 'cal-dot-water'], ['food', 'cal-dot-food'], ['measurements', 'cal-dot-body']];
@@ -6798,21 +7466,31 @@
   function renderHistoryCalendar() {
     const year = calendarMonth.getFullYear();
     const month = calendarMonth.getMonth();
-    document.getElementById('calMonthLabel').textContent = calendarMonth.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
-
-    // Weeks run Monday to Sunday here as everywhere else in the app.
-    const firstWeekday = (new Date(year, month, 1).getDay() + 6) % 7;
-    const daysInMonth = new Date(year, month + 1, 0).getDate();
     const todayIso = todayISO();
     const week = historySelectedDate ? weekOf(historySelectedDate) : null;
-
-    let html = '';
-    for (let i = 0; i < firstWeekday; i++) html += `<button type="button" class="calendar-day" disabled></button>`;
-    for (let day = 1; day <= daysInMonth; day++) {
-      const dateIso = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    const first = weekOf(calendarAnchor);
+    const last = addDays(first, 6);
+    const label = (iso, withYear) => new Date(iso + 'T12:00:00').toLocaleDateString(undefined,
+      { month: 'short', day: 'numeric', year: withYear ? 'numeric' : undefined });
+    const range = label(first, first.slice(0, 4) !== last.slice(0, 4)) + ' – ' + label(last, true);
+    document.getElementById('calMonthLabel').textContent = calendarExpanded
+      ? calendarMonth.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) : range;
+    const mode = document.getElementById('historyMode');
+    mode.textContent = calendarExpanded ? 'Week' : 'Month';
+    mode.setAttribute('aria-expanded', String(calendarExpanded));
+    document.getElementById('calendarLegend').hidden = !calendarExpanded;
+    document.getElementById('historyAll').textContent = historySelectedDate ? 'All dates' : 'Today';
+    for (const side of ['Prev', 'Next']) document.getElementById('cal' + side + 'Btn').setAttribute('aria-label',
+      (side === 'Next' ? 'Next' : 'Previous') + (calendarExpanded ? ' month' : ' week'));
+    const offset = calendarExpanded ? (new Date(year, month, 1).getDay() + 6) % 7 : 0;
+    const dates = calendarExpanded ? Array.from({ length: new Date(year, month + 1, 0).getDate() },
+      (_, i) => localDateISO(new Date(year, month, i + 1))) : weekDays(first);
+    let html = '<button type="button" class="calendar-day" disabled></button>'.repeat(offset);
+    for (const dateIso of dates) {
+      const day = Number(dateIso.slice(-2));
       const { workout, daily, body, waterHit, food } = dayActivity(dateIso);
       const doneToday = [workout && 'workout', daily && 'daily', waterHit && 'water goal', food && 'food', body && 'body'].filter(Boolean);
-      const label = `${new Date(year, month, day).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}${doneToday.length ? ', ' + doneToday.join(', ') : ''}`;
+      const label = `${new Date(dateIso + 'T12:00:00').toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}${doneToday.length ? ', ' + doneToday.join(', ') : ''}`;
       const dots = CAL_DOT_SLOTS.filter(([area]) => domainTracked(area))
         .map(([area, cls]) => `<span class="cal-dot ${cls}${({ workout, daily, water: waterHit, food, measurements: body })[area] ? '' : ' is-empty'}"></span>`).join('');
       html += `
@@ -6826,6 +7504,7 @@
     document.querySelectorAll('#calendarGrid .calendar-day[data-date]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const date = btn.dataset.date;
+        calendarAnchor = date;
         historySelectedDate = historySelectedDate === date ? null : date;
         renderHistory();
       });
@@ -7002,7 +7681,9 @@
   function renderHistoryWeek() {
     const host = document.getElementById('historyWeek');
     const draw = WEEK_CARDS[historyCategory];
-    if (!historySelectedDate || !draw || !availableDomainCategories().some((c) => c.id === historyCategory)) { host.hidden = true; host.innerHTML = ''; return; }
+    const fold = document.getElementById('weekFold');
+    fold.hidden = !historySelectedDate || !draw || !availableDomainCategories().some((c) => c.id === historyCategory);
+    if (fold.hidden || !fold.open) { host.hidden = true; host.innerHTML = ''; return; }
     const week = weekOf(historySelectedDate);
     host.hidden = false;
     Charts.setWidth(chartWidthIn(host));
@@ -7074,15 +7755,13 @@
       .slice()
       .sort((a, b) => (b.date + b.id).localeCompare(a.date + a.id));
     setHistoryEmpty(list.length === 0);
-    wrap.innerHTML = list.map((e) => entryRowHtml(e)).join('');
-    wireEntryRowClicks(wrap);
+    renderSessionHistory(wrap,list);
   }
 
   function refreshLiftTip(ex) {
     if (!showPlan(ex) || document.getElementById('logExercise').value !== ex.id) return;
     const fields = document.getElementById('logDynamicFields');
-    if (Array.from(fields.querySelectorAll('.set-row input')).some((el) => el.value)) renderLiftTip(fields, ex);
-    else renderDynamicFields(fields, ex);
+    showLogFields(fields, ex);
   }
 
   function openEntryModal(entryId) {
@@ -7115,13 +7794,21 @@
       if (!fields) { toast('Enter at least one value.'); return; }
       const newDate = readDate('editEntryDate', entry.date);
       if (!newDate) return;
+      const partial = pendingSession(ex.id);
+      if (partial?.entryId === entryId && (newDate !== entry.date || entry.training !== fields.training)) {
+        toast('Finish the pending workout before changing its date or session type.'); return;
+      }
+      const original = {...entry};
       entry.date = newDate;
       entry.note = document.getElementById('editEntryNote').value.trim() || null;
       if (!entry.training && fields.training === 'free') delete fields.training;
       Object.assign(entry, fields);
       if (fields.training ? fields.training === 'light' : lightSwitch && isOn(lightSwitch)) entry.light = true;
       else delete entry.light;
-      if (!save()) return;
+      if (!save()) {
+        for (const k of Object.keys(entry)) if (!(k in original)) delete entry[k];
+        Object.assign(entry, original); return;
+      }
       closeModal();
       toast('Entry updated');
       if (logCategory === 'daily') renderLogDailyPanel();
@@ -7129,9 +7816,17 @@
       renderRecentEntries(); renderDashboard(); renderHistory();
     });
     document.getElementById('deleteEntryBtn').addEventListener('click', () => {
-      confirmDialog('Delete entry?', "This can't be undone.", 'Delete', () => {
-        state.entries = state.entries.filter((e) => e.id !== entryId);
-        if (!save()) return;
+      const partial = ex && pendingSession(ex.id)?.entryId === entryId;
+      confirmDialog('Delete entry?', partial ? 'This also deletes the remaining draft for this session.' : "This can't be undone.", 'Delete', () => {
+        const entries = state.entries, plans = state.pendingLifts;
+        state.entries = entries.filter(e => e.id !== entryId);
+        if (partial) state.pendingLifts = plans.filter(p => p.entryId !== entryId);
+        if (!save()) { state.entries = entries; state.pendingLifts = plans; return; }
+        if (partial) {
+          setDrafts.delete(ex.id);
+          const host = byId('logDynamicFields');
+          if (host.dataset.exercise === ex.id) resetSession(ex,host);
+        }
         toast('Entry deleted');
         refreshLiftTip(ex);
         if (logCategory === 'daily') renderLogDailyPanel();
@@ -7915,12 +8610,15 @@
         const noun = nounOf(selectedKind);
         const entryCount = entriesFor(exId).length;
         const body = entryCount
-          ? `This permanently deletes "${ex.name}" and its ${entryCount} logged entr${entryCount === 1 ? 'y' : 'ies'}. This can't be undone.`
+          ? `${pendingSession(exId)?'The unfinished draft will also be deleted. ':''}This permanently deletes "${ex.name}" and its ${entryCount} logged entr${entryCount === 1 ? 'y' : 'ies'}. This can't be undone.`
           : `This ${noun} has no logged entries. This can't be undone.`;
         confirmDialog(`Delete ${noun} permanently?`, body, 'Delete', () => {
-          state.exercises = state.exercises.filter((e) => e.id !== exId);
-          state.entries = state.entries.filter((e) => e.exerciseId !== exId);
-          if (!save()) return;
+          const old = state;
+          state = {...old, exercises:old.exercises.filter(e=>e.id!==exId), entries:old.entries.filter(e=>e.exerciseId!==exId)};
+          if (old.pendingLifts) state.pendingLifts = old.pendingLifts.filter(p=>p.exerciseId!==exId);
+          if (!save()) {state = old; return;}
+          if (byId('logDynamicFields').dataset.exercise===exId) byId('logDynamicFields').dataset.exercise='';
+          setDrafts.delete(exId);
           toast(`${capital(noun)} deleted`); renderAll();
         }, true);
       });
@@ -8550,14 +9248,164 @@
     Object.entries(homeSwitches).forEach(([id, key]) => document.getElementById(id).setAttribute('aria-checked', String(homeSectionOn(key))));
   }
 
+  let settingsPage='';
+  const settingsGroups = [
+    ['Training', [
+      ['lifting','workout','Lifting & progression',''],
+      ['cardio','footprints','Running & cardio','Distance and running level']]],
+    ['Personalize',[
+      ['layout','layers','Home screen','Section order and visibility'],
+      ['areas','calendar','Tracking areas','Workout, Daily, Body, Water, Food'],
+      ['insights','gauge','Charts & insights','Tables, muscle groups and recovery'],
+      ['profile','person','Profile & units','']]],
+    ['Data & help',[
+      ['backup','download','Backup & restore','Export, import or erase data'],
+      ['info','gauge','About the numbers','Formulas and references']]]
+  ];
+  const byId=id=>document.getElementById(id);
+  function showSettingsPage(id) {
+    settingsPage=id;
+    const root=byId('view-settings');
+    root.querySelectorAll('[data-settings-page]').forEach(p=>p.hidden=p.dataset.settingsPage!==id);
+    if (id==='layout') buildOrder();
+    window.scrollTo(0,0);
+  }
+  function settingsCaptions() {
+    const s=state.settings;
+    byId('subtitle-lifting').textContent=!s.trackWorkout?'Off':(s.showSuggestions?'Next session tips on':'Tips off')+' · RPE '+(s.showRpe?'on':'off');
+    byId('subtitle-profile').textContent=[s.weightUnit,s.distanceUnit,s.lengthUnit,Units.volumeUnitLabel()].join(', ');
+  }
+  function buildSettings() {
+    const root=byId('view-settings');
+    const existing=[...root.children];
+    const theme=root.querySelector('.theme-card-wrap');
+    const index=document.createElement('div');
+    index.className='pref-page';index.dataset.settingsPage='';
+    root.append(index);index.append(theme.previousElementSibling,theme);
+    const parts={};
+    for(const [section,groups] of settingsGroups) {
+      const h=document.createElement('h2');h.textContent=section;index.append(h);
+      const links=document.createElement('div');links.className='card card-list';index.append(links);
+      for(const [id,icon,title,sub] of groups) {
+        const link=document.createElement('button');
+        link.className='pref-link';link.type='button';link.dataset.pref=id;
+        link.innerHTML=`<span class="setting-icon">${STATIC_ICONS[icon]||itemIconSvg(icon)}</span><span>${escapeHtml(title)}<small id="subtitle-${id}">${sub}</small></span>${CHEVRON_RIGHT_SVG}`;
+        links.append(link);
+        const page=document.createElement('div');page.className='pref-page';page.hidden=true;
+        page.dataset.settingsPage=id;
+        page.innerHTML=`<button type="button" class="link-btn pref-return">‹ Settings</button><h2>${escapeHtml(title)}</h2>`;
+        root.append(page);parts[id]=page;
+        link.onclick=()=>showSettingsPage(id);
+        page.querySelector('button').onclick=()=>{showSettingsPage('');link.focus();};
+      }
+    }
+    function relocate(id,ids) {
+      const group=document.createElement('div');group.className='card card-list';parts[id].append(group);
+      ids.forEach(key=>group.append(byId(key+'Switch').closest('.setting-row')));
+    }
+    relocate('lifting',['trackWorkout','showSuggestions','showRpe','showStrengthLevel']);
+    relocate('cardio',['trackCardio','showPaceLevel']);
+    relocate('areas',['trackHabits','dailyWorkoutGoal','trackMeasurements','trackWater','trackFood','showMacroGuidance']);
+    relocate('insights',['showChartTables','showMuscleSets','showRecovery','showWeightInsights','showSleepInsights']);
+    for (const id of ['cardio','lifting']) {
+      const btn=index.querySelector('[data-pref="'+id+'"]').cloneNode(true);
+      btn.querySelector('small').removeAttribute('id');
+      if (id==='lifting') btn.querySelector('small').textContent='Workouts, next targets and RPE';
+      btn.onclick=()=>showSettingsPage(id);
+      parts.areas.children[2].prepend(btn);
+    }
+    parts.layout.innerHTML+='<p class="muted-text">Drag the handle to reorder. Hide a section without turning off tracking.</p><h3>Always first</h3><div class="card card-list"><div class="pref-link"><span class="setting-icon">'+STATIC_ICONS.calendar+'</span><span>Streak<small>Tap to see what counted</small></span></div></div><h3>Sections</h3><div class="card card-list" id="orderRows"></div><div class="btn-row"><button class="btn btn-secondary" id="resetOrder">Reset order</button><button class="btn btn-primary grow" id="saveOrder">Save layout</button></div>';
+    parts.layout.querySelector('.pref-return').onclick=()=>showSettingsPage('');
+    const grip='<svg width="16" height="22" viewBox="0 0 16 22" fill="currentColor" aria-hidden="true">'+[4,11,18].map(y=>`<circle cx="5" cy="${y}" r="1.7"/><circle cx="11" cy="${y}" r="1.7"/>`).join('')+'</svg>';
+    for(const [id,k] of Object.entries(homeSwitches)) {
+      const row=byId(id).closest('.setting-row');
+      row.removeAttribute('data-sub-of');row.className='order-row';row.dataset.block=k;
+      row.querySelector('.setting-row-label>span:last-child').textContent=homeBlocks[k][0];
+      row.insertAdjacentHTML('afterbegin',`<button class="drag-home" type="button" aria-label="Move ${homeBlocks[k][0]} with up or down arrows">${grip}</button>`);
+      byId('orderRows').append(row);
+    }
+    wireOrder();
+    const profile=byId('profileList'),units=byId('weightUnitSegmented').closest('.card');
+    parts.profile.append(profile.previousElementSibling,profile,profile.nextElementSibling,units.previousElementSibling,units);
+    const backup=byId('exportBtn').closest('.card'),danger=byId('eraseAllBtn').closest('.card');
+    parts.backup.append(backup,danger.previousElementSibling,danger);
+    parts.info.append(byId('aboutNumbersBtn').closest('.card'));
+    for (const node of existing) if (node.parentNode===root && !node.matches('.modal-title-row')) node.remove();
+  }
+
+  function buildOrder(order=homeOrder()) {
+    const rows=byId('orderRows');
+    for(const k of order) rows.append(rows.querySelector('[data-block="'+k+'"]'));
+  }
+  function wireOrder() {
+    const rows=byId('orderRows');
+    const order=()=>[...rows.children].map(r=>r.dataset.block);
+    let drag=null;
+    rows.onpointerdown=e=>{
+      const handle=e.target.closest('.drag-home');
+      if (!handle || drag || e.button!==0) return;
+      const row=handle.parentElement;
+      const rect=row.getBoundingClientRect();
+      // Keep the actual controls in place. A non-interactive copy follows the pointer.
+      const ghost=row.cloneNode(true);
+      ghost.querySelectorAll('[id]').forEach(n=>n.removeAttribute('id'));
+      ghost.classList.add('drag-copy');
+      ghost.inert=true;
+      ghost.setAttribute('aria-hidden','true');
+      document.body.append(ghost);
+      drag={row,origin:order(),id:e.pointerId,ghost,rect,offset:e.clientY-rect.top};
+      moveCopy(e.clientY);
+      rows.setPointerCapture(e.pointerId);row.classList.add('moving');
+    };
+    function moveCopy(y) {
+      const {ghost,rect,offset}=drag;
+      const frame={width:rect.width+'px',height:rect.height+'px',transform:'translate('+rect.left+'px,'+(y-offset)+'px)'};
+      drag.effect?.cancel();
+      drag.effect=ghost.animate([frame,frame],{duration:1,fill:'both'});
+    }
+    rows.onpointermove=e=>{
+      if (drag?.id!==e.pointerId) return;
+      moveCopy(e.clientY);
+      const before=[...rows.children].find(row=>{
+        const r=row.getBoundingClientRect();
+        return row!==drag.row && e.clientY<r.top+r.height/2;
+      });
+      rows.insertBefore(drag.row,before||null);
+      if(e.clientY>innerHeight-85)window.scrollBy(0,12);
+      if(e.clientY<85)window.scrollBy(0,-12);
+    };
+    rows.onpointerup=rows.onpointercancel=rows.onlostpointercapture=e=>{
+      if (drag?.id!==e.pointerId) return;
+      if (e.type==='pointercancel')buildOrder(drag.origin);
+      drag.ghost.remove();drag.row.classList.remove('moving');drag=null;
+    };
+    rows.onkeydown=e=>{
+      const grip=e.target.closest('.drag-home');
+      if (!grip || !['ArrowUp','ArrowDown'].includes(e.key)) return;
+      e.preventDefault();
+      const row=grip.parentElement;
+      if(e.key==='ArrowUp')row.previousElementSibling?.before(row);
+      else row.nextElementSibling?.after(row);
+      grip.focus();
+    };
+    byId('resetOrder').onclick=()=>buildOrder(Object.keys(homeBlocks));
+    byId('saveOrder').onclick=()=>{
+      const old=state.settings.homeOrder;
+      state.settings.homeOrder=order();
+      if(!save()){state.settings.homeOrder=old;return;}
+      applyHomeOrder();showSettingsPage('');toast('Home layout saved');
+    };
+  }
+
   function renderSettings() {
     syncSwitches();
+    settingsCaptions();
     // What you track: an area's own switches show only while the area is on, and a row
     // tied to one kind of item only while such an item is active.
-    document.querySelectorAll('#trackList [data-sub-of]').forEach((row) => {
+    document.querySelectorAll('#view-settings [data-sub-of]').forEach((row) => {
       row.hidden = !state.settings[row.dataset.subOf] || (row.dataset.needs === 'sleep' && !activeTrackers().some((t) => t.kind === 'sleep'));
     });
-    document.getElementById('homeMiniRow').hidden = !state.settings.trackWater && !state.settings.trackMeasurements;
+
     document.getElementById('distanceUnitSegmented').closest('.setting-row').hidden = !state.settings.trackCardio;
     document.getElementById('volumeUnitSegmented').closest('.setting-row').hidden = !state.settings.trackWater;
     document.querySelectorAll('#themeSegmented button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.themeChoice === state.settings.theme)));
@@ -8660,7 +9508,7 @@
     hydrateStaticIcons();
     document.getElementById('eraseExportBtn').addEventListener('click', exportBackup);
     document.getElementById('eraseConfirmBtn').addEventListener('click', () => {
-      try { localStorage.removeItem(STORAGE_KEY); } catch (e) { toast('Could not erase: your browser blocked access to storage.'); return; }
+      try { localStorage.removeItem(BEFORE_UPGRADE_KEY); localStorage.removeItem(STORAGE_KEY); } catch (e) { toast('Could not erase: your browser blocked access to storage.'); return; }
       location.reload();
     });
   }
@@ -8682,6 +9530,10 @@
           // Same pipeline as load(): older backups are upgraded additively, not rejected.
           try { state = upgradeData(parsed); } catch (e) { state = previousState; toast("Can't import: that backup could not be upgraded."); return; }
           if (!save()) { state = previousState; return; }
+          setDrafts.clear();
+          restoreSessions();
+          document.getElementById('logDynamicFields').dataset.exercise = '';
+          document.getElementById('logNote').value = '';
           applyTheme();
           renderAll();
           toast('Backup imported');
@@ -9627,6 +10479,7 @@
     if (tab === 'history') renderHistory();
     if (tab === 'manage') renderManage();
     if (tab === 'settings') renderSettings();
+    updateSessionUI();
   }
 
   // Settings opens from the header gear, not a tab, so remember the active tab to
@@ -9659,6 +10512,7 @@
     // tab to 'dashboard', so skip it.
     if (!document.getElementById('view-settings').hidden) return;
     const activeTab = document.querySelector('.tab[aria-current="page"]');
+    showSettingsPage('');
     lastTabBeforeSettings = activeTab ? activeTab.dataset.tab : 'dashboard';
     switchTab('settings');
     syncProfileHeightInputs();
@@ -9679,6 +10533,11 @@
   }
 
   function wireEvents() {
+    arrangeLists();
+    buildSettings();
+    byId('multiMeasure').onclick=byId('logMultiple').onclick=()=>openBatch(false);
+    byId('bodyImport').onclick=()=>openBatch(true);
+    wireSessions();
     document.getElementById('setupNextBtn').addEventListener('click', goSetupNext);
     document.getElementById('setupBackBtn').addEventListener('click', goSetupBack);
     document.getElementById('setupSkipBtn').addEventListener('click', skipSetupStep);
@@ -9705,13 +10564,12 @@
       }
       logEx.pickerOpen = false;
       logWorkoutBorrowed = isDailyEx(exerciseById(ev.target.value));
-      renderDynamicFields(document.getElementById('logDynamicFields'), exerciseById(ev.target.value));
-      syncLogLight(exerciseById(ev.target.value));
+      showLogFields(document.getElementById('logDynamicFields'), exerciseById(ev.target.value));
       syncLogWorkoutUI();
       renderRecentEntries();
     });
     wireLogExercisePicker();
-    document.getElementById('streakCard').addEventListener('click', () => switchTab('history'));
+    document.getElementById('streakCard').addEventListener('click', streakDetails);
     document.getElementById('homeNoticeAction').addEventListener('click', () => homeNotice && homeNotice.run());
     document.getElementById('homeNoticeLater').addEventListener('click', () => homeNotice && homeNotice.later());
     document.getElementById('recentHistoryBtn').addEventListener('click', () => switchTab('history'));
@@ -9741,7 +10599,7 @@
     document.getElementById('logFoodForm').addEventListener('submit', handleLogFoodSubmit);
 
     document.getElementById('historyFilter').addEventListener('change', renderHistory);
-    document.getElementById('manageAreasBtn').addEventListener('click', openSettings);
+    byId('manageAreasBtn').onclick = () => { openSettings(); showSettingsPage('areas'); };
     document.addEventListener('change', (ev) => { if (ev.target.matches && ev.target.matches('[data-range-menu]')) onRangeChange(ev.target.value); });
     wireGestures();
     // The X empties a search field and lists everything again; a tap anywhere else in the
@@ -9777,14 +10635,38 @@
     });
     // historyCategorySegmented's buttons are wired by renderHistoryCategorySegmented()
     // on each rebuild; manageCategorySegmented does the same via setManageCategory().
-    document.getElementById('calPrevBtn').addEventListener('click', () => {
-      calendarMonth.setMonth(calendarMonth.getMonth() - 1);
+    function moveCalendar(amount) {
+      if (calendarExpanded) {
+        calendarMonth.setMonth(calendarMonth.getMonth() + amount);
+        calendarAnchor = localDateISO(calendarMonth);
+      } else {
+        calendarAnchor = addDays(calendarAnchor, amount * 7);
+        calendarMonth = new Date(calendarAnchor + 'T12:00:00');
+        calendarMonth.setDate(1);
+        if (historySelectedDate) historySelectedDate = calendarAnchor;
+      }
+      renderHistory();
+    }
+    document.getElementById('calPrevBtn').onclick = () => moveCalendar(-1);
+    document.getElementById('calNextBtn').onclick = () => moveCalendar(1);
+    document.getElementById('historyMode').onclick = () => {
+      calendarExpanded = !calendarExpanded;
+      if (calendarExpanded) {
+        calendarMonth = new Date(calendarAnchor + 'T12:00:00');
+        calendarMonth.setDate(1);
+      } else if (historySelectedDate) calendarAnchor = historySelectedDate;
       renderHistoryCalendar();
-    });
-    document.getElementById('calNextBtn').addEventListener('click', () => {
-      calendarMonth.setMonth(calendarMonth.getMonth() + 1);
-      renderHistoryCalendar();
-    });
+    };
+    document.getElementById('historyAll').onclick = () => {
+      historySelectedDate = historySelectedDate ? null : todayISO();
+      if (historySelectedDate) {
+        calendarAnchor = historySelectedDate;
+        calendarMonth = new Date(calendarAnchor + 'T12:00:00');
+        calendarMonth.setDate(1);
+      }
+      renderHistory();
+    };
+    document.getElementById('weekFold').ontoggle = renderHistoryWeek;
 
     // manageCategorySegmented's buttons are wired inline by
     // setManageCategory() itself, same as historyCategorySegmented above.
@@ -10002,7 +10884,7 @@
         "This clears the data Fit Log couldn't read and starts fresh. Export a recovery file first if you haven't already. This can't be undone.",
         'Delete and start fresh',
         () => {
-          try { localStorage.removeItem(STORAGE_KEY); } catch (e) { toast('Could not erase: your browser blocked access to storage.'); return; }
+          try { localStorage.removeItem(BEFORE_UPGRADE_KEY); localStorage.removeItem(STORAGE_KEY); } catch (e) { toast('Could not erase: your browser blocked access to storage.'); return; }
           location.reload();
         },
         true
@@ -10029,6 +10911,7 @@
     // Bare buttons outside a <form> default to type=submit; make that explicit.
     document.querySelectorAll('button:not([type])').forEach((b) => { if (!b.closest('form')) b.type = 'button'; });
     load();
+    if (state) restoreSessions();
     // wireEvents() only attaches listeners and reads no state, so it is safe in
     // recovery mode; the recovery screen's confirm dialog needs it.
     wireEvents();
@@ -10062,7 +10945,21 @@
         if (typeof parsed.version === 'number' && parsed.version > SCHEMA_VERSION) dataIsNewer = true;
         incoming = upgradeData(parsed);
       } catch (e) { return; }
+      const active = document.getElementById('logDynamicFields');
+      const before = state.pendingLifts || [];
+      const after = incoming.pendingLifts || [];
       state = incoming;
+      // Replace only the affected drafts, including a plan finished in another window.
+      for (const id of new Set([...before, ...after].map(p => p?.exerciseId).filter(Boolean))) {
+        if (JSON.stringify(before.find(p => p?.exerciseId === id)) === JSON.stringify(after.find(p => p?.exerciseId === id))) continue;
+        if (active.dataset.exercise === id) {
+          active.dataset.exercise = '';
+          byId('logNote').value = '';
+          byId('logDate').value = todayISO();
+        }
+        setDrafts.delete(id);
+        restoreSessions(id);
+      }
       // Open sheets hold references into the old state, so close them rather than let a save
       // write stale objects back.
       if (!modalRoot().hidden) closeModal();
@@ -10077,9 +10974,9 @@
       const wasMonth = calendarMonth.getFullYear() === Number(lastSeenDay.slice(0, 4)) && calendarMonth.getMonth() + 1 === Number(lastSeenDay.slice(5, 7));
       ['logDate', 'logMeasurementDate', 'logFoodDate', 'savedFoodDate'].forEach((id) => {
         const el = document.getElementById(id);
-        if (el && el.value === lastSeenDay) el.value = today;
+        if (el && !el.disabled && el.value === lastSeenDay) el.value = today;
       });
-      if (historySelectedDate === lastSeenDay) historySelectedDate = today;
+      if (historySelectedDate === lastSeenDay) calendarAnchor = historySelectedDate = today;
       if (wasMonth) { calendarMonth = new Date(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1, 1); }
       lastSeenDay = today;
       renderAll();
