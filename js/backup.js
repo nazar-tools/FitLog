@@ -94,16 +94,18 @@
       return `This backup is from a newer version of Fit Log (v${parsed.version}) than this app supports (v${schemaVersion}) - update the app before importing it.`;
     }
 
-    if (parsed.format==='fitlog.body.labs.v1')return 'Use Manage → Body → Import data for a lab results file.';
-    if (Object.hasOwn(parsed,'labResults')) {
-      if (!Array.isArray(parsed.labResults))return 'Invalid lab results.';
+    if (parsed.format === 'fitlog.body.labs.v1') return 'Use Manage → Body → Import data for a lab results file.';
+    if (Object.hasOwn(parsed, 'labResults')) {
+      if (!Array.isArray(parsed.labResults)) return 'Invalid lab results.';
       if (parsed.labResults.length) {
-        const labs=typeof module!=='undefined' && module.exports?require('./labs.js'):root.FitLabs;
-        try{
-          const staged=labs.stage({format:labs.format,results:parsed.labResults},[],todayIso);
-          if(staged.skipped.length)return 'Repeated lab collection in backup.';
-          parsed.labResults=staged.additions;
-        }catch(e){return 'Invalid lab backup. '+e.message;}
+        const labs = typeof module !== 'undefined' && module.exports ? require('./labs.js') : root.FitLabs;
+        try {
+          const staged = labs.stage({ format: labs.format, results: parsed.labResults }, [], todayIso);
+          if (staged.skipped.length) return 'Repeated lab collection in backup.';
+          parsed.labResults = staged.additions;
+        } catch (e) {
+          return 'Invalid lab backup. ' + e.message;
+        }
       }
     }
     if (!Array.isArray(parsed.exercises)) return 'Missing or invalid exercise list.';
@@ -153,15 +155,20 @@
     if (parsed.pendingLifts != null) {
       if (!Array.isArray(parsed.pendingLifts)) return 'Invalid pending lift list.';
       const seen = new Set();
-      const logged = new Map(parsed.entries.map(e=>[e.id,e]));
+      const logged = new Map(parsed.entries.map((e) => [e.id, e]));
       const draftNumber = v => v == null || v === '' ||
         (typeof v === 'string' && Number.isFinite(Number(v)));
       for (const p of parsed.pendingLifts) {
         if (!isObj(p) || badId(p.exerciseId) || badId(p.entryId) || seen.has(p.exerciseId) ||
             !Array.isArray(p.rows) || !p.rows.length) return 'Invalid pending workout.';
         const entry = logged.get(p.entryId);
-        if (!entry?.sets?.length || entry.exerciseId !== p.exerciseId || p.date !== entry.date ||
-            (entry.training || (entry.light?'practice':'regular')) !== p.session) return 'A pending workout has no matching session.';
+        if (
+          !entry?.sets?.length ||
+          entry.exerciseId !== p.exerciseId ||
+          p.date !== entry.date ||
+          (entry.training || (entry.light ? 'practice' : 'regular')) !== p.session
+        )
+          return 'A pending workout has no matching session.';
         seen.add(p.exerciseId);
         for (const row of p.rows) {
           if (!isObj(row) || !numOrNull(row.weight) || !numOrNull(row.addedWeight) || !draftNumber(row.reps) || !draftNumber(row.rpe))

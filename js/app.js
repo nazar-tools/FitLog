@@ -415,13 +415,14 @@
   // Manual workouts share the set editor. Legacy sessions remain eligible for
   // the same history calculations, with no new adaptive training labels.
   const sessionKey = e => e.training || (e.light ? 'practice' : 'regular');
-  const manualKey = k => k==='regular' || k==='practice';
-  const focusedSets = ex => !!ex && (ex.kind==='weight' || (ex.kind==='reps' && !isDailyEx(ex)));
-  const manualSelector = entry => `<label class="range-menu"><select class="lift-session manual-session" aria-label="Session type">
-    <option value="regular">Working sets</option><option value="practice" ${entry?.light?'selected':''}>Light practice</option></select>${uiIcon('chevron-down')}</label>`;
-  function sessionSetText(ex,s) {
-    return ex.kind==='weight' ? fmtWeight(s.weight)+' × '+s.reps :
-      fmtCount(ex,s.reps)+(s.addedWeight?' + '+fmtWeight(s.addedWeight):'');
+  const manualKey = (k) => k === 'regular' || k === 'practice';
+  const focusedSets = (ex) => !!ex && (ex.kind === 'weight' || (ex.kind === 'reps' && !isDailyEx(ex)));
+  const manualSelector = (entry) => `<label class="range-menu"><select class="lift-session manual-session" aria-label="Session type">
+    <option value="regular">Working sets</option><option value="practice" ${entry?.light ? 'selected' : ''}>Light practice</option></select>${uiIcon('chevron-down')}</label>`;
+  function sessionSetText(ex, s) {
+    return ex.kind === 'weight'
+      ? fmtWeight(s.weight) + ' × ' + s.reps
+      : fmtCount(ex, s.reps) + (s.addedWeight ? ' + ' + fmtWeight(s.addedWeight) : '');
   }
   const showPlan = (ex) => plannedLift(ex) && !manualKey(pendingSession(ex.id)?.session || setDrafts.get(ex.id)?.session) && (state.settings.showSuggestions ||
     !!pendingSession(ex.id) || !!setDrafts.get(ex.id)?.session);
@@ -522,11 +523,12 @@
     const unit = Units.weightUnitLabel();
     const step = unit === 'kg' ? 2.5 : 5;
     const prefs = state.settings.liftTips;
-    const choices = (values, current, label) => values.map((v) =>
-      `<option value="${v}"${v === current ? ' selected' : ''}>${label(v)}</option>`).join('');
-    const rows = Object.entries(Progression.lifts).map(([key, name]) => {
-      const { increment, start, method, live } = prefs[key];
-      return `<section class="method-card" data-lift-card="${key}" ${key==='bench'?'':'hidden'}>
+    const choices = (values, current, label) =>
+      values.map((v) => `<option value="${v}"${v === current ? ' selected' : ''}>${label(v)}</option>`).join('');
+    const rows = Object.entries(Progression.lifts)
+      .map(([key, name]) => {
+        const { increment, start, method, live } = prefs[key];
+        return `<section class="method-card" data-lift-card="${key}" ${key === 'bench' ? '' : 'hidden'}>
         <label class="lift-setting"><strong>${name}</strong><select data-method="${key}" aria-label="${name} progression">${choices(Object.keys(Progression.methods), method, (m) => Progression.methods[m])}</select></label>
         <p class="field-hint" data-method-note></p>
         <div class="load-controls">
@@ -538,10 +540,15 @@
         </div>
         <div class="lift-setting live-switch">Live suggestions${switchHtml(`data-live="${key}"`, name + ' live suggestions', live)}</div>
       </section>`;
-    }).join('');
+      })
+      .join('');
     openModal(`<div class="modal-title-row"><h2>Next session tips</h2><button class="modal-close" data-action="close-modal">${CLOSE_ICON_SVG}</button></div>
       <form class="form-card lift-settings" id="liftPrefs">
-        <div class="segmented lift-tabs" role="radiogroup" aria-label="Lift">${Object.entries(Progression.lifts).map(([key,name])=>`<button type="button" role="radio" data-lift-tab="${key}" aria-checked="${key==='bench'}">${name}</button>`).join('')}</div>
+        <div class="segmented lift-tabs" role="radiogroup" aria-label="Lift">${Object.entries(Progression.lifts)
+          .map(
+            ([key, name]) => `<button type="button" role="radio" data-lift-tab="${key}" aria-checked="${key === 'bench'}">${name}</button>`,
+          )
+          .join('')}</div>
         ${rows}
         <strong>All three lifts</strong>
         <label class="lift-setting">RPE limit<select id="liftCeiling">${choices(Progression.ceilings, prefs.ceiling, String)}</select></label>
@@ -556,41 +563,61 @@
       </form>`);
     const form = document.getElementById('liftPrefs');
     modalSheet().querySelector('.modal-close').focus({ preventScroll: true });
-    const explain = () => form.querySelectorAll('[data-method]').forEach((el) => {
-      const card = el.closest('.method-card');
-      card.querySelector('.live-switch').hidden = el.value !== 'adaptive';
-      card.querySelector('[data-method-note]').textContent = {
-        adaptive: 'Add weight after comfortable fives. Build reps when the effort goes up.',
-        linear: 'Add weight after three sets of five within your RPE limit.',
-        double: 'Build from four to six reps before adding weight. Easy fives can skip ahead.',
-      }[el.value];
-    });
-    let liftKey='bench';
-    const preview=()=>{
-      const fold=form.querySelector('#previewLift');
+    const explain = () =>
+      form.querySelectorAll('[data-method]').forEach((el) => {
+        const card = el.closest('.method-card');
+        card.querySelector('.live-switch').hidden = el.value !== 'adaptive';
+        card.querySelector('[data-method-note]').textContent = {
+          adaptive: 'Add weight after comfortable fives. Build reps when the effort goes up.',
+          linear: 'Add weight after three sets of five within your RPE limit.',
+          double: 'Build from four to six reps before adding weight. Easy fives can skip ahead.',
+        }[el.value];
+      });
+    let liftKey = 'bench';
+    const preview = () => {
+      const fold = form.querySelector('#previewLift');
       if (!fold.open) return;
-      const input=form.querySelector('[data-start="'+liftKey+'"]');
-      const ex=activeExercises().find(e=>plannedLift(e) && exStandardKey(e)===liftKey);
-      const step=Units.displayToLb(unit==='kg'?2.5:5);
-      const options={step, method:form.querySelector('[data-method="'+liftKey+'"]').value,
-        ceiling:Number(form.querySelector('#liftCeiling').value), gap:Number(form.querySelector('#liftGap').value),
-        increment:incrementFactor(Number(form.querySelector('[data-jump="'+liftKey+'"]').value)),
-        start:input.value?fieldCanon(input,Units.displayToLb):null};
-      const entries=ex?entriesFor(ex.id).filter(e=>e.id!==pendingSession(ex.id)?.entryId):[];
-      const plan=Progression.suggest(entries,todayISO(),'main',step,options);
-      fold.querySelector('.preview-table').innerHTML=plan.weight?liftPreviewHtml({plan,options,session:'main',detail:plan.reason}):'<p class="field-hint">Enter a starting weight or log a session first.</p>';
+      const input = form.querySelector('[data-start="' + liftKey + '"]');
+      const ex = activeExercises().find((e) => plannedLift(e) && exStandardKey(e) === liftKey);
+      const step = Units.displayToLb(unit === 'kg' ? 2.5 : 5);
+      const options = {
+        step,
+        method: form.querySelector('[data-method="' + liftKey + '"]').value,
+        ceiling: Number(form.querySelector('#liftCeiling').value),
+        gap: Number(form.querySelector('#liftGap').value),
+        increment: incrementFactor(Number(form.querySelector('[data-jump="' + liftKey + '"]').value)),
+        start: input.value ? fieldCanon(input, Units.displayToLb) : null,
+      };
+      const entries = ex ? entriesFor(ex.id).filter((e) => e.id !== pendingSession(ex.id)?.entryId) : [];
+      const plan = Progression.suggest(entries, todayISO(), 'main', step, options);
+      fold.querySelector('.preview-table').innerHTML = plan.weight
+        ? liftPreviewHtml({ plan, options, session: 'main', detail: plan.reason })
+        : '<p class="field-hint">Enter a starting weight or log a session first.</p>';
     };
-    form.querySelectorAll('[data-lift-tab]').forEach(btn=>btn.onclick=()=>{
-      liftKey=btn.dataset.liftTab;
-      form.querySelectorAll('[data-lift-tab]').forEach(b=>b.setAttribute('aria-checked',String(b===btn)));
-      form.querySelectorAll('[data-lift-card]').forEach(c=>c.hidden=c.dataset.liftCard!==liftKey);
+    form.querySelectorAll('[data-lift-tab]').forEach(
+      (btn) =>
+        (btn.onclick = () => {
+          liftKey = btn.dataset.liftTab;
+          form.querySelectorAll('[data-lift-tab]').forEach((b) => b.setAttribute('aria-checked', String(b === btn)));
+          form.querySelectorAll('[data-lift-card]').forEach((c) => (c.hidden = c.dataset.liftCard !== liftKey));
+          preview();
+        }),
+    );
+    form.querySelector('#previewLift').ontoggle = preview;
+    form.oninput = () => {
+      form.dataset.dirty = '1';
       preview();
+    };
+    form.addEventListener('click', (e) => {
+      if (e.target.closest('[role="switch"]')) form.dataset.dirty = '1';
     });
-    form.querySelector('#previewLift').ontoggle=preview;
-    form.oninput=()=>{form.dataset.dirty='1';preview();};
-    form.addEventListener('click',e=>{if(e.target.closest('[role="switch"]'))form.dataset.dirty='1';});
-    form.onchange=()=>{explain();preview();};
-    form.querySelectorAll('[data-start]').forEach(f=>f.oninvalid=()=>form.querySelector('[data-lift-tab="'+f.dataset.start+'"]').click());
+    form.onchange = () => {
+      explain();
+      preview();
+    };
+    form
+      .querySelectorAll('[data-start]')
+      .forEach((f) => (f.oninvalid = () => form.querySelector('[data-lift-tab="' + f.dataset.start + '"]').click()));
     explain();
     form.querySelectorAll('[data-live]').forEach((el) => {
       el.onclick = () => el.setAttribute('aria-checked', String(!isOn(el)));
@@ -599,28 +626,48 @@
     last.onclick = () => last.setAttribute('aria-checked', String(!isOn(last)));
     form.querySelector('#resetLiftPrefs').onclick = () => {
       if (!confirm('Reset settings for all three lifts? Your logged sets will stay unchanged.')) return;
-      form.dataset.dirty='1';
-      form.querySelectorAll('[data-start]').forEach((el) => { el.value = ''; });
-      form.querySelectorAll('[data-method]').forEach((el) => { el.value = 'adaptive'; });
+      form.dataset.dirty = '1';
+      form.querySelectorAll('[data-start]').forEach((el) => {
+        el.value = '';
+      });
+      form.querySelectorAll('[data-method]').forEach((el) => {
+        el.value = 'adaptive';
+      });
       form.querySelectorAll('[data-live]').forEach((el) => el.setAttribute('aria-checked', 'true'));
       explain();
-      form.querySelectorAll('[data-jump]').forEach((el) => { el.value = '1'; });
+      form.querySelectorAll('[data-jump]').forEach((el) => {
+        el.value = '1';
+      });
       form.querySelector('#liftCeiling').value = Progression.defaults.ceiling;
       form.querySelector('#liftGap').value = Progression.defaults.gap;
-      last.setAttribute('aria-checked', 'false'); preview();
+      last.setAttribute('aria-checked', 'false');
+      preview();
     };
     form.onsubmit = (ev) => {
       ev.preventDefault();
-      const next = { ceiling: Number(form.querySelector('#liftCeiling').value), gap: Number(form.querySelector('#liftGap').value), showLast: isOn(last) };
+      const next = {
+        ceiling: Number(form.querySelector('#liftCeiling').value),
+        gap: Number(form.querySelector('#liftGap').value),
+        showLast: isOn(last),
+      };
       for (const key of Object.keys(Progression.lifts)) {
         const input = form.querySelector(`[data-start="${key}"]`);
-        next[key] = { method: form.querySelector(`[data-method="${key}"]`).value,
-          live: isOn(form.querySelector(`[data-live="${key}"]`)), start: input.value ? fieldCanon(input, Units.displayToLb) : null,
-          increment: Number(form.querySelector(`[data-jump="${key}"]`).value) };
+        next[key] = {
+          method: form.querySelector(`[data-method="${key}"]`).value,
+          live: isOn(form.querySelector(`[data-live="${key}"]`)),
+          start: input.value ? fieldCanon(input, Units.displayToLb) : null,
+          increment: Number(form.querySelector(`[data-jump="${key}"]`).value),
+        };
       }
-      if (!Progression.validSettings(next, LIMITS.weightLb)) { toast('Check your starting weights.'); return; }
+      if (!Progression.validSettings(next, LIMITS.weightLb)) {
+        toast('Check your starting weights.');
+        return;
+      }
       state.settings.liftTips = next;
-      if (!save()) { state.settings.liftTips = prefs; return; }
+      if (!save()) {
+        state.settings.liftTips = prefs;
+        return;
+      }
       delete form.dataset.dirty;
       closeModal();
       settingsCaptions();
@@ -725,14 +772,14 @@
     } else {
       host.querySelector('.manual-head').append(edit);
       host.querySelector('.lift-session').disabled = !!pending;
-      byId('logDate').disabled=!!pending;
+      byId('logDate').disabled = !!pending;
     }
     edit.textContent = host.classList.contains('editing-sets') ? 'Close edits' : 'Edit sets';
     edit.setAttribute('aria-expanded', String(host.classList.contains('editing-sets')));
     host.querySelector('#finishDraft').hidden = !pending;
     host.querySelectorAll('.set-actions').forEach(el => el.hidden = !host.classList.contains('editing-sets'));
-    const ex=exerciseById(host.dataset.exercise);
-    if(ex?.kind==='weight') updateBestNote(host, ex);
+    const ex = exerciseById(host.dataset.exercise);
+    if (ex?.kind === 'weight') updateBestNote(host, ex);
   }
   function wireSessions() {
     const form = document.getElementById('logForm');
@@ -792,18 +839,21 @@
     const fields = readDynamicFields(host,ex);
     if (fields?.error) { toast(fields.error); return; }
     if (count && (!fields || fields.sets.length !== count)) {toast('Enter the completed sets before saving.');return;}
-    const summary = fields?.sets.map(s => `<li>${s.warmup?'Warm-up · ':''}${sessionSetText(ex,s)}${s.rpe ? ' · RPE '+s.rpe : ''}</li>`).join('') || '';
+    const summary =
+      fields?.sets
+        .map((s) => `<li>${s.warmup ? 'Warm-up · ' : ''}${sessionSetText(ex, s)}${s.rpe ? ' · RPE ' + s.rpe : ''}</li>`)
+        .join('') || '';
     openModal(`<div class="modal-title-row"><h2>Review sets</h2><button class="modal-close" data-action="close-modal">${CLOSE_ICON_SVG}</button></div>
       <strong>${escapeHtml(exerciseLabel(ex))} · ${escapeHtml(fmtDateShort(date))}</strong>
       <div class="review-count">${count} complete · ${planned} planned</div>
-      ${summary?'<ol class="review-sets">'+summary+'</ol>':''}
+      ${summary ? '<ol class="review-sets">' + summary + '</ol>' : ''}
       <p class="muted-text">${planned ? 'Only checked sets count. Remaining sets stay in your draft.' : 'All listed sets will be saved.'}</p>
       <div class="btn-row"><button class="btn btn-secondary" data-action="close-modal">Keep lifting</button>
-      ${planned?'<button id="markAll" class="btn btn-secondary">Mark all done</button>':''}</div>
-      ${count?'<button class="btn btn-primary" id="commitSets">Save '+plural(count,'set')+'</button>':''}`);
+      ${planned ? '<button id="markAll" class="btn btn-secondary">Mark all done</button>' : ''}</div>
+      ${count ? '<button class="btn btn-primary" id="commitSets">Save ' + plural(count, 'set') + '</button>' : ''}`);
     const mark = document.getElementById('markAll');
     if (mark) mark.onclick = () => {
-      rows.filter(r=>!r.classList.contains('finished')).forEach(r => r.querySelector('.set-done').click());
+      rows.filter((r) => !r.classList.contains('finished')).forEach((r) => r.querySelector('.set-done').click());
       if (readDynamicFields(host,ex)?.error) closeModal();
       reviewSession(ex,host);
     };
@@ -830,10 +880,14 @@
       entry.sets.push(...fields.sets);
       const remaining = draft.rows.filter(r => !r.done);
       if (remaining.length && remaining.every(r => r.warmup)) remaining.push({reps:'',rpe:''});
-      state.pendingLifts = (Array.isArray(prior)?prior:[]).filter(p=>p?.exerciseId !== ex.id);
+      state.pendingLifts = (Array.isArray(prior) ? prior : []).filter((p) => p?.exerciseId !== ex.id);
       if (remaining.length) state.pendingLifts.push({exerciseId:ex.id,entryId:entry.id,date,session:fields.training,rows:remaining,raised:draft.raised});
-      state.entries = same ? old.map(e=>e===same?entry:e) : [...old,entry];
-      if (!save()) { state.entries=old; state.pendingLifts=prior; return; }
+      state.entries = same ? old.map((e) => (e === same ? entry : e)) : [...old, entry];
+      if (!save()) {
+        state.entries = old;
+        state.pendingLifts = prior;
+        return;
+      }
       commit.disabled = true;
       closeModal();
       resetSession(ex,host);
@@ -1395,7 +1449,7 @@
     let trend = null;
     if (list.length >= 2) {
       const cutoff = new Date(latest.date + 'T00:00:00');
-      if(chartRange()==='all')cutoff.setTime(new Date(list[0].date+'T00:00:00').getTime());
+      if (chartRange() === 'all') cutoff.setTime(new Date(list[0].date + 'T00:00:00').getTime());
       else cutoff.setDate(cutoff.getDate() - rangeInfo()[2] * 7);
       const cutoffIso = localDateISO(cutoff);
       const baseline = list.filter((m) => m.date <= cutoffIso).slice(-1)[0] || list[0];
@@ -1796,8 +1850,8 @@
   // like any sheet; keepSheetHeight() stops one shrinking when its content changes.
   function openModal(html, { tall = false, split = false } = {}) {
     sheetRepaint = null;
-    const notice=document.getElementById('toast');
-    if (!notice.querySelector('.toast-action')) notice.hidden=true;
+    const notice = document.getElementById('toast');
+    if (!notice.querySelector('.toast-action')) notice.hidden = true;
     // Opening a modal over an open one replaces its content, so Back still sees one level.
     const wasOpen = !modalRoot().hidden;
     if(wasOpen) parkPreferences();
@@ -1831,18 +1885,21 @@
     if (!wasOpen) navPushModal();
   }
   function closeModal() {
-    if (modalSheet().querySelector('#liftPrefs[data-dirty], .body-batch[data-dirty], #labForm[data-dirty]') && !confirm('Discard unsaved changes?')) {
-      modalSheet().style.transform='';
-      if(handlingPopState) history.pushState({nav:NAV_MODAL},'');
+    if (
+      modalSheet().querySelector('#liftPrefs[data-dirty], .body-batch[data-dirty], #labForm[data-dirty]') &&
+      !confirm('Discard unsaved changes?')
+    ) {
+      modalSheet().style.transform = '';
+      if (handlingPopState) history.pushState({ nav: NAV_MODAL }, '');
       return;
     }
     if (settingsPage) {
       if (!parkPreferences() && !byId('view-settings').hidden) {
-        if(handlingPopState) history.pushState({nav:NAV_MODAL},'');
+        if (handlingPopState) history.pushState({ nav: NAV_MODAL }, '');
         showSettingsPage(settingsPage);
         return;
       }
-      settingsPage='';
+      settingsPage = '';
     }
     modalRoot().hidden = true;
     modalSheet().innerHTML = '';
@@ -2166,16 +2223,19 @@
     // reps kind (bodyweight), or a timed hold
     const aw = set.addedWeight ? round(Units.lbToDisplay(set.addedWeight), 2) : '';
     return `
-      <div class="set-row set-row-3 rep-row${set.done?' finished':''}${state.settings.showRpe ? '' : ' no-rpe'}" data-set-idx="${idx}">
+      <div class="set-row set-row-3 rep-row${set.done ? ' finished' : ''}${state.settings.showRpe ? '' : ' no-rpe'}" data-set-idx="${idx}">
         <label class="field"><span class="field-label">${timed ? 'Time (sec)' : 'Reps'}</span>
           <input type="number" step="1" min="1" inputmode="numeric" class="set-reps" value="${set.reps ?? ''}" placeholder="0" /></label>
         <label class="field"><span class="field-label">Added wt (${Units.weightUnitLabel()})</span>
           <input type="number" step="any" inputmode="decimal" class="set-addedweight" value="${aw}"${canonAttr(set.addedWeight || null)} placeholder="opt." /></label>
         <label class="field"${rpeHidden()}><span class="field-label">RPE</span>
           <input type="number" step="0.5" min="1" max="10" inputmode="decimal" class="set-rpe" value="${set.rpe ?? ''}" placeholder="opt." /></label>
-        ${compact?`<button type="button" class="set-done" aria-label="Done" aria-pressed="${!!set.done}">${CHECK_ICON_SVG}</button>
-          <div class="set-actions" hidden><button type="button" class="set-row-remove" data-action="remove-set">Remove set</button></div>`:
-          `<button type="button" class="set-row-remove" data-action="remove-set" aria-label="Remove set">${CLOSE_ICON_SVG}</button>`}
+        ${
+          compact
+            ? `<button type="button" class="set-done" aria-label="Done" aria-pressed="${!!set.done}">${CHECK_ICON_SVG}</button>
+          <div class="set-actions" hidden><button type="button" class="set-row-remove" data-action="remove-set">Remove set</button></div>`
+            : `<button type="button" class="set-row-remove" data-action="remove-set" aria-label="Remove set">${CLOSE_ICON_SVG}</button>`
+        }
       </div>`;
   }
 
@@ -2390,9 +2450,9 @@
     const sets = (existingEntry && existingEntry.sets && existingEntry.sets.length) ? existingEntry.sets : [{}];
     const plates = usesPlates(exercise);
     const assisted = showPlan(exercise) || !!existingEntry?.training;
-    const manual = !assisted && focusedSets(exercise) && (!existingEntry || exercise.kind==='weight');
+    const manual = !assisted && focusedSets(exercise) && (!existingEntry || exercise.kind === 'weight');
     const coach = assisted || manual;
-    const weighted = exercise.kind==='weight';
+    const weighted = exercise.kind === 'weight';
     const warmups = sets.filter((st) => st.warmup);
     const work = sets.filter((st) => !st.warmup);
     const rowHtml = (st, i) => setRowHtml(setRowKind(exercise), i, st, plates, coach);
@@ -2408,20 +2468,30 @@
         <div class="last-time-sets num">${lastEntry.sets.map(setText).join(' · ')}</div>
       </div>` : '';
     container.innerHTML = `
-      ${manual ? `<div class="lift-plan">
+      ${
+        manual
+          ? `<div class="lift-plan">
         <div class="sets-label manual-head">${manualSelector(existingEntry)}</div>
-      </div>` : coach ? `<div class="lift-plan">
+      </div>`
+          : coach
+            ? `<div class="lift-plan">
         <div class="sets-label">${existingEntry ? '<span class="field-label">Session type</span>' : ''}${sessionFieldHtml(existingEntry)}
           ${existingEntry ? '' : `<button type="button" class="link-btn lift-info" data-action="lift-info" aria-label="See session plan and progression">${uiIcon('info')} Plan</button>`}
         </div>
-        ${existingEntry ? '' : `<div class="lift-target" aria-live="polite">
+        ${
+          existingEntry
+            ? ''
+            : `<div class="lift-target" aria-live="polite">
           <div class="last-time-head">
             <div><div class="suggestion-label"></div><div class="suggestion-headline num"></div></div>
             <button type="button" class="btn btn-secondary btn-sm" data-action="use-target">Use sets</button>
           </div>
           <div class="suggestion-detail"></div>
-        </div>`}
-      </div>` : lastHtml}
+        </div>`
+        }
+      </div>`
+            : lastHtml
+      }
       <div class="sets-wrap${coach ? ' lift-sets' : ''}" data-kind="${exercise.kind}">
         ${coach ? `<div class="sets-container warmup-sets">${warmups.map(rowHtml).join('')}</div>` : ''}
         <div class="sets-label"><span class="field-label">${coach ? 'Work sets' : 'Sets'}</span>
@@ -2434,12 +2504,16 @@
         ${!coach && rpeHintShown(exercise) ? '<p class="field-hint muted-text rpe-hint">RPE is how hard the set felt, from 1 to 10: 10 means no reps left. Optional.</p>' : ''}
         ${exercise.kind === 'weight' ? '<div class="best-note" aria-live="polite"></div>' : ''}
       </div>
-      ${coach && lastEntry ? `<details class="compact-fold previous-lift"${state.settings.liftTips.showLast ? ' open' : ''}>
+      ${
+        coach && lastEntry
+          ? `<details class="compact-fold previous-lift"${state.settings.liftTips.showLast ? ' open' : ''}>
         <summary>Last workout · ${escapeHtml(fmtDateShort(lastEntry.date))}${CHEVRON_RIGHT_SVG}</summary>
-        <div class="last-time-sets num">${lastEntry.sets.map(st=>(st.warmup?'Warm-up ':'')+sessionSetText(exercise,st)).join(' · ')}</div>
+        <div class="last-time-sets num">${lastEntry.sets.map((st) => (st.warmup ? 'Warm-up ' : '') + sessionSetText(exercise, st)).join(' · ')}</div>
         <div class="last-time-head"><span class="field-label">${weighted && priorBestWeight(exercise) ? 'Best ' + fmtWeight(priorBestWeight(exercise)) : ''}</span>
           <button type="button" class="btn btn-secondary btn-sm" data-action="copy-last">Copy sets</button></div>
-      </details>` : ''}
+      </details>`
+          : ''
+      }
       ${coach && existingEntry && showPlan(exercise) ? `<details class="compact-fold"><summary>${uiIcon('info')} Next target after this edit${CHEVRON_RIGHT_SVG}</summary><div class="edit-preview"></div></details>` : ''}`;
     if (coach && weighted) wireSetOptions(container.querySelector('.sets-wrap'));
     if (container.querySelector('.edit-preview')) wireEditPreview(container, exercise, existingEntry);
@@ -2645,171 +2719,254 @@
   };
   function homeOrder() {
     const order = state.settings.homeOrder;
-    return [...new Set([...(Array.isArray(order)?order:[]).filter(k=>typeof k==='string' && Object.hasOwn(homeBlocks,k)), ...Object.keys(homeBlocks)])];
+    return [
+      ...new Set([
+        ...(Array.isArray(order) ? order : []).filter((k) => typeof k === 'string' && Object.hasOwn(homeBlocks, k)),
+        ...Object.keys(homeBlocks),
+      ]),
+    ];
   }
   function applyHomeOrder() {
     const home = document.getElementById('view-dashboard');
-    const old=home.querySelectorAll('.glance-grid');
-    let grid=null;
-    for(const key of homeOrder()) {
-      const nodes=homeBlocks[key].slice(1).map(byId);
-      if(['nutrition','mini','goals'].includes(key)) {
-        if(!grid){grid=document.createElement('div');grid.className='glance-grid';home.append(grid);}
+    const old = home.querySelectorAll('.glance-grid');
+    let grid = null;
+    for (const key of homeOrder()) {
+      const nodes = homeBlocks[key].slice(1).map(byId);
+      if (['nutrition', 'mini', 'goals'].includes(key)) {
+        if (!grid) {
+          grid = document.createElement('div');
+          grid.className = 'glance-grid';
+          home.append(grid);
+        }
         grid.append(...nodes);
       } else {
         home.append(...nodes);
-        if(nodes.some(el=>!el.hidden)) grid=null;
+        if (nodes.some((el) => !el.hidden)) grid = null;
       }
     }
-    old.forEach(el=>el.remove());
-    home.querySelectorAll('.glance-grid').forEach(el=>el.hidden=![...el.children].some(n=>!n.hidden));
+    old.forEach((el) => el.remove());
+    home.querySelectorAll('.glance-grid').forEach((el) => (el.hidden = ![...el.children].some((n) => !n.hidden)));
   }
   function pickTarget(ex, long=false) {
     const draft = setDrafts.get(ex.id);
     if (draft?.rows.length && focusedSets(ex)) {
       const pending = pendingSession(ex.id);
-      const saved = pending ? state.entries.find(e=>e.id===pending.entryId).sets.filter(s=>!s.warmup).length : 0;
-      const done = saved + draft.rows.filter(r=>r.done && !r.warmup).length;
+      const saved = pending ? state.entries.find((e) => e.id === pending.entryId).sets.filter((s) => !s.warmup).length : 0;
+      const done = saved + draft.rows.filter((r) => r.done && !r.warmup).length;
       return 'Resume · '+ (done ? done+' done' : plural(draft.rows.length,'set'));
     }
     if (!showPlan(ex)) return '';
     return (long ? 'Target · ' : '') + liftTip(ex).headline;
   }
   const weekSources = {all:'Lifting and cardio', strength:'Lifting only', cardio:'Cardio only'};
-  const workoutSource = () => Object.hasOwn(weekSources,state.settings.weekSource)?state.settings.weekSource:'all';
-  function workoutWeeks(goal=state.settings.weekTarget,source=workoutSource()) {
-    const types=new Map(state.exercises.map(ex=>[ex.id,isDailyEx(ex)?null:ex.kind==='cardio'?'cardio':'strength']));
-    return window.FitCalc.workoutWeeks(state.entries,e=>types.get(e.exerciseId),todayISO(),goal,source);
+  const workoutSource = () => (Object.hasOwn(weekSources, state.settings.weekSource) ? state.settings.weekSource : 'all');
+  function workoutWeeks(goal = state.settings.weekTarget, source = workoutSource()) {
+    const types = new Map(state.exercises.map((ex) => [ex.id, isDailyEx(ex) ? null : ex.kind === 'cardio' ? 'cardio' : 'strength']));
+    return window.FitCalc.workoutWeeks(state.entries, (e) => types.get(e.exerciseId), todayISO(), goal, source);
   }
   function weeklyPreferences(back) {
-    const w=workoutWeeks();
+    const w = workoutWeeks();
     openModal(`<div class="modal-title-row"><h2>Workout streak</h2><button class="modal-close" data-action="close-modal">${CLOSE_ICON_SVG}</button></div>
       <div class="form-card">
         <label class="field"><span class="field-label">Workout days per week</span>
-        <select id="weekTarget">${Array.from({length:7},(_,i)=>`<option value="${i+1}" ${w.goal===i+1?'selected':''}>${plural(i+1,'day')}</option>`).join('')}</select></label>
+        <select id="weekTarget">${Array.from({ length: 7 }, (_, i) => `<option value="${i + 1}" ${w.goal === i + 1 ? 'selected' : ''}>${plural(i + 1, 'day')}</option>`).join('')}</select></label>
         <label class="field"><span class="field-label">Count toward this streak</span>
-        <select id="weekSource">${Object.entries(weekSources).map(([v,name])=>`<option value="${v}" ${workoutSource()===v?'selected':''}>${name}</option>`).join('')}</select></label>
+        <select id="weekSource">${Object.entries(weekSources)
+          .map(([v, name]) => `<option value="${v}" ${workoutSource() === v ? 'selected' : ''}>${name}</option>`)
+          .join('')}</select></label>
         <div class="week-preview" aria-live="polite"></div>
         <p class="field-hint">Each date counts once, Monday through Sunday. The current week stays open until Sunday ends. Changing the rule recalculates past weeks and leaves your logs and daily checks intact.</p>
         <button id="saveWeek" class="btn btn-primary">Save streak rule</button>
       </div>`);
-    const days=byId('weekTarget'), source=byId('weekSource');
-    const preview=()=>{
-      const w=workoutWeeks(Number(days.value),source.value);
-      modalSheet().querySelector('.week-preview').textContent='This week · '+w.days+' of '+w.goal+' days — '+plural(w.current,'week')+' in a row';
+    const days = byId('weekTarget'),
+      source = byId('weekSource');
+    const preview = () => {
+      const w = workoutWeeks(Number(days.value), source.value);
+      modalSheet().querySelector('.week-preview').textContent =
+        'This week · ' + w.days + ' of ' + w.goal + ' days — ' + plural(w.current, 'week') + ' in a row';
     };
-    days.onchange=source.onchange=preview;preview();
-    byId('saveWeek').onclick=()=>{
-      const prior=state.settings;
-      state.settings={...prior,weekTarget:Number(days.value),weekSource:source.value};
-      if (!save()) {state.settings=prior;return;}
-      renderSummary();renderCalendarLegend();settingsCaptions();
-      if (back) back(); else closeModal();
+    days.onchange = source.onchange = preview;
+    preview();
+    byId('saveWeek').onclick = () => {
+      const prior = state.settings;
+      state.settings = { ...prior, weekTarget: Number(days.value), weekSource: source.value };
+      if (!save()) {
+        state.settings = prior;
+        return;
+      }
+      renderSummary();
+      renderCalendarLegend();
+      settingsCaptions();
+      if (back) back();
+      else closeModal();
     };
-    if (back) modalSheet().querySelector('.modal-close').onclick=e=>{e.stopPropagation();back();};
+    if (back)
+      modalSheet().querySelector('.modal-close').onclick = (e) => {
+        e.stopPropagation();
+        back();
+      };
   }
   function streakDetails(selectedDate) {
-    const days = Array.from({length:7},(_,i)=>addDays(todayISO(),i-6));
+    const days = Array.from({ length: 7 }, (_, i) => addDays(todayISO(), i - 6));
     const activity = activityDays();
     const counters = calendarStreaks();
-    const areas = [['daily','Daily','daily'],['workout','Workout','workout'],['measurements','Body','measurements'],['water','Water','water']];
-    function entries(area,d) {
+    const areas = [
+      ['daily', 'Daily', 'daily'],
+      ['workout', 'Workout', 'workout'],
+      ['measurements', 'Body', 'measurements'],
+      ['water', 'Water', 'water'],
+    ];
+    function entries(area, d) {
       if (!domainTracked(area)) return [];
-      if (area==='water') return waterEntriesForDate(d);
-      if (area==='measurements') return state.measurements.filter(m=>m.date===d);
-      if (area==='food') return state.food.entries.filter(e=>e.date===d);
-      return state.entries.filter(e=>e.date===d && isDailyEntry(e)===(area==='daily'));
+      if (area === 'water') return waterEntriesForDate(d);
+      if (area === 'measurements') return state.measurements.filter((m) => m.date === d);
+      if (area === 'food') return state.food.entries.filter((e) => e.date === d);
+      return state.entries.filter((e) => e.date === d && isDailyEntry(e) === (area === 'daily'));
     }
     function summary(key, list, d) {
       if (!list.length) {
-        if (key==='workout' && domainTracked(key)) {
-          const last=state.entries.filter(e=>!isDailyEntry(e) && e.date<d).map(e=>e.date).sort().pop();
-          if(last)return 'None · last '+chartDay(last);
+        if (key === 'workout' && domainTracked(key)) {
+          const last = state.entries
+            .filter((e) => !isDailyEntry(e) && e.date < d)
+            .map((e) => e.date)
+            .sort()
+            .pop();
+          if (last) return 'None · last ' + chartDay(last);
         }
         return 'No entries';
       }
-      if (key==='water') return fmtVolume(waterTotalForDate(d)) + (state.water.goalMl?' / '+fmtVolume(state.water.goalMl):'');
-      if (key==='measurements') {
-        const m=list[list.length-1],t=trackerById(m.trackerId);
-        return (t ? escapeHtml(t.name)+' · '+fmtTrackerValue(t,m.value) : 'Measurement')+(list.length>1?' +'+(list.length-1):'');
+      if (key === 'water') return fmtVolume(waterTotalForDate(d)) + (state.water.goalMl ? ' / ' + fmtVolume(state.water.goalMl) : '');
+      if (key === 'measurements') {
+        const m = list[list.length - 1],
+          t = trackerById(m.trackerId);
+        return (
+          (t ? escapeHtml(t.name) + ' · ' + fmtTrackerValue(t, m.value) : 'Measurement') + (list.length > 1 ? ' +' + (list.length - 1) : '')
+        );
       }
-      return list.slice(0,2).map(e=>{
-        const ex=exerciseById(e.exerciseId);
-        return escapeHtml(ex?.name || 'Entry')+(ex?.kind==='weight'?' · '+plural((e.sets||[]).filter(s=>!s.warmup).length,'set'):ex && ex.kind!=='habit'?' · '+escapeHtml(entrySummaryText(ex,e)):'');
-      }).join(' / ')+(list.length>2?' +'+(list.length-2):'');
+      return (
+        list
+          .slice(0, 2)
+          .map((e) => {
+            const ex = exerciseById(e.exerciseId);
+            return (
+              escapeHtml(ex?.name || 'Entry') +
+              (ex?.kind === 'weight'
+                ? ' · ' + plural((e.sets || []).filter((s) => !s.warmup).length, 'set')
+                : ex && ex.kind !== 'habit'
+                  ? ' · ' + escapeHtml(entrySummaryText(ex, e))
+                  : '')
+            );
+          })
+          .join(' / ') + (list.length > 2 ? ' +' + (list.length - 2) : '')
+      );
     }
-    openModal(`<div class="modal-title-row"><h2>Your streak</h2><button class="modal-close" data-action="close-modal">${CLOSE_ICON_SVG}</button></div><div id="streakDetails"></div>`);
-    const root=document.getElementById('streakDetails');
+    openModal(
+      `<div class="modal-title-row"><h2>Your streak</h2><button class="modal-close" data-action="close-modal">${CLOSE_ICON_SVG}</button></div><div id="streakDetails"></div>`,
+    );
+    const root = document.getElementById('streakDetails');
     function select(d) {
-      const labels=[];
-      const strip=days.map(day=>`<button class="dhd ${day===d?'marked':''}" aria-label="${fmtDateShort(day)}" aria-pressed="${day===d}" data-day="${day}"><small>${dayLabel(day)[0]}</small><b>${Number(day.slice(-2))}</b><span class="streak-dot ${activity.has(day)?'on':''}">${activity.has(day)?CHECK_ICON_SVG:''}</span></button>`).join('');
-      const cards=areas.map(([key,label,icon])=>{
-        const hits=days.map(day=>entries(key,day).length>0),count=hits.filter(Boolean).length;
-        const selected=entries(key,d);
-        if (selected.length) labels.push([key,label]);
-        const run=counters[key];
-        const caption=!domainTracked(key)?'Tracking off':key==='water'&&!state.water.goalMl?'No goal':plural(run.current,run.unit)+(key==='water'?' at goal':'');
-        return `<div class="statcard"><div class="sttop"><span class="setting-icon">${STATIC_ICONS[icon] || itemIconSvg(icon)}</span><b>${label}</b><span>${FLAME_ICON_SVG}${caption}</span></div>
-          <div class="daygrid">${hits.map((hit,i)=>`<button data-day="${days[i]}" aria-label="${label} · ${fmtDateShort(days[i])} · ${hit?'Logged':'No entry'}" class="hole ${days[i]===d?'marked':''}"><i class="${hit?'active4':''}"></i></button>`).join('')}</div>
-          <div class="bar4"><progress max="7" value="${count}"></progress><small>${count}/7 days</small><span>${summary(key,selected,d)}</span></div>
-          ${key==='workout' && domainTracked('workout')?`<button class="week-rule" id="weekRule"><span>This week · ${run.days}/${run.goal} days${run.days>=run.goal?' ✓':''}</span><span>Streak rule ${CHEVRON_RIGHT_SVG}</span></button>`:''}</div>`;
-      }).join('');
-      if (entries('food',d).length) labels.push(['food','Food']);
-      root.innerHTML=`<div class="hot4">${FLAME_ICON_SVG}${plural(computeStreak(),'day')} in a row<span>${chartDay(days[0])} – ${chartDay(days[6])}</span></div>
-        <div class="daygrid">${strip}</div>${cards}
-        <div class="reason"><b>${dayLabel(d)} ${Number(d.slice(-2))} · ${labels.map(a=>a[1]).join(', ')||'No activity'}</b>
-        <span>${labels.length?'Each logged area counts toward this check.':'No tracked entries for this date.'}</span></div>
-        <button class="link-btn link4">View day in History ›</button>`;
-      root.querySelectorAll('[data-day]').forEach(btn=>btn.onclick=()=>{select(btn.dataset.day);root.querySelector('.dhd.marked').focus({preventScroll:true});});
-      const rule=root.querySelector('#weekRule');
-      if (rule) rule.onclick=()=>weeklyPreferences(()=>streakDetails(d));
-      root.querySelector('.link4').onclick=()=>{
-        closeModal();historyCategory=labels[0]?.[0]||historyCategory;
-        calendarAnchor=historySelectedDate=d;
-        document.getElementById('historyFilter').value='__all__';switchTab('history');
+      const labels = [];
+      const strip = days
+        .map(
+          (day) =>
+            `<button class="streak-pick ${day === d ? 'is-selected' : ''}" aria-label="${fmtDateShort(day)}" aria-pressed="${day === d}" data-day="${day}"><small>${dayLabel(day)[0]}</small><b>${Number(day.slice(-2))}</b><span class="streak-dot ${activity.has(day) ? 'on' : ''}">${activity.has(day) ? CHECK_ICON_SVG : ''}</span></button>`,
+        )
+        .join('');
+      const cards = areas
+        .map(([key, label, icon]) => {
+          const hits = days.map((day) => entries(key, day).length > 0),
+            count = hits.filter(Boolean).length;
+          const selected = entries(key, d);
+          if (selected.length) labels.push([key, label]);
+          const run = counters[key];
+          const caption = !domainTracked(key)
+            ? 'Tracking off'
+            : key === 'water' && !state.water.goalMl
+              ? 'No goal'
+              : plural(run.current, run.unit) + (key === 'water' ? ' at goal' : '');
+          return `<div class="streak-area"><div class="streak-area-head"><span class="setting-icon">${STATIC_ICONS[icon] || itemIconSvg(icon)}</span><b>${label}</b><span>${FLAME_ICON_SVG}${caption}</span></div>
+          <div class="streak-days">${hits.map((hit, i) => `<button data-day="${days[i]}" aria-label="${label} · ${fmtDateShort(days[i])} · ${hit ? 'Logged' : 'No entry'}" class="streak-hit ${days[i] === d ? 'is-selected' : ''}"><i class="${hit ? 'is-on' : ''}"></i></button>`).join('')}</div>
+          <div class="streak-area-bar"><progress max="7" value="${count}"></progress><small>${count}/7 days</small><span>${summary(key, selected, d)}</span></div>
+          ${key === 'workout' && domainTracked('workout') ? `<button class="week-rule" id="weekRule"><span>This week · ${run.days}/${run.goal} days${run.days >= run.goal ? ' ✓' : ''}</span><span>Streak rule ${CHEVRON_RIGHT_SVG}</span></button>` : ''}</div>`;
+        })
+        .join('');
+      if (entries('food', d).length) labels.push(['food', 'Food']);
+      root.innerHTML = `<div class="streak-sheet-head">${FLAME_ICON_SVG}${plural(computeStreak(), 'day')} in a row<span>${chartDay(days[0])} – ${chartDay(days[6])}</span></div>
+        <div class="streak-days">${strip}</div>${cards}
+        <div class="streak-note"><b>${dayLabel(d)} ${Number(d.slice(-2))} · ${labels.map((a) => a[1]).join(', ') || 'No activity'}</b>
+        <span>${labels.length ? 'Each logged area counts toward this check.' : 'No tracked entries for this date.'}</span></div>
+        <button class="link-btn streak-history-link">View day in History ›</button>`;
+      root.querySelectorAll('[data-day]').forEach(
+        (btn) =>
+          (btn.onclick = () => {
+            select(btn.dataset.day);
+            root.querySelector('.streak-pick.is-selected').focus({ preventScroll: true });
+          }),
+      );
+      const rule = root.querySelector('#weekRule');
+      if (rule) rule.onclick = () => weeklyPreferences(() => streakDetails(d));
+      root.querySelector('.streak-history-link').onclick = () => {
+        closeModal();
+        historyCategory = labels[0]?.[0] || historyCategory;
+        calendarAnchor = historySelectedDate = d;
+        document.getElementById('historyFilter').value = '__all__';
+        switchTab('history');
       };
     }
-    select(days.includes(selectedDate)?selectedDate:todayISO());
+    select(days.includes(selectedDate) ? selectedDate : todayISO());
   }
 
-  let expandedHistory=null;
-  function renderSessionHistory(wrap,list) {
-    wrap.innerHTML=list.map(e=>{
-      const ex=exerciseById(e.exerciseId);
-      if (!e.sets?.length || !focusedSets(ex)) return entryRowHtml(e);
-      const weighted=ex.kind==='weight';
-      const ordered=[...e.sets.filter(s=>s.warmup),...e.sets.filter(s=>!s.warmup)];
-      let workNumber=0;
-      const table=ordered.map(s=>`<tr><th scope="row">${s.warmup?'Warm-up':++workNumber}${s.primary && !s.warmup?' ★':''}</th><td>${weighted?fmtWeight(s.weight):s.addedWeight?'+'+fmtWeight(s.addedWeight):'—'}</td><td>${isTimed(ex)?fmtHold(s.reps):Number(s.reps)}</td><td>${s.rpe==null?'—':Number(s.rpe)}</td></tr>`).join('');
-      return `<div class="history-session"><div class="entry-row"><button class="session-toggle" aria-expanded="${expandedHistory===e.id}" data-expand="${e.id}">${exerciseIconHtml(ex,true)}<span class="entry-row-main"><b>${escapeHtml(exerciseLabel(ex))}${sessionTag(e)}</b><span class="entry-row-sub">${fmtDateShort(e.date)} · ${plural(e.sets.length,'set')}${e.note?' · '+escapeHtml(e.note):''}</span></span>${uiIcon(expandedHistory===e.id?'chevron-up':'chevron-down')}</button><button class="link-btn" data-edit-log="${e.id}">Edit</button></div>
-      <table class="lift-table" ${expandedHistory===e.id?'':'hidden'}><thead><tr><th>Set</th><th>${weighted?'Weight':'Added'}</th><th>${isTimed(ex)?'Time':'Reps'}</th><th>RPE</th></tr></thead><tbody>${table}</tbody></table></div>`;
-    }).join('');
+  let expandedHistory = null;
+  function renderSessionHistory(wrap, list) {
+    wrap.innerHTML = list
+      .map((e) => {
+        const ex = exerciseById(e.exerciseId);
+        if (!e.sets?.length || !focusedSets(ex)) return entryRowHtml(e);
+        const weighted = ex.kind === 'weight';
+        const ordered = [...e.sets.filter((s) => s.warmup), ...e.sets.filter((s) => !s.warmup)];
+        let workNumber = 0;
+        const table = ordered
+          .map(
+            (s) =>
+              `<tr><th scope="row">${s.warmup ? 'Warm-up' : ++workNumber}${s.primary && !s.warmup ? ' ★' : ''}</th><td>${weighted ? fmtWeight(s.weight) : s.addedWeight ? '+' + fmtWeight(s.addedWeight) : '—'}</td><td>${isTimed(ex) ? fmtHold(s.reps) : Number(s.reps)}</td><td>${s.rpe == null ? '—' : Number(s.rpe)}</td></tr>`,
+          )
+          .join('');
+        return `<div class="history-session"><div class="entry-row"><button class="session-toggle" aria-expanded="${expandedHistory === e.id}" data-expand="${e.id}">${exerciseIconHtml(ex, true)}<span class="entry-row-main"><b>${escapeHtml(exerciseLabel(ex))}${sessionTag(e)}</b><span class="entry-row-sub">${fmtDateShort(e.date)} · ${plural(e.sets.length, 'set')}${e.note ? ' · ' + escapeHtml(e.note) : ''}</span></span>${uiIcon(expandedHistory === e.id ? 'chevron-up' : 'chevron-down')}</button><button class="link-btn" data-edit-log="${e.id}">Edit</button></div>
+      <table class="lift-table" ${expandedHistory === e.id ? '' : 'hidden'}><thead><tr><th>Set</th><th>${weighted ? 'Weight' : 'Added'}</th><th>${isTimed(ex) ? 'Time' : 'Reps'}</th><th>RPE</th></tr></thead><tbody>${table}</tbody></table></div>`;
+      })
+      .join('');
     wireEntryRowClicks(wrap);
-    wrap.querySelectorAll('[data-expand]').forEach(b=>b.onclick=()=>{
-      expandedHistory=expandedHistory===b.dataset.expand?null:b.dataset.expand;
-      const y=b.getBoundingClientRect().top;
-      renderSessionHistory(wrap,list);
-      const next=[...wrap.querySelectorAll('[data-expand]')].find(el=>el.dataset.expand===b.dataset.expand);
-      next.focus({preventScroll:true}); window.scrollBy(0,next.getBoundingClientRect().top-y);
-    });
-    wrap.querySelectorAll('[data-edit-log]').forEach(b=>b.onclick=()=>openEntryModal(b.dataset.editLog));
+    wrap.querySelectorAll('[data-expand]').forEach(
+      (b) =>
+        (b.onclick = () => {
+          expandedHistory = expandedHistory === b.dataset.expand ? null : b.dataset.expand;
+          const y = b.getBoundingClientRect().top;
+          renderSessionHistory(wrap, list);
+          const next = [...wrap.querySelectorAll('[data-expand]')].find((el) => el.dataset.expand === b.dataset.expand);
+          next.focus({ preventScroll: true });
+          window.scrollBy(0, next.getBoundingClientRect().top - y);
+        }),
+    );
+    wrap.querySelectorAll('[data-edit-log]').forEach((b) => (b.onclick = () => openEntryModal(b.dataset.editLog)));
   }
   function arrangeLists() {
     document.getElementById('historyEmpty').after(document.getElementById('weekFold'));
-    const panel=document.getElementById('workoutTrackedFields');
-    const title=panel.querySelector('.section-head');
-    title.before(panel.querySelector('.search-row'),panel.querySelector('.filter-note'));
+    const panel = document.getElementById('workoutTrackedFields');
+    const title = panel.querySelector('.section-head');
+    title.before(panel.querySelector('.search-row'), panel.querySelector('.filter-note'));
     panel.append(panel.querySelector('.manage-tools'));
-    const actions=title.querySelector('.head-actions');
-    actions.hidden=true;
-    const add=document.createElement('button');
-    add.className='btn btn-secondary btn-sm';
-    add.textContent='+ Add';
+    const actions = title.querySelector('.head-actions');
+    actions.hidden = true;
+    const add = document.createElement('button');
+    add.className = 'btn btn-secondary btn-sm';
+    add.textContent = '+ Add';
     title.append(add);
-    add.onclick=()=>{
-      openModal(`<div class="modal-title-row"><h2>Add exercise</h2><button class="modal-close" data-action="close-modal">${CLOSE_ICON_SVG}</button></div><button class="btn btn-primary" id="catalogAdd">From catalog</button><button class="btn btn-secondary" id="customAdd">Custom exercise</button>`);
-      document.getElementById('catalogAdd').onclick=()=>openCatalogSheet('exercises');
-      document.getElementById('customAdd').onclick=()=>openExerciseForm(null);
+    add.onclick = () => {
+      openModal(
+        `<div class="modal-title-row"><h2>Add exercise</h2><button class="modal-close" data-action="close-modal">${CLOSE_ICON_SVG}</button></div><button class="btn btn-primary" id="catalogAdd">From catalog</button><button class="btn btn-secondary" id="customAdd">Custom exercise</button>`,
+      );
+      document.getElementById('catalogAdd').onclick = () => openCatalogSheet('exercises');
+      document.getElementById('customAdd').onclick = () => openExerciseForm(null);
     };
   }
 
@@ -3307,7 +3464,7 @@
       .filter((e) => entriesFor(e.id).some((en) => en.date === today))
       .sort((a, b) => latestTodayEntryId(b.id).localeCompare(latestTodayEntryId(a.id)));
     const planned = lifts.filter(showPlan);
-    const favs = [...new Set([...lifts.filter(e=>pendingSession(e.id)), ...lifts.filter(isFavoriteExercise), ...planned])].slice(0,3);
+    const favs = [...new Set([...lifts.filter((e) => pendingSession(e.id)), ...lifts.filter(isFavoriteExercise), ...planned])].slice(0, 3);
     const heading = document.getElementById('trainingHead');
     heading.innerHTML = '<h2>' + (planned.length ? 'Next lifts' : 'Workout') + '</h2>' +
       (planned.length ? '<button type="button" class="link-btn" id="homeLiftTargets">All plans ›</button>' : '');
@@ -3343,17 +3500,22 @@
     }
     if (planned.length) {
       const targets = favs.map(ex => {
-        const last = entriesFor(ex.id).sort((a,b)=>b.date.localeCompare(a.date))[0];
+        const last = entriesFor(ex.id).sort((a, b) => b.date.localeCompare(a.date))[0];
         const text = pickTarget(ex) || (last ? lastResultText(ex,last) : 'Log');
         return line(ex, `data-quick-ex="${ex.id}"`, `<span class="glance-count">${escapeHtml(text)}</span>${CHEVRON_RIGHT_SVG}`);
       }).join('');
       body = targets + (doneToday.length ? '<div class="mini-title">Logged today</div>'+body : '');
     }
-    wrap.innerHTML = body + '<div class="home-card-foot"><button type="button" class="btn btn-primary btn-block" id="homeLogSetBtn">'+uiIcon('plus')+(planned.length?'Log another exercise':'Log a set')+'</button></div>';
+    wrap.innerHTML =
+      body +
+      '<div class="home-card-foot"><button type="button" class="btn btn-primary btn-block" id="homeLogSetBtn">' +
+      uiIcon('plus') +
+      (planned.length ? 'Log another exercise' : 'Log a set') +
+      '</button></div>';
     wrap.querySelectorAll('[data-exercise-id]').forEach((row) => wireOpenable(row, () => openExerciseDetail(row.dataset.exerciseId)));
     wrap.querySelectorAll('[data-quick-ex]').forEach((row) => wireOpenable(row, () => openLogFor(row.dataset.quickEx)));
     if (planned.length) document.getElementById('homeLiftTargets').addEventListener('click', () => openLiftTargets(planned));
-    document.getElementById('homeLogSetBtn').onclick = () => { logEx.pickerOpen=true; openLogCategory('workout'); };
+    document.getElementById('homeLogSetBtn').onclick = () => { logEx.pickerOpen = true; openLogCategory('workout'); };
   }
 
   function foodRingHtml(eaten, goal) {
@@ -3385,7 +3547,12 @@
       const info = macroGoalInfo(k); const v = totals[k] || 0; const pct = Math.min(100, (v / info.goal) * 100);
       return `<div class="macro${v > info.goal ? ' is-over' : ''}"><div class="top"><span>${MACRO_LABELS[k]}</span><span><b>${Math.round(v)}</b> / ${fmtMacroValue(k, info.goal)}</span></div><div class="meter meter-sm"><div class="meter-fill" style="--fill:${pct}%"></div></div></div>`;
     }).join('');
-    const tiles = rest.map((k) => `<div class="mini-tile"><b>${totals[k] == null ? '—' : fmtMacroValue(k, totals[k])}</b><span>${MACRO_LABELS[k]}${macroGoalInfo(k).goal!=null?' · '+fmtMacroValue(k,macroGoalInfo(k).goal)+' goal':''}</span></div>`).join('');
+    const tiles = rest
+      .map(
+        (k) =>
+          `<div class="mini-tile"><b>${totals[k] == null ? '—' : fmtMacroValue(k, totals[k])}</b><span>${MACRO_LABELS[k]}${macroGoalInfo(k).goal != null ? ' · ' + fmtMacroValue(k, macroGoalInfo(k).goal) + ' goal' : ''}</span></div>`,
+      )
+      .join('');
     const lastUsed = savedFoodLastUsedMap();
     const recent = state.food.savedFoods.filter((f) => lastUsed[f.id]).sort((a, b) => lastUsed[b.id].localeCompare(lastUsed[a.id])).slice(0, 3);
     wrap.innerHTML = `
@@ -3413,31 +3580,41 @@
   }
 
   function goCharts(group, anchor, tracker) {
-    if(tracker){
-      const key=tracker.id===BODY_WEIGHT_TRACKER_ID?'weight':tracker.unitKind==='length'?'measure':tracker.kind==='sleep'?'sleep':'other';
+    if (tracker) {
+      const key =
+        tracker.id === BODY_WEIGHT_TRACKER_ID
+          ? 'weight'
+          : tracker.unitKind === 'length'
+            ? 'measure'
+            : tracker.kind === 'sleep'
+              ? 'sleep'
+              : 'other';
       foldedBody.delete(key);
-      bodySelection[key]=tracker.id;
-      anchor=key==='weight'?null:'[data-body-group="'+key+'"]';
+      bodySelection[key] = tracker.id;
+      anchor = key === 'weight' ? null : '[data-body-group="' + key + '"]';
     }
-    state.settings.progressGroup=group;
+    state.settings.progressGroup = group;
     save();
     switchTab('progress');
-    if(anchor){
+    if (anchor) {
       // Closing an import sheet can trigger browser scroll restoration.
-      const scroll=()=>requestAnimationFrame(()=>byId('chartsOverview').querySelector(anchor)?.scrollIntoView({block:'start'}));
-      if(suppressNextPopHandling){
-        const previous=pendingNav;
-        pendingNav=()=>{previous?.();scroll();};
-      }else scroll();
+      const scroll = () => requestAnimationFrame(() => byId('chartsOverview').querySelector(anchor)?.scrollIntoView({ block: 'start' }));
+      if (suppressNextPopHandling) {
+        const previous = pendingNav;
+        pendingNav = () => {
+          previous?.();
+          scroll();
+        };
+      } else scroll();
     }
   }
-  function quickMeasure(id){
+  function quickMeasure(id) {
     openLogCategory('measurements');
-    const select=byId('logTracker');
-    select.value=id;
+    const select = byId('logTracker');
+    select.value = id;
     select.dispatchEvent(new Event('change'));
   }
-  function snapTile(icon,title,value,hint,detail,action='Log',extra=''){
+  function snapTile(icon, title, value, hint, detail, action = 'Log', extra = '') {
     return `<div class="card snap-tile">
       <button class="snap-main" type="button" aria-label="View ${escapeHtml(title)} in Charts">
         <span class="snap-title">${icon}<span>${escapeHtml(title)}</span>${CHEVRON_RIGHT_SVG}</span>
@@ -3445,23 +3622,38 @@
         <span class="snap-visual">${detail}</span>
       </button><div class="snap-actions">${extra}<button class="link-btn snap-log" type="button" aria-label="Log ${escapeHtml(title)}">+ ${action}</button></div></div>`;
   }
-  function renderFoodTile(){
-    const wrap=byId('homeFoodTile');
-    wrap.hidden=!(homeSectionOn('nutrition') && state.settings.trackFood);
-    if(wrap.hidden)return;
-    const cal=macroGoalInfo('calories'), total=foodTotalsForDate(todayISO());
-    const goal=cal.enabled && cal.goal, v=Math.round(total.calories||0);
-    const protein=trackedMacroKeys().includes('protein')?Math.round(total.protein||0)+' g protein':'Today';
-    wrap.innerHTML=snapTile(itemIconHtml('apple',true),'Food',v.toLocaleString()+' cal',goal?`of ${goal.toLocaleString()} cal`:protein,
-      goal?glanceMeter(v/goal*100,v>goal?' is-over':''):'');
-    wrap.querySelector('.snap-main').onclick=()=>goCharts('Nutrition');
-    wrap.querySelector('.snap-log').onclick=()=>openLogCategory('food');
+  function renderFoodTile() {
+    const wrap = byId('homeFoodTile');
+    wrap.hidden = !(homeSectionOn('nutrition') && state.settings.trackFood);
+    if (wrap.hidden) return;
+    const cal = macroGoalInfo('calories'),
+      total = foodTotalsForDate(todayISO());
+    const goal = cal.enabled && cal.goal,
+      v = Math.round(total.calories || 0);
+    const protein = trackedMacroKeys().includes('protein') ? Math.round(total.protein || 0) + ' g protein' : 'Today';
+    wrap.innerHTML = snapTile(
+      itemIconHtml('apple', true),
+      'Food',
+      v.toLocaleString() + ' cal',
+      goal ? `of ${goal.toLocaleString()} cal` : protein,
+      goal ? glanceMeter((v / goal) * 100, v > goal ? ' is-over' : '') : '',
+    );
+    wrap.querySelector('.snap-main').onclick = () => goCharts('Nutrition');
+    wrap.querySelector('.snap-log').onclick = () => openLogCategory('food');
   }
   function trackerMiniHtml(t) {
-    const list = measurementsFor(t.id).slice().sort((a,b)=>(a.date+a.id).localeCompare(b.date+b.id));
-    const last=list.at(-1);
-    return snapTile(trackerIconHtml(t,true),t.id===BODY_WEIGHT_TRACKER_ID?'Weight':t.name,last?fmtTrackerValue(t,last.value):'—',
-      last?last.date===todayISO()?'Today':chartDay(last.date):'No entries',sparklineHtml(list.slice(-9).map(m=>m.value)),'Log');
+    const list = measurementsFor(t.id)
+      .slice()
+      .sort((a, b) => (a.date + a.id).localeCompare(b.date + b.id));
+    const last = list.at(-1);
+    return snapTile(
+      trackerIconHtml(t, true),
+      t.id === BODY_WEIGHT_TRACKER_ID ? 'Weight' : t.name,
+      last ? fmtTrackerValue(t, last.value) : '—',
+      last ? (last.date === todayISO() ? 'Today' : chartDay(last.date)) : 'No entries',
+      sparklineHtml(list.slice(-9).map((m) => m.value)),
+      'Log',
+    );
   }
 
   // The daily water goal in a sheet. Cup sizes are a list, so they stay in Manage.
@@ -3493,37 +3685,60 @@
     document.getElementById('waterCupsBtn').addEventListener('click', () => { closeModal(); openManageCategory('water'); });
   }
 
-  function waterMiniHtml(){
-    const {pct,total}=waterProgressPct(todayISO()),goal=state.water.goalMl,cup=state.water.cups[0];
-    const quick=cup?`<button type="button" class="link-btn" data-cup-id="${cup.id}" aria-label="Add ${fmtVolume(cup.amountMl)}">+ ${fmtVolume(cup.amountMl)}</button>`:'';
-    return snapTile(itemIconHtml('droplets',true),'Water',fmtVolume(total),goal?'of '+fmtVolume(goal):'Today',
-      goal?glanceMeter(pct,total>=goal?' is-complete':''):'','Log',quick);
+  function waterMiniHtml() {
+    const { pct, total } = waterProgressPct(todayISO()),
+      goal = state.water.goalMl,
+      cup = state.water.cups[0];
+    const quick = cup
+      ? `<button type="button" class="link-btn" data-cup-id="${cup.id}" aria-label="Add ${fmtVolume(cup.amountMl)}">+ ${fmtVolume(cup.amountMl)}</button>`
+      : '';
+    return snapTile(
+      itemIconHtml('droplets', true),
+      'Water',
+      fmtVolume(total),
+      goal ? 'of ' + fmtVolume(goal) : 'Today',
+      goal ? glanceMeter(pct, total >= goal ? ' is-complete' : '') : '',
+      'Log',
+      quick,
+    );
   }
   function renderMiniGrid() {
-    const on=homeSectionOn('mini'), water=on&&domainTracked('water');
-    const trackers=on&&domainTracked('measurements')?activeTrackers().filter(t=>t.showOnDashboard!==false):[];
-    const wrap=byId('miniGrid');
-    wrap.hidden=!(water||trackers.length);
-    wrap.innerHTML=(water?waterMiniHtml():'')+trackers.map(trackerMiniHtml).join('');
-    if(water){
-      const card=wrap.firstElementChild;
-      card.id='homeWaterCard';
-      card.querySelector('.snap-main').onclick=()=>goCharts('Nutrition','#waterToday');
-      card.querySelector('.snap-log').onclick=()=>openLogCategory('water');
+    // A tile that has gone QUIET_DAYS without an entry steps aside until the next one.
+    const quiet = (dates) => {
+      const last = dates.reduce((m, d) => (d > m ? d : m), '');
+      return !!last && dayGap(last, todayISO()) >= QUIET_DAYS;
+    };
+    const on = homeSectionOn('mini'),
+      water = on && domainTracked('water') && !quiet(state.waterEntries.map((w) => w.date));
+    const trackers =
+      on && domainTracked('measurements')
+        ? activeTrackers().filter((t) => t.showOnDashboard !== false && !quiet(measurementsFor(t.id).map((m) => m.date)))
+        : [];
+    const wrap = byId('miniGrid');
+    wrap.hidden = !(water || trackers.length);
+    wrap.innerHTML = (water ? waterMiniHtml() : '') + trackers.map(trackerMiniHtml).join('');
+    if (water) {
+      const card = wrap.firstElementChild;
+      card.id = 'homeWaterCard';
+      card.querySelector('.snap-main').onclick = () => goCharts('Nutrition', '#waterToday');
+      card.querySelector('.snap-log').onclick = () => openLogCategory('water');
     }
-    trackers.forEach((t,i)=>{
-      const el=wrap.children[i+Number(water)];
-      el.dataset.trackerId=t.id;
-      el.querySelector('.snap-main').onclick=()=>goCharts('Body',null,t);
-      el.querySelector('.snap-log').onclick=()=>quickMeasure(t.id);
+    trackers.forEach((t, i) => {
+      const el = wrap.children[i + Number(water)];
+      el.dataset.trackerId = t.id;
+      el.querySelector('.snap-main').onclick = () => goCharts('Body', null, t);
+      el.querySelector('.snap-log').onclick = () => quickMeasure(t.id);
     });
     wireCups(wrap);
   }
-  function wireCups(wrap){
-    wrap.querySelectorAll('[data-cup-id]').forEach(b=>b.onclick=()=>{
-      const cup=cupById(b.dataset.cupId);
-      if(cup)logWaterAmount(cup.amountMl,cup.id);
-    });
+  function wireCups(wrap) {
+    wrap.querySelectorAll('[data-cup-id]').forEach(
+      (b) =>
+        (b.onclick = () => {
+          const cup = cupById(b.dataset.cupId);
+          if (cup) logWaterAmount(cup.amountMl, cup.id);
+        }),
+    );
   }
 
   // Every goal in one list, computed from the logs each time it is shown:
@@ -3587,17 +3802,23 @@
       </div>`;
   }
 
-  function renderGoalsStrip(){
-    const wrap=byId('goalsWrap');
-    const all=collectGoals().filter(g=>['lift','cardio','body'].includes(g.type));
-    wrap.hidden=!homeSectionOn('goals')||!all.length;
-    if(wrap.hidden)return;
-    const pick=all.filter(g=>!g.met).sort((a,b)=>b.pct-a.pct)[0]||all[0];
-    const area={lift:'Strength',body:'Body',cardio:'Activity'}[pick.type];
-    wrap.innerHTML=snapTile(pick.icon,'Goals',escapeHtml(pick.cur)+'<small> / '+escapeHtml(pick.goal)+'</small>',escapeHtml(pick.name),
-      glanceMeter(pick.pct,pick.met?' is-complete':''),'Log');
-    wrap.querySelector('.snap-main').onclick=()=>goCharts(area,null,pick.tracker);
-    wrap.querySelector('.snap-log').onclick=()=>pick.tracker?quickMeasure(pick.tracker.id):openLogFor(pick.ex.id);
+  function renderGoalsStrip() {
+    const wrap = byId('goalsWrap');
+    const all = collectGoals().filter((g) => ['lift', 'cardio', 'body'].includes(g.type));
+    wrap.hidden = !homeSectionOn('goals') || !all.length;
+    if (wrap.hidden) return;
+    const pick = all.filter((g) => !g.met).sort((a, b) => b.pct - a.pct)[0] || all[0];
+    const area = { lift: 'Strength', body: 'Body', cardio: 'Activity' }[pick.type];
+    wrap.innerHTML = snapTile(
+      pick.icon,
+      'Goals',
+      escapeHtml(pick.cur) + '<small> / ' + escapeHtml(pick.goal) + '</small>',
+      escapeHtml(pick.name),
+      glanceMeter(pick.pct, pick.met ? ' is-complete' : ''),
+      'Log',
+    );
+    wrap.querySelector('.snap-main').onclick = () => goCharts(area, null, pick.tracker);
+    wrap.querySelector('.snap-log').onclick = () => (pick.tracker ? quickMeasure(pick.tracker.id) : openLogFor(pick.ex.id));
   }
 
   // Home (streak, checklist, training, nutrition, goals strip) plus Progress (goal
@@ -3653,9 +3874,9 @@
   }
   const addDays = (iso, n) => window.FitCalc.addDaysISO(iso, n);
   const weekOf = (iso) => window.FitCalc.weekStartISO(iso);
-  function bodyFrom(t){
-    if(chartRange()!=='all')return rangeFrom();
-    return measurementsFor(t.id).reduce((start,m)=>m.date<start?m.date:start,addDays(todayISO(),-6));
+  function bodyFrom(t) {
+    if (chartRange() !== 'all') return rangeFrom();
+    return measurementsFor(t.id).reduce((start, m) => (m.date < start ? m.date : start), addDays(todayISO(), -6));
   }
   function rangeWeeks() {
     const n = rangeInfo()[2];
@@ -4335,7 +4556,7 @@
     measurementsFor(t.id).filter((m) => m.value != null).sort((a, b) => (a.date + a.id).localeCompare(b.date + b.id)).forEach((m) => { byDate[m.date] = m; });
     return Object.keys(byDate).sort().map((d) => ({ date: d, value: Number(trackerDisplayFromCanonical(t, byDate[d].value)) }));
   }
-  const trackerFmt = (t) => (v) => `${round(v, t.unitKind==='length'?2:1)}${trackerUnitLabel(t) ? ` ${trackerUnitLabel(t)}` : ''}`;
+  const trackerFmt = (t) => (v) => `${round(v, t.unitKind === 'length' ? 2 : 1)}${trackerUnitLabel(t) ? ` ${trackerUnitLabel(t)}` : ''}`;
   const trackerNoun = (t) => (t.id === BODY_WEIGHT_TRACKER_ID ? ['weigh-in', 'weigh-ins'] : t.unitKind === 'hours' ? ['night', 'nights'] : ['entry', 'entries']);
   const SLEEP_BAND = { lo: 7, hi: 9 };
 
@@ -4345,7 +4566,7 @@
     const all = trackerPoints(t);
     const from = bodyFrom(t);
     const pts = all.filter((p) => p.date >= from && p.date <= todayISO());
-    const daily = t.unitKind!=='length' && window.FitCalc.loggingRhythm(all.map((p) => p.date)) === 'day';
+    const daily = t.unitKind !== 'length' && window.FitCalc.loggingRhythm(all.map((p) => p.date)) === 'day';
     const avg = daily ? window.FitCalc.trailingAverage(all, 7).filter((p) => p.date >= from && p.date <= todayISO()) : pts;
     const goal = t.goal != null ? Number(trackerDisplayFromCanonical(t, t.goal)) : null;
     const last = avg.length ? avg[avg.length - 1].value : null;
@@ -4380,9 +4601,10 @@
       first = chartDay(dates[0]);
       table = { head: ['Date', 'Hours'], rows: inRange.map((p) => [fmtDateShort(p.date), fmt(p.value)]) };
     } else {
-      const weeks = chartRange()==='all'
-        ? Array.from({length:1+Math.round(dayGap(weekOf(from),weekOf(todayISO()))/7)},(_,i)=>addDays(weekOf(from),i*7))
-        : rangeWeeks();
+      const weeks =
+        chartRange() === 'all'
+          ? Array.from({ length: 1 + Math.round(dayGap(weekOf(from), weekOf(todayISO())) / 7) }, (_, i) => addDays(weekOf(from), i * 7))
+          : rangeWeeks();
       const avgs = weeks.map((w) => mean(inRange.filter((p) => weekOf(p.date) === w).map((p) => p.value)));
       bars = weeks.map((w, i) => ({ value: avgs[i] || 0, tone: i === weeks.length - 1 ? 'now' : '', tip: { title: i === weeks.length - 1 ? 'This week, so far' : `Week of ${chartDay(w)}`, rows: [[avgs[i] != null ? 'a night on average' : '', avgs[i] != null ? fmt(avgs[i]) : 'Nothing logged']] } }));
       first = chartDay(weeks[0]);
@@ -4405,7 +4627,7 @@
     const base = { id: `trk-${t.id}`, name: escapeHtml(t.name), open };
     const [one, many] = trackerNoun(t);
     const all = trackerPoints(t);
-    const need = t.unitKind === 'hours' ? 1 : t.unitKind==='length'?2:3;
+    const need = t.unitKind === 'hours' ? 1 : t.unitKind === 'length' ? 2 : 3;
     if (all.length < need) return { ...base, empty: { text: `Log ${need} ${need === 1 ? one : many} to see a trend.`, have: all.length, need } };
     if (t.unitKind === 'hours') return sleepColumnsCard(t, base);
     const tr = trackerTrend(t);
@@ -4416,10 +4638,15 @@
       return { ...base, sub: `Last ${fmt(last.value)} on ${chartDay(last.date)}`, empty: { text: `Fewer than 2 ${many} in ${rangeInfo()[4]}. Try a longer range.` } };
     }
     const vals = [...tr.pts, ...tr.avg].map((p) => p.value);
-    const tape=t.unitKind==='length';
+    const tape = t.unitKind === 'length';
     const goalOn = tr.goal != null && (tape || goalFits(tr.goal, vals));
     const change = tr.avg[tr.avg.length - 1].value - tr.avg[0].value;
-    const span = chartRange()==='all'?'since '+fmtDateShort(tr.avg[0].date):tr.avg[0].date > addDays(bodyFrom(t), 7) ? `since ${chartDay(tr.avg[0].date)}` : `in ${rangeInfo()[3]}`;
+    const span =
+      chartRange() === 'all'
+        ? 'since ' + fmtDateShort(tr.avg[0].date)
+        : tr.avg[0].date > addDays(bodyFrom(t), 7)
+          ? `since ${chartDay(tr.avg[0].date)}`
+          : `in ${rangeInfo()[3]}`;
     const subs = [Math.abs(change) < 0.05 ? `Steady ${span}` : `${change < 0 ? 'Down' : 'Up'} ${round(Math.abs(change), 1)}${unit ? ` ${unit}` : ''} ${span}`];
     if (tr.goal != null) subs.push(tr.reached ? 'goal reached' : `${round(Math.abs(tr.goal - tr.last), 1)}${unit ? ` ${unit}` : ''} to goal${goalOn ? '' : ` (${tr.goal > tr.last ? 'above' : 'below'})`}`);
     let estimate = null;
@@ -4718,7 +4945,7 @@
   }
 
   // An area that is on but has had no entry for QUIET_DAYS stops taking a full card and a
-  // tile on Progress. It comes back with the next entry.
+  // tile on Charts, and its Home tile steps aside too. It comes back with the next entry.
   const QUIET_DAYS = 14;
   const QUIET_AREAS = {
     workout: { name: 'Workout', setting: 'trackWorkout', log: 'workout', dates: () => state.entries.filter((e) => !isDailyEntry(e)).map((e) => e.date) },
@@ -4745,296 +4972,497 @@
     </div>`;
   }
 
-  const foldedBody=new Set(), bodySelection={};
-  function nutritionTodayHtml(){
-    let html=domainTracked('food')?'<div id="nutritionToday"></div>':'';
-    if(!domainTracked('water'))return html;
-    const {total,pct}=waterProgressPct(todayISO()),goal=state.water.goalMl;
-    return html+`<div id="waterToday"><div class="section-head"><h2>Water today</h2>
+  const foldedBody = new Set(),
+    bodySelection = {};
+  function nutritionTodayHtml() {
+    let html = domainTracked('food') ? '<div id="nutritionToday"></div>' : '';
+    if (!domainTracked('water')) return html;
+    const { total, pct } = waterProgressPct(todayISO()),
+      goal = state.water.goalMl;
+    return (
+      html +
+      `<div id="waterToday"><div class="section-head"><h2>Water today</h2>
       <button type="button" class="icon-btn icon-btn-sm" id="homeWaterPencil" aria-label="Edit water goal">${EDIT_ICON_SVG}</button></div>
-      <div class="card"><div class="water-row"><strong>${fmtVolume(total)}${goal?' / '+fmtVolume(goal):''}</strong>
+      <div class="card"><div class="water-row"><strong>${fmtVolume(total)}${goal ? ' / ' + fmtVolume(goal) : ''}</strong>
         <button class="link-btn" id="chartLogWater">+ Log water</button></div>
-      ${goal?glanceMeter(pct,total>=goal?' is-complete':''):''}
-      <div class="quick-chips">${state.water.cups.map(c=>`<button class="quick-chip" data-cup-id="${c.id}">${uiIcon('plus')}<span>${escapeHtml(c.name)} · ${fmtVolume(c.amountMl)}</span></button>`).join('')}</div></div></div>`;
+      ${goal ? glanceMeter(pct, total >= goal ? ' is-complete' : '') : ''}
+      <div class="quick-chips">${state.water.cups.map((c) => `<button class="quick-chip" data-cup-id="${c.id}">${uiIcon('plus')}<span>${escapeHtml(c.name)} · ${fmtVolume(c.amountMl)}</span></button>`).join('')}</div></div></div>`
+    );
   }
   // Derive BMI straight from canonical pounds and profile height, without
   // storing a second measurement or rounding a weight in the display unit.
-  function bmiTimeline(t){
-    const h=state.profile.heightCm;
-    if(!state.settings.showWeightInsights||!h)return null;
-    const from=bodyFrom(t);
-    const byDate=new Map();
-    for(const m of measurementsFor(t.id)){
-      if(m.date<from||m.date>todayISO()||!(m.value>0))continue;
-      if(!byDate.has(m.date)||byDate.get(m.date).id<m.id)byDate.set(m.date,m);
+  function bmiTimeline(t) {
+    const h = state.profile.heightCm;
+    if (!state.settings.showWeightInsights || !h) return null;
+    const from = bodyFrom(t);
+    const byDate = new Map();
+    for (const m of measurementsFor(t.id)) {
+      if (m.date < from || m.date > todayISO() || !(m.value > 0)) continue;
+      if (!byDate.has(m.date) || byDate.get(m.date).id < m.id) byDate.set(m.date, m);
     }
-    const dots=[...byDate.values()].sort((a,b)=>a.date.localeCompare(b.date)).map(m=>({
-      date:m.date,value:S.bmiFromKgCm(m.value*LB_PER_KG,h),weight:m.value
-    }));
-    if(!dots.length)return null;
-    const current=dots.at(-1),adult=state.profile.age>=20;
-    const weightBand=adult?{lo:BMI_CATEGORIES[0].max,hi:BMI_CATEGORIES[1].max,clip:true}:null;
-    const aligned=state.profile.age!=null&&state.profile.age<20;
-    const label=adult?bmiCategory(current.value):'BMI';
-    const text=round(current.value,1)+' · '+label+' · '+fmtDateShort(current.date);
-    const rows=dots.map(p=>[fmtDateShort(p.date),fmtWeight(p.weight),String(round(p.value,1))]);
-    return {id:'bmi',name:'BMI trend',sub:text,
-      plot:Charts.line({from,to:todayISO(),dots,connect:true,showDots:true,gapDays:30,height:150,
-        band:weightBand,dateYears:true,format:v=>String(round(v,1)),label:'BMI trend, '+text,
-        tipRows:d=>{const p=dots.find(x=>x.date===d);return [['BMI',round(p.value,1),'dot'],['Weight',fmtWeight(p.weight)]];}}),
-      table:{head:['Date','Weight','BMI'],rows},
-      legend:adult?'<span class="bmi-band-key">Healthy weight for adults · 18.5 to &lt;25</span>':'',
-      note:'Uses your current profile height for every weigh-in. Gaps over 30 days are left open.'+(aligned?' Adult ranges are hidden under age 20.':'')};
+    const dots = [...byDate.values()]
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .map((m) => ({
+        date: m.date,
+        value: S.bmiFromKgCm(m.value * LB_PER_KG, h),
+        weight: m.value,
+      }));
+    if (!dots.length) return null;
+    const current = dots.at(-1),
+      adult = state.profile.age >= 20;
+    const weightBand = adult ? { lo: BMI_CATEGORIES[0].max, hi: BMI_CATEGORIES[1].max, clip: true } : null;
+    const aligned = state.profile.age != null && state.profile.age < 20;
+    const label = adult ? bmiCategory(current.value) : 'BMI';
+    const text = round(current.value, 1) + ' · ' + label + ' · ' + fmtDateShort(current.date);
+    const rows = dots.map((p) => [fmtDateShort(p.date), fmtWeight(p.weight), String(round(p.value, 1))]);
+    return {
+      id: 'bmi',
+      name: 'BMI trend',
+      sub: text,
+      plot: Charts.line({
+        from,
+        to: todayISO(),
+        dots,
+        connect: true,
+        showDots: true,
+        gapDays: 30,
+        height: 150,
+        band: weightBand,
+        dateYears: true,
+        format: (v) => String(round(v, 1)),
+        label: 'BMI trend, ' + text,
+        tipRows: (d) => {
+          const p = dots.find((x) => x.date === d);
+          return [
+            ['BMI', round(p.value, 1), 'dot'],
+            ['Weight', fmtWeight(p.weight)],
+          ];
+        },
+      }),
+      table: { head: ['Date', 'Weight', 'BMI'], rows },
+      legend: adult ? '<span class="bmi-band-key">Healthy weight for adults · 18.5 to &lt;25</span>' : '',
+      note:
+        'Uses your current profile height for every weigh-in. Gaps over 30 days are left open.' +
+        (aligned ? ' Adult ranges are hidden under age 20.' : ''),
+    };
   }
 
-  function inlineWeight(t,card,timeline){
-    const bmi=state.settings.showWeightInsights?weightInsights()?.bmi:null;
-    const tiles=trackerTiles(t);
-    if(state.settings.showWeightInsights)tiles.unshift({value:bmi?bmi.value:'—',label:'BMI · '+(bmi?bmi.category:state.profile.heightCm?'Log weight':'Set height')});
-    const rows=measurementsFor(t.id).slice().sort((a,b)=>(b.date+b.id).localeCompare(a.date+a.id)).slice(0,3);
-    const records=trackerRecords(t).map(r=>({value:r.value,label:r.label+' · '+r.sub}));
+  function inlineWeight(t, card, timeline) {
+    const bmi = state.settings.showWeightInsights ? weightInsights()?.bmi : null;
+    const tiles = trackerTiles(t);
+    if (state.settings.showWeightInsights)
+      tiles.unshift({
+        value: bmi ? bmi.value : '—',
+        label: 'BMI · ' + (bmi ? bmi.category : state.profile.heightCm ? 'Log weight' : 'Set height'),
+      });
+    const rows = measurementsFor(t.id)
+      .slice()
+      .sort((a, b) => (b.date + b.id).localeCompare(a.date + a.id))
+      .slice(0, 3);
+    const records = trackerRecords(t).map((r) => ({ value: r.value, label: r.label + ' · ' + r.sub }));
     return `<div class="weight-summary">
         ${trackerHeadlineHtml(t)}
         <div class="weight-actions"><button class="link-btn" data-body-log="${t.id}">+ Log weight</button><button class="link-btn" data-weight-goal>Edit goal</button><button class="link-btn" data-weight-edit>Edit tracker</button></div>
         ${kpiRowHtml(tiles)}
-      </div>${chartCardHtml(card)}${timeline?chartCardHtml(timeline):''}
+      </div>${chartCardHtml(card)}${timeline ? chartCardHtml(timeline) : ''}
       <div class="weight-summary">
-        ${card.empty?'':bodyNoteHtml(t)}
+        ${card.empty ? '' : bodyNoteHtml(t)}
         ${kpiRowHtml(records)}
-        ${state.settings.showWeightInsights?`<details class="compact-fold"><summary>BMI ranges ${CHEVRON_RIGHT_SVG}</summary>${bmiDetailHtml()}</details>`:''}
-        ${rows.length?`<div class="section-head"><h2>Recent weight</h2><button class="link-btn" data-weight-history>History</button></div><div class="entry-list">${rows.map(itemMeasurementRowHtml).join('')}</div>`:''}
+        ${state.settings.showWeightInsights ? `<details class="compact-fold"><summary>BMI ranges ${CHEVRON_RIGHT_SVG}</summary>${bmiDetailHtml()}</details>` : ''}
+        ${rows.length ? `<div class="section-head"><h2>Recent weight</h2><button class="link-btn" data-weight-history>History</button></div><div class="entry-list">${rows.map(itemMeasurementRowHtml).join('')}</div>` : ''}
       </div>`;
   }
-  function renderProgressGroups(wrap,cards,quiet) {
-    byId('nutritionStore').append(byId('nutritionHead'),byId('nutritionWrap'));
-    const available=[
-      ['Strength',state.settings.trackWorkout],
-      ['Activity',cardioTracked()||habitsTracked()],
-      ['Body',domainTracked('measurements')],
-      ['Nutrition',domainTracked('food')||domainTracked('water')]
-    ].filter(([,on])=>on).map(([name])=>name);
-    byId('dashboardEmpty').hidden=!!available.length;
-    byId('progressRange').innerHTML=available.length?rangeMenuHtml():'';
-    if(!available.length){wrap.replaceChildren();return;}
-    const current=available.includes(state.settings.progressGroup)?state.settings.progressGroup:available[0];
-    const tabs=available.map(name=>`<button type="button" role="radio" aria-checked="${current===name}" data-progress="${name}">${name}</button>`).join('');
-    const goalTypes={Strength:['lift'],Activity:['cardio','daily'],Body:['body'],Nutrition:['food']};
-    const goals=collectGoals().filter(g=>goalTypes[current].includes(g.type) && g.tracker?.id!==BODY_WEIGHT_TRACKER_ID && g.tracker?.unitKind!=='length');
-    const allowed={Strength:['workout','muscles','recovery'],Activity:[...(cardioTracked()?['workout']:[]),'daily'],Body:[],Nutrition:['food','water']}[current];
-    let content=`<div class="segmented progress-tabs" role="radiogroup" aria-label="Chart category">${tabs}</div>${current==='Nutrition'?nutritionTodayHtml():current==='Body'?'':kpiRowHtml(overviewTiles(quiet))}`;
-    const goalList=()=>'<div class="card group-goals">'+cardGoalsHtml(goals).replace('<span>Goals</span>','<span>'+current+' goals</span>')+'</div>';
-    if (goals.length && current!=='Body' && current!=='Nutrition') content+=goalList();
-    const visible=cards.filter(c=>allowed.includes(c.id) && !(quiet.workout && ['muscles','recovery'].includes(c.id)));
-    if(current==='Nutrition'){
-      content+='<div class="section-head"><h2>Trends</h2></div>'+kpiRowHtml(overviewTiles({workout:true,body:true}));
-      if(domainTracked('food')) {
-        for(const extra of [proteinCard(),macroSplitCard()].filter(Boolean)){cards.push(extra);visible.push(extra);}
-      }
-      visible.sort((a,b)=>Number(a.id==='water')-Number(b.id==='water'));
+  function renderProgressGroups(wrap, cards, quiet) {
+    byId('nutritionStore').append(byId('nutritionHead'), byId('nutritionWrap'));
+    const available = [
+      ['Strength', state.settings.trackWorkout],
+      ['Activity', cardioTracked() || habitsTracked()],
+      ['Body', domainTracked('measurements')],
+      ['Nutrition', domainTracked('food') || domainTracked('water')],
+    ]
+      .filter(([, on]) => on)
+      .map(([name]) => name);
+    byId('dashboardEmpty').hidden = !!available.length;
+    byId('progressRange').innerHTML = available.length ? rangeMenuHtml() : '';
+    if (!available.length) {
+      wrap.replaceChildren();
+      return;
     }
-    content+=visible.map(c=>current!=='Nutrition' && quiet[c.id]?quietCardHtml(c,quiet[c.id]):chartCardHtml(c)).join('');
-    if (current==='Body') {
-      if(activeTrackers().some(t=>t.unitKind==='length'))content+='<button class="lab-jump" type="button" id="jumpMeasure"><span>Measurements</span><span>'+plural(activeTrackers().filter(t=>t.unitKind==='length').length,'tracker')+' '+CHEVRON_RIGHT_SVG+'</span></button>';
-      if(labRows().length) content+='<button class="lab-jump" type="button" id="jumpLabs"><span>Lab results</span><span>'+plural(labRows().length,'result')+' '+CHEVRON_RIGHT_SVG+'</span></button>';
-      content+=bodySections(cards);
-      if(goals.length) content+=goalList();
-
-    } else if(!visible.length && !goals.length) content+='<p class="muted-text">Log an entry to see progress.</p>';
-    wrap.innerHTML=content;
-    if(byId('jumpMeasure'))byId('jumpMeasure').onclick=()=>{
-      foldedBody.delete('measure');renderProgressCharts();
-      wrap.querySelector('[data-body-group="measure"]').scrollIntoView({block:'start'});
-    };
-    if(byId('bodyLabs')){
+    const current = available.includes(state.settings.progressGroup) ? state.settings.progressGroup : available[0];
+    const tabs = available
+      .map((name) => `<button type="button" role="radio" aria-checked="${current === name}" data-progress="${name}">${name}</button>`)
+      .join('');
+    const goalTypes = { Strength: ['lift'], Activity: ['cardio', 'daily'], Body: ['body'], Nutrition: ['food'] };
+    const goals = collectGoals().filter(
+      (g) => goalTypes[current].includes(g.type) && g.tracker?.id !== BODY_WEIGHT_TRACKER_ID && g.tracker?.unitKind !== 'length',
+    );
+    const allowed = {
+      Strength: ['workout', 'muscles', 'recovery'],
+      Activity: [...(cardioTracked() ? ['workout'] : []), 'daily'],
+      Body: [],
+      Nutrition: ['food', 'water'],
+    }[current];
+    // Each tab's summary tiles sit right under the tabs and only cover that tab's areas. Body
+    // has none here: its weight group carries its own.
+    const tiles = {
+      Strength: () => overviewTiles({ ...quiet, body: true, food: true, water: true }),
+      Activity: () => overviewTiles({ ...quiet, body: true, food: true, water: true }),
+      Nutrition: () => overviewTiles({ workout: true, body: true }),
+      Body: () => [],
+    }[current]();
+    let content = `<div class="segmented progress-tabs" role="radiogroup" aria-label="Chart category">${tabs}</div>${kpiRowHtml(tiles)}${current === 'Nutrition' ? nutritionTodayHtml() : ''}`;
+    const goalList = () =>
+      '<div class="card group-goals">' +
+      cardGoalsHtml(goals).replace('<span>Goals</span>', '<span>' + current + ' goals</span>') +
+      '</div>';
+    if (goals.length && current !== 'Body' && current !== 'Nutrition') content += goalList();
+    const visible = cards.filter((c) => allowed.includes(c.id) && !(quiet.workout && ['muscles', 'recovery'].includes(c.id)));
+    if (current === 'Nutrition') {
+      content += '<div class="section-head"><h2>Trends</h2></div>';
+      if (domainTracked('food')) {
+        for (const extra of [proteinCard(), macroSplitCard()].filter(Boolean)) {
+          cards.push(extra);
+          visible.push(extra);
+        }
+      }
+      visible.sort((a, b) => Number(a.id === 'water') - Number(b.id === 'water'));
+    }
+    content += visible.map((c) => (current !== 'Nutrition' && quiet[c.id] ? quietCardHtml(c, quiet[c.id]) : chartCardHtml(c))).join('');
+    if (current === 'Body') {
+      if (activeTrackers().some((t) => t.unitKind === 'length'))
+        content +=
+          '<button class="lab-jump" type="button" id="jumpMeasure"><span>Measurements</span><span>' +
+          plural(activeTrackers().filter((t) => t.unitKind === 'length').length, 'tracker') +
+          ' ' +
+          CHEVRON_RIGHT_SVG +
+          '</span></button>';
+      if (labRows().length)
+        content +=
+          '<button class="lab-jump" type="button" id="jumpLabs"><span>Lab results</span><span>' +
+          plural(labRows().length, 'result') +
+          ' ' +
+          CHEVRON_RIGHT_SVG +
+          '</span></button>';
+      content += bodySections(cards);
+      if (goals.length) content += goalList();
+    } else if (!visible.length && !goals.length) content += '<p class="muted-text">Log an entry to see progress.</p>';
+    wrap.innerHTML = content;
+    if (byId('jumpMeasure'))
+      byId('jumpMeasure').onclick = () => {
+        foldedBody.delete('measure');
+        renderProgressCharts();
+        wrap.querySelector('[data-body-group="measure"]').scrollIntoView({ block: 'start' });
+      };
+    if (byId('bodyLabs')) {
       labUI.render(byId('bodyLabs'));
-      byId('jumpLabs').onclick=()=>{
-        byId('bodyLabs').querySelector('details').open=true;
-        byId('bodyLabs').scrollIntoView({block:'start'});
+      byId('jumpLabs').onclick = () => {
+        byId('bodyLabs').querySelector('details').open = true;
+        byId('bodyLabs').scrollIntoView({ block: 'start' });
       };
     }
-    if(byId('nutritionToday')){
-      byId('nutritionToday').append(byId('nutritionHead'),byId('nutritionWrap'));
+    if (byId('nutritionToday')) {
+      byId('nutritionToday').append(byId('nutritionHead'), byId('nutritionWrap'));
       renderNutrition();
     }
-    if(byId('waterToday')){
-      byId('homeWaterPencil').onclick=openWaterGoalSheet;
-      byId('chartLogWater').onclick=()=>openLogCategory('water');
+    if (byId('waterToday')) {
+      byId('homeWaterPencil').onclick = openWaterGoalSheet;
+      byId('chartLogWater').onclick = () => openLogCategory('water');
       wireCups(byId('waterToday'));
     }
-    if(wrap.querySelector('[data-weight-goal]')){
-      wrap.querySelector('[data-weight-goal]').onclick=()=>openTrackerForm(BODY_WEIGHT_TRACKER_ID,{goalOnly:true});
-      wrap.querySelector('[data-weight-edit]').onclick=()=>openTrackerForm(BODY_WEIGHT_TRACKER_ID);
-      const history=wrap.querySelector('[data-weight-history]');
-      if(history)history.onclick=()=>showInHistory('measurements',BODY_WEIGHT_TRACKER_ID);
+    if (wrap.querySelector('[data-weight-goal]')) {
+      wrap.querySelector('[data-weight-goal]').onclick = () => openTrackerForm(BODY_WEIGHT_TRACKER_ID, { goalOnly: true });
+      wrap.querySelector('[data-weight-edit]').onclick = () => openTrackerForm(BODY_WEIGHT_TRACKER_ID);
+      const history = wrap.querySelector('[data-weight-history]');
+      if (history) history.onclick = () => showInHistory('measurements', BODY_WEIGHT_TRACKER_ID);
       wireMeasurementRowClicks(wrap);
     }
-    wrap.querySelectorAll('[data-progress]').forEach(b=>b.onclick=()=>{
-      state.settings.progressGroup=b.dataset.progress;save();renderProgressCharts();
-    });
-    wrap.querySelectorAll('.group-goals [data-goal-i]').forEach(b=>b.onclick=()=>goals[Number(b.dataset.goalI)].open());
+    wrap.querySelectorAll('[data-progress]').forEach(
+      (b) =>
+        (b.onclick = () => {
+          state.settings.progressGroup = b.dataset.progress;
+          save();
+          renderProgressCharts();
+        }),
+    );
+    wrap.querySelectorAll('.group-goals [data-goal-i]').forEach((b) => (b.onclick = () => goals[Number(b.dataset.goalI)].open()));
     function redraw(id) {
-      const top=wrap.querySelector('[data-body-group="'+id+'"]')?.getBoundingClientRect().top;
+      const top = wrap.querySelector('[data-body-group="' + id + '"]')?.getBoundingClientRect().top;
       renderProgressCharts();
-      const el=wrap.querySelector('[data-body-group="'+id+'"]');
-      if(el&&top!=null)window.scrollBy(0,el.getBoundingClientRect().top-Math.max(68,Math.min(top,165)));
+      const el = wrap.querySelector('[data-body-group="' + id + '"]');
+      if (el && top != null) window.scrollBy(0, el.getBoundingClientRect().top - Math.max(68, Math.min(top, 165)));
     }
-    wrap.querySelectorAll('[data-body-group]').forEach(b=>b.onclick=()=>{
-      const key=b.dataset.bodyGroup; if(foldedBody.has(key))foldedBody.delete(key);else foldedBody.add(key);
-      redraw(b.dataset.bodyGroup);
-    });
-    wrap.querySelectorAll('[data-body-select]').forEach(b=>b.onclick=()=>{const key=b.closest('.body-group').querySelector('[data-body-group]').dataset.bodyGroup;bodySelection[key]=b.dataset.bodySelect;redraw(key);});
-    wrap.querySelectorAll('[data-body-batch]').forEach(b=>b.onclick=()=>openBatch(false));
-    wrap.querySelectorAll('[data-body-all]').forEach(b=>b.onclick=()=>openBodyCharts());
-    wrap.querySelectorAll('[data-body-manage]').forEach(b=>b.onclick=()=>openManageCategory('measurements'));
-    wrap.querySelectorAll('[data-body-log]').forEach(b=>b.onclick=()=>{openLogCategory('measurements');const sel=byId('logTracker');sel.value=b.dataset.bodyLog;sel.dispatchEvent(new Event('change'));});
+    wrap.querySelectorAll('[data-body-group]').forEach(
+      (b) =>
+        (b.onclick = () => {
+          const key = b.dataset.bodyGroup;
+          if (foldedBody.has(key)) foldedBody.delete(key);
+          else foldedBody.add(key);
+          redraw(b.dataset.bodyGroup);
+        }),
+    );
+    wrap.querySelectorAll('[data-body-select]').forEach(
+      (b) =>
+        (b.onclick = () => {
+          const key = b.closest('.body-group').querySelector('[data-body-group]').dataset.bodyGroup;
+          bodySelection[key] = b.dataset.bodySelect;
+          redraw(key);
+        }),
+    );
+    wrap.querySelectorAll('[data-body-batch]').forEach((b) => (b.onclick = () => openBatch(false)));
+    wrap.querySelectorAll('[data-body-all]').forEach((b) => (b.onclick = () => openBodyCharts()));
+    wrap.querySelectorAll('[data-body-manage]').forEach((b) => (b.onclick = () => openManageCategory('measurements')));
+    wrap.querySelectorAll('[data-body-log]').forEach(
+      (b) =>
+        (b.onclick = () => {
+          openLogCategory('measurements');
+          const sel = byId('logTracker');
+          sel.value = b.dataset.bodyLog;
+          sel.dispatchEvent(new Event('change'));
+        }),
+    );
   }
 
   function bodySections(cards) {
-    const trackers=activeTrackers();
-    const groups=[
-      ['weight','Weight','scale',trackers.filter(t=>t.id===BODY_WEIGHT_TRACKER_ID)],
-      ['measure','Measurements','ruler',trackers.filter(t=>t.unitKind==='length')],
-      ['sleep','Sleep','moon',trackers.filter(t=>t.kind==='sleep')],
-      ['other','Other trackers','gauge',trackers.filter(t=>t.id!==BODY_WEIGHT_TRACKER_ID && t.kind!=='sleep' && t.unitKind!=='length')]
+    const trackers = activeTrackers();
+    const groups = [
+      ['weight', 'Weight', 'scale', trackers.filter((t) => t.id === BODY_WEIGHT_TRACKER_ID)],
+      ['measure', 'Measurements', 'ruler', trackers.filter((t) => t.unitKind === 'length')],
+      ['sleep', 'Sleep', 'moon', trackers.filter((t) => t.kind === 'sleep')],
+      [
+        'other',
+        'Other trackers',
+        'gauge',
+        trackers.filter((t) => t.id !== BODY_WEIGHT_TRACKER_ID && t.kind !== 'sleep' && t.unitKind !== 'length'),
+      ],
     ];
-    return groups.filter(([key,,,list])=>list.length||key==='measure').map(([key,title,icon,list])=>{
-      const open=!foldedBody.has(key);
-      const selected=list.find(t=>t.id===bodySelection[key])||list[0];
-      const last=list.map(t=>latestMeasurement(t.id)).filter(Boolean).sort((a,b)=>b.date.localeCompare(a.date))[0];
-      const subtitle=open && key==='weight'?(last?'Last logged '+chartDay(last.date):'No entries'):(key==='measure'||key==='other'?plural(list.length,'tracker'):last?fmtTrackerValue(selected,last.value):'No entries')+(last?' · '+chartDay(last.date):'');
-      let body='';
-      if(open && selected) {
-        const card=trackerChartCard(selected,{withEstimate:true,open:key==='weight'?null:()=>openTrackerDetail(selected.id)});
-        cards.push(card);
-        const timeline=key==='weight'?bmiTimeline(selected):null;
-        if(timeline)cards.push(timeline);
-        body+=key==='weight'?inlineWeight(selected,card,timeline):chartCardHtml(card);
-        if(key==='measure'){
-          const unit=Units.lengthUnitLabel();
-          const display=v=>v==null?'—':round(Units.cmToDisplay(v),2);
-          body+=`<div class="tape-row tape-label"><span>Part (${unit})</span><span>Latest</span><span>Goal</span><span>Change</span></div>`;
-          body+=list.map(t=>{
-            const {pts}=trackerTrend(t),m=latestMeasurement(t.id);
-            const change=pts.length>1?signed(pts.at(-1).value-pts[0].value,2):'—';
-            const pct=m&&t.goal>0&&t.direction!=='down'?Math.round(100*m.value/t.goal):null;
-            return `<button type="button" class="tape-row" data-body-select="${t.id}" aria-pressed="${t===selected}">
-              <span>${escapeHtml(t.name)}${pct==null?'':`<small>${pct}% of goal</small>`}</span>
+    return (
+      groups
+        .filter(([key, , , list]) => list.length || key === 'measure')
+        .map(([key, title, icon, list]) => {
+          const open = !foldedBody.has(key);
+          const selected = list.find((t) => t.id === bodySelection[key]) || list[0];
+          const last = list
+            .map((t) => latestMeasurement(t.id))
+            .filter(Boolean)
+            .sort((a, b) => b.date.localeCompare(a.date))[0];
+          const subtitle =
+            open && key === 'weight'
+              ? last
+                ? 'Last logged ' + chartDay(last.date)
+                : 'No entries'
+              : (key === 'measure' || key === 'other'
+                  ? plural(list.length, 'tracker')
+                  : last
+                    ? fmtTrackerValue(selected, last.value)
+                    : 'No entries') + (last ? ' · ' + chartDay(last.date) : '');
+          let body = '';
+          if (open && selected) {
+            const card = trackerChartCard(selected, {
+              withEstimate: true,
+              open: key === 'weight' ? null : () => openTrackerDetail(selected.id),
+            });
+            cards.push(card);
+            const timeline = key === 'weight' ? bmiTimeline(selected) : null;
+            if (timeline) cards.push(timeline);
+            body += key === 'weight' ? inlineWeight(selected, card, timeline) : chartCardHtml(card);
+            if (key === 'measure') {
+              const unit = Units.lengthUnitLabel();
+              const display = (v) => (v == null ? '—' : round(Units.cmToDisplay(v), 2));
+              body += `<div class="tape-row tape-label"><span>Part (${unit})</span><span>Latest</span><span>Goal</span><span>Change</span></div>`;
+              body += list
+                .map((t) => {
+                  const { pts } = trackerTrend(t),
+                    m = latestMeasurement(t.id);
+                  const change = pts.length > 1 ? signed(pts.at(-1).value - pts[0].value, 2) : '—';
+                  const pct = m && t.goal > 0 && t.direction !== 'down' ? Math.round((100 * m.value) / t.goal) : null;
+                  return `<button type="button" class="tape-row" data-body-select="${t.id}" aria-pressed="${t === selected}">
+              <span>${escapeHtml(t.name)}${pct == null ? '' : `<small>${pct}% of goal</small>`}</span>
               <span>${display(m?.value)}</span><span>${display(t.goal)}</span><span>${change}</span></button>`;
-          }).join('');
-          body+='<p class="tape-foot">Change compares the first and last readings in the selected range. Goals are personal targets.</p>';
-          body+=`<button type="button" class="link-btn log-body" data-body-log="${selected.id}">+ Log ${escapeHtml(selected.name)}</button>`;
-        } else if(list.length>1) {
-          body+='<div class="metric-row metric-label"><span>Tracker</span><span>Latest</span><span>Change</span></div>';
-          body+=list.map(t=>{
-            const {pts}=trackerTrend(t),m=latestMeasurement(t.id);
-            const delta=pts.length>1?round(pts[pts.length-1].value-pts[0].value,2):null;
-            return `<button class="metric-row" data-body-select="${t.id}" aria-pressed="${t===selected}"><span>${escapeHtml(t.name)}</span><span>${m?fmtTrackerValue(t,m.value):'—'}</span><span>${delta==null?'—':(delta>0?'+':'')+delta}</span></button>`;
-          }).join('');
-        }
-        if(key!=='measure' && key!=='weight') body+=`<button class="link-btn log-body" data-body-log="${selected.id}">+ Log ${escapeHtml(selected.name)}</button>`;
-      }
-      if(open && key==='measure')body+='<button class="btn btn-secondary btn-block" data-body-batch>+ Log measurements</button>';
-      const labsHere=key==='measure' && labRows().length?'<div id="bodyLabs"></div>':'';
-      return `${labsHere}<div class="card card-list body-group"><button class="pref-link" data-body-group="${key}" aria-expanded="${open}"><span class="setting-icon">${STATIC_ICONS[icon]}</span><span>${title}<small>${subtitle}</small></span>${uiIcon(open?'chevron-up':'chevron-down')}</button>${body}</div>`;
-    }).join('')+'<div class="btn-row body-actions">'+(trackers.length>1?'<button class="link-btn" data-body-all>All trackers</button>':'')+'<button class="link-btn" data-body-manage>Manage Body ›</button></div>';
+                })
+                .join('');
+              body +=
+                '<p class="tape-foot">Change compares the first and last readings in the selected range. Goals are personal targets.</p>';
+              body += `<button type="button" class="link-btn log-body" data-body-log="${selected.id}">+ Log ${escapeHtml(selected.name)}</button>`;
+            } else if (list.length > 1) {
+              body += '<div class="metric-row metric-label"><span>Tracker</span><span>Latest</span><span>Change</span></div>';
+              body += list
+                .map((t) => {
+                  const { pts } = trackerTrend(t),
+                    m = latestMeasurement(t.id);
+                  const delta = pts.length > 1 ? round(pts[pts.length - 1].value - pts[0].value, 2) : null;
+                  return `<button class="metric-row" data-body-select="${t.id}" aria-pressed="${t === selected}"><span>${escapeHtml(t.name)}</span><span>${m ? fmtTrackerValue(t, m.value) : '—'}</span><span>${delta == null ? '—' : (delta > 0 ? '+' : '') + delta}</span></button>`;
+                })
+                .join('');
+            }
+            if (key !== 'measure' && key !== 'weight')
+              body += `<button class="link-btn log-body" data-body-log="${selected.id}">+ Log ${escapeHtml(selected.name)}</button>`;
+          }
+          if (open && key === 'measure') body += '<button class="btn btn-secondary btn-block" data-body-batch>+ Log measurements</button>';
+          const labsHere = key === 'measure' && labRows().length ? '<div id="bodyLabs"></div>' : '';
+          return `${labsHere}<div class="card card-list body-group"><button class="pref-link" data-body-group="${key}" aria-expanded="${open}"><span class="setting-icon">${STATIC_ICONS[icon]}</span><span>${title}<small>${subtitle}</small></span>${uiIcon(open ? 'chevron-up' : 'chevron-down')}</button>${body}</div>`;
+        })
+        .join('') +
+      '<div class="btn-row body-actions">' +
+      (trackers.length > 1 ? '<button class="link-btn" data-body-all>All trackers</button>' : '') +
+      '<button class="link-btn" data-body-manage>Manage Body ›</button></div>'
+    );
   }
 
-  const noLabs=Object.freeze([]);
-  const labRows=()=>state.labResults||noLabs;
-  function writeLabs(rows){
-    const before=state;
-    state={...before,labResults:rows};
-    if(!save()){state=before;return false;}
+  const noLabs = Object.freeze([]);
+  const labRows = () => state.labResults || noLabs;
+  function writeLabs(rows) {
+    const before = state;
+    state = { ...before, labResults: rows };
+    if (!save()) {
+      state = before;
+      return false;
+    }
     return true;
   }
   function openBatch(importing) {
-    const B=window.FitBody;
-    const unit=Units.lengthUnitLabel();
-    const length=activeTrackers().filter(t=>t.unitKind==='length');
-    const names=[...length.map(t=>t.name),...B.presets.filter(name=>!state.trackers.some(t=>B.key(t.name)===B.key(name)))];
-    const fields=names.map((name,i)=>`<label class="field"><span class="field-label">${escapeHtml(name)}</span><input type="number" min="0.01" step="any" inputmode="decimal" data-measure="${i}" placeholder="—"></label>`);
-    openModal(`<div class="modal-title-row"><h2>${importing?'Import Body data':'Log measurements'}</h2><button class="modal-close" data-action="close-modal">${CLOSE_ICON_SVG}</button></div>
+    const B = window.FitBody;
+    const unit = Units.lengthUnitLabel();
+    const length = activeTrackers().filter((t) => t.unitKind === 'length');
+    const names = [...length.map((t) => t.name), ...B.presets.filter((name) => !state.trackers.some((t) => B.key(t.name) === B.key(name)))];
+    const fields = names.map(
+      (name, i) =>
+        `<label class="field"><span class="field-label">${escapeHtml(name)}</span><input type="number" min="0.01" step="any" inputmode="decimal" data-measure="${i}" placeholder="—"></label>`,
+    );
+    openModal(`<div class="modal-title-row"><h2>${importing ? 'Import Body data' : 'Log measurements'}</h2><button class="modal-close" data-action="close-modal">${CLOSE_ICON_SVG}</button></div>
       <form class="form-card body-batch">
-      ${importing?`<p class="field-hint">Choose a Body measurement or FitLog lab results JSON file. Review additions before saving. Existing results stay intact.</p>
+      ${
+        importing
+          ? `<p class="field-hint">Choose a Body measurement or FitLog lab results JSON file. Review additions before saving. Existing results stay intact.</p>
         <input type="file" accept=".json,application/json" id="measureFile" required>
         <details class="compact-fold"><summary>Measurement format ${CHEVRON_RIGHT_SVG}</summary><p class="field-hint">Use a JSON list with tracker, date, value, unit and optional note. New length trackers can use in or cm. Other trackers must already exist.</p>
-        <pre>[{"tracker":"Waist","date":"2026-01-05","value":32,"unit":"in"}]</pre><button type="button" id="sampleBody" class="link-btn">Download example</button></details>`:
-        `<label class="field"><span class="field-label">Date</span><input id="measureDay" required type="date" value="${todayISO()}" max="${todayISO()}"></label>
+        <pre>[{"tracker":"Waist","date":"2026-01-05","value":32,"unit":"in"}]</pre><button type="button" id="sampleBody" class="link-btn">Download example</button></details>`
+          : `<label class="field"><span class="field-label">Date</span><input id="measureDay" required type="date" value="${todayISO()}" max="${todayISO()}"></label>
         <p class="field-hint">Enter ${unit}. Blank fields stay empty. New measurements become Body trackers.</p>
-        <div class="measure-grid">${fields.slice(0,8).join('')}</div>
+        <div class="measure-grid">${fields.slice(0, 8).join('')}</div>
         <details class="compact-fold"><summary>More measurements ${CHEVRON_RIGHT_SVG}</summary><div class="measure-grid">${fields.slice(8).join('')}</div>
         <label class="field">Custom name<input id="extraMeasure" maxlength="60"></label>
         <label class="field">Value (${unit})<input id="extraValue" type="number" min="0.01" step="any" inputmode="decimal"></label></details>
-        <label class="field">Notes<input id="measureNote" maxlength="200" placeholder="Morning · relaxed"></label>`}
+        <label class="field">Notes<input id="measureNote" maxlength="200" placeholder="Morning · relaxed"></label>`
+      }
         <div id="batchPreview" aria-live="polite"></div><button class="btn btn-primary" id="applyBatch" type="submit">Review measurements</button></form>`);
-    const form=modalSheet().querySelector('.body-batch');
-    const preview=byId('batchPreview'), button=byId('applyBatch');
-    let stage=null,revision=0,source=null;
-    if(importing)button.textContent='Review file';
-    form.oninput=()=>{revision++;form.dataset.dirty='1';stage=null;preview.replaceChildren();button.disabled=false;button.textContent=importing?'Review file':'Review measurements';};
-    if(importing)byId('sampleBody').onclick=()=>downloadJson('body-example.json',JSON.stringify([{tracker:'Waist',date:todayISO(),value:unit==='cm'?81:32,unit}],null,2));
+    const form = modalSheet().querySelector('.body-batch');
+    const preview = byId('batchPreview'),
+      button = byId('applyBatch');
+    let stage = null,
+      revision = 0,
+      source = null;
+    if (importing) button.textContent = 'Review file';
+    form.oninput = () => {
+      revision++;
+      form.dataset.dirty = '1';
+      stage = null;
+      preview.replaceChildren();
+      button.disabled = false;
+      button.textContent = importing ? 'Review file' : 'Review measurements';
+    };
+    if (importing)
+      byId('sampleBody').onclick = () =>
+        downloadJson(
+          'body-example.json',
+          JSON.stringify([{ tracker: 'Waist', date: todayISO(), value: unit === 'cm' ? 81 : 32, unit }], null, 2),
+        );
     function manualRows() {
-      const date=byId('measureDay').value, note=byId('measureNote').value;
-      const rows=[...form.querySelectorAll('[data-measure]')].filter(i=>i.value).map(i=>{
-        const k=Number(i.dataset.measure);
-        return {tracker:names[k],trackerId:length[k]?.id,date,note,unit,value:i.valueAsNumber};
-      });
-      if(byId('extraValue').value)rows.push({tracker:byId('extraMeasure').value,date,note,unit,value:byId('extraValue').valueAsNumber});
+      const date = byId('measureDay').value,
+        note = byId('measureNote').value;
+      const rows = [...form.querySelectorAll('[data-measure]')]
+        .filter((i) => i.value)
+        .map((i) => {
+          const k = Number(i.dataset.measure);
+          return { tracker: names[k], trackerId: length[k]?.id, date, note, unit, value: i.valueAsNumber };
+        });
+      if (byId('extraValue').value)
+        rows.push({ tracker: byId('extraMeasure').value, date, note, unit, value: byId('extraValue').valueAsNumber });
       return rows;
     }
-    form.onsubmit=async ev=>{
+    form.onsubmit = async (ev) => {
       ev.preventDefault();
       if (!stage) {
-        const token=revision;
+        const token = revision;
         try {
           if (importing && byId('measureFile').files[0].size > MAX_IMPORT_BYTES) throw Error('Use a Body file under 25 MB.');
-          const rows=importing?JSON.parse(await byId('measureFile').files[0].text()):manualRows();
-          if(token!==revision||!form.isConnected)return;
-          if(importing&&rows?.format===window.FitLabs.format){
-            const next=window.FitLabs.stage(rows,labRows(),todayISO());
-            preview.innerHTML=labUI.preview(next);
-            if(next.additions.length){
-              stage={labs:true,additions:next.additions};source=state;
-              button.textContent='Save '+plural(next.additions.length,'lab result');
-            }else{
+          const rows = importing ? JSON.parse(await byId('measureFile').files[0].text()) : manualRows();
+          if (token !== revision || !form.isConnected) return;
+          if (importing && rows?.format === window.FitLabs.format) {
+            const next = window.FitLabs.stage(rows, labRows(), todayISO());
+            preview.innerHTML = labUI.preview(next);
+            if (next.additions.length) {
+              stage = { labs: true, additions: next.additions };
+              source = state;
+              button.textContent = 'Save ' + plural(next.additions.length, 'lab result');
+            } else {
               delete form.dataset.dirty;
-              button.disabled=true;button.textContent='No new results';
+              button.disabled = true;
+              button.textContent = 'No new results';
             }
-            modalSheet().scrollTop=0;
+            modalSheet().scrollTop = 0;
             return;
           }
-          const next=B.stage(rows,state,{id:genId,validDate:d=>FitBackup.validDate(d,todayISO()) && d<=todayISO(),check:measurementError,kgPerLb:LB_PER_KG});
-          const {trackers,additions,skipped}=next;
-          const namesById=new Map(trackers.map(t=>[t.id,t]));
-          const fresh=new Set(trackers.slice(state.trackers.length).map(t=>t.id));
-          const log=additions.map(m=>{const t=namesById.get(m.trackerId);return `<li>${m.date} · ${escapeHtml(t.name)} · ${fmtTrackerValue(t,m.value)}${fresh.has(t.id)?' (new tracker)':''}</li>`;});
-          const skip=skipped.map(m=>`<li>${m.date} · ${escapeHtml(m.name)} · ${m.reason}</li>`);
-          preview.innerHTML=`<b>${additions.length} to add · ${skipped.length} skipped</b><ul>${[...log,...skip].join('')}</ul>`;
-          if(additions.length){source=state;stage=next;button.textContent='Save '+plural(additions.length,'measurement');}
-          button.scrollIntoView({block:'nearest'});
-        } catch(err){preview.textContent=err instanceof SyntaxError?'Check the JSON file format.':err.message;}
+          const next = B.stage(rows, state, {
+            id: genId,
+            validDate: (d) => FitBackup.validDate(d, todayISO()) && d <= todayISO(),
+            check: measurementError,
+            kgPerLb: LB_PER_KG,
+          });
+          const { trackers, additions, skipped } = next;
+          const namesById = new Map(trackers.map((t) => [t.id, t]));
+          const fresh = new Set(trackers.slice(state.trackers.length).map((t) => t.id));
+          const log = additions.map((m) => {
+            const t = namesById.get(m.trackerId);
+            return `<li>${m.date} · ${escapeHtml(t.name)} · ${fmtTrackerValue(t, m.value)}${fresh.has(t.id) ? ' (new tracker)' : ''}</li>`;
+          });
+          const skip = skipped.map((m) => `<li>${m.date} · ${escapeHtml(m.name)} · ${m.reason}</li>`);
+          preview.innerHTML = `<b>${additions.length} to add · ${skipped.length} skipped</b><ul>${[...log, ...skip].join('')}</ul>`;
+          if (additions.length) {
+            source = state;
+            stage = next;
+            button.textContent = 'Save ' + plural(additions.length, 'measurement');
+          }
+          button.scrollIntoView({ block: 'nearest' });
+        } catch (err) {
+          preview.textContent = err instanceof SyntaxError ? 'Check the JSON file format.' : err.message;
+        }
         return;
       }
       if (source !== state) {
-        form.oninput();preview.textContent='Your data changed. Review these measurements again.';return;
-      }
-      if(stage.labs){
-        if(!writeLabs([...labRows(),...stage.additions]))return;
-        delete form.dataset.dirty;
-        closeModal();labUI.visit();
-        toast('Saved '+plural(stage.additions.length,'lab result'));
+        form.oninput();
+        preview.textContent = 'Your data changed. Review these measurements again.';
         return;
       }
-      const previous=state;
-      state={...state,measurements:[...state.measurements,...stage.additions],trackers:stage.trackers.map(t=>({...t})),exercises:state.exercises.map(e=>({...e}))};
-      for(const t of state.trackers) if(t.goal!=null && t.baseline==null && stage.additions.some(m=>m.trackerId===t.id)) {
-        t.baseline=previous.measurements.filter(m=>m.trackerId===t.id).sort((a,b)=>b.date.localeCompare(a.date))[0]?.value ??
-          stage.additions.filter(m=>m.trackerId===t.id).sort((a,b)=>a.date.localeCompare(b.date))[0].value;
+      if (stage.labs) {
+        if (!writeLabs([...labRows(), ...stage.additions])) return;
+        delete form.dataset.dirty;
+        closeModal();
+        labUI.visit();
+        toast('Saved ' + plural(stage.additions.length, 'lab result'));
+        return;
       }
-      if(stage.additions.some(m=>m.trackerId===BODY_WEIGHT_TRACKER_ID))recomputeStandardGoals();
-      if(!save()){state=previous;return;}
+      const previous = state;
+      state = {
+        ...state,
+        measurements: [...state.measurements, ...stage.additions],
+        trackers: stage.trackers.map((t) => ({ ...t })),
+        exercises: state.exercises.map((e) => ({ ...e })),
+      };
+      for (const t of state.trackers)
+        if (t.goal != null && t.baseline == null && stage.additions.some((m) => m.trackerId === t.id)) {
+          t.baseline =
+            previous.measurements.filter((m) => m.trackerId === t.id).sort((a, b) => b.date.localeCompare(a.date))[0]?.value ??
+            stage.additions.filter((m) => m.trackerId === t.id).sort((a, b) => a.date.localeCompare(b.date))[0].value;
+        }
+      if (stage.additions.some((m) => m.trackerId === BODY_WEIGHT_TRACKER_ID)) recomputeStandardGoals();
+      if (!save()) {
+        state = previous;
+        return;
+      }
       delete form.dataset.dirty;
-      closeModal();renderAll();toast('Saved '+plural(stage.additions.length,'measurement'));
+      closeModal();
+      renderAll();
+      toast('Saved ' + plural(stage.additions.length, 'measurement'));
     };
   }
 
@@ -5719,8 +6147,9 @@
     });
     document.getElementById('tidyApplyBtn').addEventListener('click', () => {
       const chosen = items.filter((c, i) => on.has(i));
-      if (chosen.some(item=>pendingSession(item.ex.id))) {
-        toast('Finish the pending session before reorganizing that lift.');return;
+      if (chosen.some((item) => pendingSession(item.ex.id))) {
+        toast('Finish the pending session before reorganizing that lift.');
+        return;
       }
       if (!applyTidy(chosen)) return;
       closeModal(); renderAll(); toast(`Tidied up ${chosen.length}`, { label: 'Undo', run: undoTidy });
@@ -6259,9 +6688,9 @@
     // A small list opens fully; a long one starts with just Pinned open so
     // the group headers (with counts) are what you scan.
     const totalActive = state.exercises.filter((e) => !e.archived && !isDailyEx(e)).length;
-    const tools=wrap.parentElement.querySelector('.manage-tools');
-    if (totalActive && tools.previousElementSibling!==wrap) wrap.after(tools);
-    else if (!totalActive && tools.nextElementSibling!==wrap) wrap.before(tools);
+    const tools = wrap.parentElement.querySelector('.manage-tools');
+    if (totalActive && tools.previousElementSibling !== wrap) wrap.after(tools);
+    else if (!totalActive && tools.nextElementSibling !== wrap) wrap.before(tools);
     const filtering = !!q || manageEx.filter !== 'all';
     const isOpen = (key) => {
       if (filtering) return true;
@@ -6647,7 +7076,8 @@
     if (!draft || draft.kind !== ex.kind) return;
     const work = host.querySelector('.work-sets');
     const coach = !!host.querySelector('.lift-session');
-    if (coach && (draft.session || draft.light)) host.querySelector('.lift-session').value = draft.session || (showPlan(ex)?'light':'practice');
+    if (coach && (draft.session || draft.light))
+      host.querySelector('.lift-session').value = draft.session || (showPlan(ex) ? 'light' : 'practice');
     if (draft.session) work.dataset.session = draft.session;
     if (draft.raised) work.dataset.raised = draft.raised;
     if (draft.dismissed) work.dataset.dismissed = draft.dismissed;
@@ -6892,7 +7322,7 @@
           ${itemIconHtml('dumbbell')}
           <div class="glance-main">
             <div class="glance-line">
-              <span class="glance-name">Activity goal</span>
+              <span class="glance-name">Workout goal</span>
               <span class="glance-value">${value}</span>
             </div>
             <div class="meter meter-sm"><div class="meter-fill${done ? ' is-complete' : ''}" style="--fill:${round(share * 100, 1)}%"></div></div>
@@ -6965,8 +7395,8 @@
     document.getElementById('logForm').hidden = true;
     document.getElementById('logExercisePicker').hidden = true;
     document.getElementById('logSwitchCard').hidden = true;
-    byId('addLabReading').hidden=allOff||logCategory!=='measurements'||!labRows().length;
-    byId('logMultiple').hidden=allOff || logCategory!=='measurements';
+    byId('addLabReading').hidden = allOff || logCategory !== 'measurements' || !labRows().length;
+    byId('logMultiple').hidden = allOff || logCategory !== 'measurements';
     document.getElementById('logMeasurementForm').hidden = allOff || logCategory !== 'measurements';
     document.getElementById('logTrackerChipsWrap').hidden = allOff || logCategory !== 'measurements' || activeTrackers().length === 0;
     document.getElementById('logWaterPanel').hidden = allOff || logCategory !== 'water';
@@ -7369,22 +7799,30 @@
   }
 
   function logGoalLink() {
-    if (logCategory==='water') {
-      const {total,pct}=waterProgressPct(todayISO());
-      const goal=state.water.goalMl;
-      const value=waterShown(total);
-      const status=!goal?'No daily goal':total>=goal?'Goal reached':fmtVolume(goal-total)+' left';
-      return {html:glanceHtml({eyebrow:'Today',value,
-        unit:goal?'of '+fmtVolume(goal):Units.volumeUnitLabel(),
-        row2:(goal?glanceMeter(pct,total>=goal?' is-complete':''):'')+'<span class="lg-tx">'+status+'</span>',
-        action:goal?'Edit goal':'Set goal'}),link:openWaterGoalSheet};
+    if (logCategory === 'water') {
+      const { total, pct } = waterProgressPct(todayISO());
+      const goal = state.water.goalMl;
+      const value = waterShown(total);
+      const status = !goal ? 'No daily goal' : total >= goal ? 'Goal reached' : fmtVolume(goal - total) + ' left';
+      return {
+        html: glanceHtml({
+          eyebrow: 'Today',
+          value,
+          unit: goal ? 'of ' + fmtVolume(goal) : Units.volumeUnitLabel(),
+          row2: (goal ? glanceMeter(pct, total >= goal ? ' is-complete' : '') : '') + '<span class="lg-tx">' + status + '</span>',
+          action: goal ? 'Edit goal' : 'Set goal',
+        }),
+        link: openWaterGoalSheet,
+      };
     }
-    const t=trackerById(byId('logTracker').value);
+    const t = trackerById(byId('logTracker').value);
     if (!t) return null;
-    const last=latestMeasurement(t.id);
-    const value=last ? fmtTrackerValue(t,last.value)+' · '+relDay(last.date) : 'No readings yet';
-    return {html:`<div class="lg-r1"><span class="muted-text">${value}</span><button type="button" class="link-btn" data-glance-link>${t.goal!=null?'Edit':'Set'} goal</button></div>`,
-      link:()=>openTrackerForm(t.id,{goalOnly:true})};
+    const last = latestMeasurement(t.id);
+    const value = last ? fmtTrackerValue(t, last.value) + ' · ' + relDay(last.date) : 'No readings yet';
+    return {
+      html: `<div class="lg-r1"><span class="muted-text">${value}</span><button type="button" class="link-btn" data-glance-link>${t.goal != null ? 'Edit' : 'Set'} goal</button></div>`,
+      link: () => openTrackerForm(t.id, { goalOnly: true }),
+    };
   }
   function foodGlance() {
     const eaten = foodTotalsForDate(todayISO()).calories || 0;
@@ -7659,10 +8097,21 @@
     const note = document.getElementById('logNote').value.trim();
     // Add sets to the same session. Keep light practice separate from main work.
     const light = fields.training ? fields.training === 'light' : canBeLight(ex) && isOn(document.getElementById('logLightSwitch'));
-    const sameDay = Array.isArray(fields.sets) ? state.entries.filter((e) => e.exerciseId === ex.id && e.date === date
-      && e.training === fields.training && !!e.light===!!light && Array.isArray(e.sets) && e.sets.length).pop() : null;
+    const sameDay = Array.isArray(fields.sets)
+      ? state.entries
+          .filter(
+            (e) =>
+              e.exerciseId === ex.id &&
+              e.date === date &&
+              e.training === fields.training &&
+              !!e.light === !!light &&
+              Array.isArray(e.sets) &&
+              e.sets.length,
+          )
+          .pop()
+      : null;
     let message = 'Entry saved';
-    const originalEntries=state.entries;
+    const originalEntries = state.entries;
     if (sameDay) {
       const hasPrimary = sameDay.sets.some((st) => !st.warmup && st.primary);
       const sets = sameDay.sets.concat(fields.sets.map((st) => (hasPrimary && st.primary ? Object.assign({}, st, { primary: undefined }) : st)));
@@ -7673,7 +8122,10 @@
     } else {
       state.entries = [...originalEntries, Object.assign({ id: genId('en'), exerciseId: ex.id, date, note: note || null }, fields, light ? { light: true } : {})];
     }
-    if (!save()) {state.entries=originalEntries;return;}
+    if (!save()) {
+      state.entries = originalEntries;
+      return;
+    }
     toast(message);
     setDrafts.delete(ex.id);
     document.getElementById('logNote').value = '';
@@ -7705,7 +8157,8 @@
     const dayEntries = state.entries.filter((e) => e.date === dateIso);
     const workout = domainTracked('workout') && dayEntries.some((e) => !isDailyEntry(e));
     const daily = domainTracked('daily') && dayEntries.some(isDailyEntry);
-    const body = domainTracked('measurements') && (state.measurements.some(m=>m.date===dateIso)||labRows().some(r=>r.date===dateIso));
+    const body =
+      domainTracked('measurements') && (state.measurements.some((m) => m.date === dateIso) || labRows().some((r) => r.date === dateIso));
     const waterHit = domainTracked('water') && !!(state.water.goalMl && waterTotalForDate(dateIso) >= state.water.goalMl);
     const food = domainTracked('food') && state.food.entries.some((e) => e.date === dateIso);
     return { workout, daily, body, waterHit, food };
@@ -7727,7 +8180,10 @@
     if (goal) Object.entries(waterByDate()).forEach(([d, ml]) => { if (ml >= goal) dates.water.add(d); });
     const out = {};
     Object.entries(dates).forEach(([area, set]) => {
-      if (area==='workout') {out[area]=workoutWeeks();return;}
+      if (area === 'workout') {
+        out[area] = workoutWeeks();
+        return;
+      }
       const unit = (area === 'measurements' && C.loggingRhythm([...set]) === 'week') ? 'week' : 'day';
       out[area] = { unit, current: unit === 'week' ? C.computeWeekStreak(set, todayISO()) : C.computeStreak(set, todayISO()), best: C.longestStreak(set, unit) };
     });
@@ -7994,7 +8450,7 @@
         .filter((m) => !historySelectedDate || m.date === historySelectedDate)
         .slice()
         .sort((a, b) => (b.date + b.id).localeCompare(a.date + a.id));
-      setHistoryEmpty(list.length===0&&!labRows().some(r=>!historySelectedDate||r.date===historySelectedDate));
+      setHistoryEmpty(list.length === 0 && !labRows().some((r) => !historySelectedDate || r.date === historySelectedDate));
       wrap.innerHTML = list.map((m) => measurementRowHtml(m)).join('');
       labUI.history(wrap,historySelectedDate);
       wireMeasurementRowClicks(wrap);
@@ -8058,7 +8514,7 @@
         <label class="field"><span class="field-label">Date</span><input type="date" id="editEntryDate" value="${entry.date}" /></label>
         <div id="editEntryFields"></div>
         <label class="field"><span class="field-label">Note</span><input type="text" id="editEntryNote" value="${entry.note ? escapeHtml(entry.note) : ''}" maxlength="200" /></label>
-        ${canBeLight(ex) && ex.kind!=='weight' && !entry.training ? `<div class="setting-row"><span>Light session <span class="muted-text">(not a working day: left out of the trend and tips)</span></span>${switchHtml('id="editEntryLightSwitch"', 'Light session', entry.light)}</div>` : ''}
+        ${canBeLight(ex) && ex.kind !== 'weight' && !entry.training ? `<div class="setting-row"><span>Light session <span class="muted-text">(not a working day: left out of the trend and tips)</span></span>${switchHtml('id="editEntryLightSwitch"', 'Light session', entry.light)}</div>` : ''}
         <div class="btn-row">
           <button class="btn btn-primary btn-block" id="saveEntryBtn">Save changes</button>
         </div>
@@ -8083,7 +8539,7 @@
       entry.date = newDate;
       entry.note = document.getElementById('editEntryNote').value.trim() || null;
       if (manualKey(fields.training)) {
-        if (fields.training==='practice') fields.light=true;
+        if (fields.training === 'practice') fields.light = true;
         else delete entry.light;
         delete fields.training;
       }
@@ -8896,17 +9352,31 @@
         const noun = nounOf(selectedKind);
         const entryCount = entriesFor(exId).length;
         const body = entryCount
-          ? `${pendingSession(exId)?'The unfinished draft will also be deleted. ':''}This permanently deletes "${ex.name}" and its ${entryCount} logged entr${entryCount === 1 ? 'y' : 'ies'}. This can't be undone.`
+          ? `${pendingSession(exId) ? 'The unfinished draft will also be deleted. ' : ''}This permanently deletes "${ex.name}" and its ${entryCount} logged entr${entryCount === 1 ? 'y' : 'ies'}. This can't be undone.`
           : `This ${noun} has no logged entries. This can't be undone.`;
-        confirmDialog(`Delete ${noun} permanently?`, body, 'Delete', () => {
-          const old = state;
-          state = {...old, exercises:old.exercises.filter(e=>e.id!==exId), entries:old.entries.filter(e=>e.exerciseId!==exId)};
-          if (old.pendingLifts) state.pendingLifts = old.pendingLifts.filter(p=>p.exerciseId!==exId);
-          if (!save()) {state = old; return;}
-          if (byId('logDynamicFields').dataset.exercise===exId) byId('logDynamicFields').dataset.exercise='';
-          setDrafts.delete(exId);
-          toast(`${capital(noun)} deleted`); renderAll();
-        }, true);
+        confirmDialog(
+          `Delete ${noun} permanently?`,
+          body,
+          'Delete',
+          () => {
+            const old = state;
+            state = {
+              ...old,
+              exercises: old.exercises.filter((e) => e.id !== exId),
+              entries: old.entries.filter((e) => e.exerciseId !== exId),
+            };
+            if (old.pendingLifts) state.pendingLifts = old.pendingLifts.filter((p) => p.exerciseId !== exId);
+            if (!save()) {
+              state = old;
+              return;
+            }
+            if (byId('logDynamicFields').dataset.exercise === exId) byId('logDynamicFields').dataset.exercise = '';
+            setDrafts.delete(exId);
+            toast(`${capital(noun)} deleted`);
+            renderAll();
+          },
+          true,
+        );
       });
     }
   }
@@ -8959,8 +9429,8 @@
       if (!newDate) return;
       const newValue = tracker ? fieldCanon(document.getElementById('editMeasurementValue'), (v) => trackerCanonicalFromDisplay(tracker, v)) : raw;
       // Preserve an existing zero on legacy rating entries when only the date or note changes.
-      const legacyZero=tracker.unitKind==='rating'&&m.value===0&&newValue===0;
-      const valueError = legacyZero?null:measurementError(tracker, newValue);
+      const legacyZero = tracker.unitKind === 'rating' && m.value === 0 && newValue === 0;
+      const valueError = legacyZero ? null : measurementError(tracker, newValue);
       if (valueError) { toast(valueError); return; }
       m.date = newDate;
       m.value = newValue;
@@ -9054,9 +9524,9 @@
   }
 
   function openTrackerDetail(trackerId, back) {
-    if(trackerId===BODY_WEIGHT_TRACKER_ID && domainTracked('measurements') && activeTrackers().some(t=>t.id===trackerId)){
-      if(!modalRoot().hidden)closeModal();
-      goCharts('Body',null,trackerById(trackerId));
+    if (trackerId === BODY_WEIGHT_TRACKER_ID && domainTracked('measurements') && activeTrackers().some((t) => t.id === trackerId)) {
+      if (!modalRoot().hidden) closeModal();
+      goCharts('Body', null, trackerById(trackerId));
       return;
     }
     itemBack = back || null;
@@ -9542,7 +10012,7 @@
     Object.entries(homeSwitches).forEach(([id, key]) => document.getElementById(id).setAttribute('aria-checked', String(homeSectionOn(key))));
   }
 
-  let settingsPage='';
+  let settingsPage = '';
   const settingsGroups = [
     ['Training', [
       ['lifting','workout','Lifting & progression',''],
@@ -9557,167 +10027,225 @@
       ['backup','download','Backup & restore','Export, import or erase data'],
       ['info','gauge','About the numbers','Formulas and references']]]
   ];
-  const byId=id=>document.getElementById(id);
+  const byId = (id) => document.getElementById(id);
   function parkPreferences() {
-    const page=modalSheet().querySelector('[data-settings-page]');
+    const page = modalSheet().querySelector('[data-settings-page]');
     if (!page) return false;
-    page.hidden=true;
+    page.hidden = true;
     byId('view-settings').append(page);
     return true;
   }
   function showSettingsPage(id) {
-    if (!id) {if(settingsPage) closeModal();return;}
-    if (id==='week') { weeklyPreferences();return; }
-    const page=document.querySelector('[data-settings-page="'+id+'"]');
-    const title=settingsGroups.flatMap(g=>g[1]).find(g=>g[0]===id)[2];
-    openModal(`<div class="modal-title-row"><h2>${escapeHtml(title)}</h2><button type="button" class="modal-close" data-action="close-modal">${CLOSE_ICON_SVG}</button></div>`);
-    settingsPage=id;
-    page.hidden=false;
+    if (!id) {
+      if (settingsPage) closeModal();
+      return;
+    }
+    if (id === 'week') {
+      weeklyPreferences();
+      return;
+    }
+    const page = document.querySelector('[data-settings-page="' + id + '"]');
+    const title = settingsGroups.flatMap((g) => g[1]).find((g) => g[0] === id)[2];
+    openModal(
+      `<div class="modal-title-row"><h2>${escapeHtml(title)}</h2><button type="button" class="modal-close" data-action="close-modal">${CLOSE_ICON_SVG}</button></div>`,
+    );
+    settingsPage = id;
+    page.hidden = false;
     modalSheet().append(page);
-    if(id==='layout')buildOrder();
+    if (id === 'layout') buildOrder();
     renderSettings();
-    modalSheet().scrollTop=0;
+    modalSheet().scrollTop = 0;
   }
   function settingsCaptions() {
-    const s=state.settings;
-    const w=workoutWeeks();
-    byId('subtitle-week').textContent=plural(w.goal,'day')+' a week · '+weekSources[workoutSource()];
-    byId('subtitle-lifting').textContent=!s.trackWorkout?'Off':(s.showSuggestions?'Next session tips on':'Tips off')+' · RPE '+(s.showRpe?'on':'off');
-    byId('subtitle-profile').textContent=[s.weightUnit,s.distanceUnit,s.lengthUnit,Units.volumeUnitLabel()].join(', ');
+    const s = state.settings;
+    const w = workoutWeeks();
+    byId('subtitle-week').textContent = plural(w.goal, 'day') + ' a week · ' + weekSources[workoutSource()];
+    byId('subtitle-lifting').textContent = !s.trackWorkout
+      ? 'Off'
+      : (s.showSuggestions ? 'Next session tips on' : 'Tips off') + ' · RPE ' + (s.showRpe ? 'on' : 'off');
+    byId('subtitle-profile').textContent = [s.weightUnit, s.distanceUnit, s.lengthUnit, Units.volumeUnitLabel()].join(', ');
   }
   function buildSettings() {
-    const root=byId('view-settings');
-    const existing=[...root.children];
-    const theme=root.querySelector('.theme-card-wrap');
-    const index=document.createElement('div');
-    index.className='pref-page';index.dataset.settingsPage='';
-    root.append(index);index.append(theme.previousElementSibling,theme);
-    const parts={};
-    for(const [section,groups] of settingsGroups) {
-      const h=document.createElement('h2');h.textContent=section;index.append(h);
-      const links=document.createElement('div');links.className='card card-list';index.append(links);
-      for(const [id,icon,title,sub] of groups) {
-        const link=document.createElement('button');
-        link.className='pref-link';link.type='button';link.dataset.pref=id;
-        link.innerHTML=`<span class="setting-icon">${STATIC_ICONS[icon]||itemIconSvg(icon)}</span><span>${escapeHtml(title)}<small id="subtitle-${id}">${sub}</small></span>${CHEVRON_RIGHT_SVG}`;
+    const root = byId('view-settings');
+    const existing = [...root.children];
+    const theme = root.querySelector('.theme-card-wrap');
+    const index = document.createElement('div');
+    index.className = 'pref-page';
+    index.dataset.settingsPage = '';
+    root.append(index);
+    index.append(theme.previousElementSibling, theme);
+    const parts = {};
+    for (const [section, groups] of settingsGroups) {
+      const h = document.createElement('h2');
+      h.textContent = section;
+      index.append(h);
+      const links = document.createElement('div');
+      links.className = 'card card-list';
+      index.append(links);
+      for (const [id, icon, title, sub] of groups) {
+        const link = document.createElement('button');
+        link.className = 'pref-link';
+        link.type = 'button';
+        link.dataset.pref = id;
+        link.innerHTML = `<span class="setting-icon">${STATIC_ICONS[icon] || itemIconSvg(icon)}</span><span>${escapeHtml(title)}<small id="subtitle-${id}">${sub}</small></span>${CHEVRON_RIGHT_SVG}`;
         links.append(link);
-        link.setAttribute('aria-haspopup','dialog');
-        if(id==='info') {
+        link.setAttribute('aria-haspopup', 'dialog');
+        if (id === 'info') {
           byId('aboutNumbersBtn').removeAttribute('id');
-          link.id='aboutNumbersBtn';continue;
+          link.id = 'aboutNumbersBtn';
+          continue;
         }
-        link.onclick=()=>showSettingsPage(id);
-        if(id==='week')continue;
-        const page=document.createElement('div');page.className='pref-page';page.hidden=true;
-        page.dataset.settingsPage=id;
-        root.append(page);parts[id]=page;
+        link.onclick = () => showSettingsPage(id);
+        if (id === 'week') continue;
+        const page = document.createElement('div');
+        page.className = 'pref-page';
+        page.hidden = true;
+        page.dataset.settingsPage = id;
+        root.append(page);
+        parts[id] = page;
       }
     }
-    function relocate(id,ids) {
-      const group=document.createElement('div');group.className='card card-list';parts[id].append(group);
-      ids.forEach(key=>group.append(byId(key+'Switch').closest('.setting-row')));
+    function relocate(id, ids) {
+      const group = document.createElement('div');
+      group.className = 'card card-list';
+      parts[id].append(group);
+      ids.forEach((key) => group.append(byId(key + 'Switch').closest('.setting-row')));
     }
-    relocate('lifting',['trackWorkout','showSuggestions','showRpe','showStrengthLevel']);
-    relocate('cardio',['trackCardio','showPaceLevel']);
-    relocate('areas',['trackHabits','dailyWorkoutGoal','trackMeasurements','trackWater','trackFood','showMacroGuidance']);
-    relocate('insights',['showChartTables','showMuscleSets','showRecovery','showWeightInsights','showSleepInsights']);
+    relocate('lifting', ['trackWorkout', 'showSuggestions', 'showRpe', 'showStrengthLevel']);
+    relocate('cardio', ['trackCardio', 'showPaceLevel']);
+    relocate('areas', ['trackHabits', 'dailyWorkoutGoal', 'trackMeasurements', 'trackWater', 'trackFood', 'showMacroGuidance']);
+    relocate('insights', ['showChartTables', 'showMuscleSets', 'showRecovery', 'showWeightInsights', 'showSleepInsights']);
     // Keep tracking switches in reach without a second navigation level.
-    for (const id of ['trackCardioSwitch','trackWorkoutSwitch']) {
-      const row=byId(id).closest('.setting-row').cloneNode(true);
-      const sw=row.querySelector('.switch');
-      sw.removeAttribute('id');sw.dataset.mirror=id;
-      sw.onclick=()=>byId(id).click();
+    for (const id of ['trackCardioSwitch', 'trackWorkoutSwitch']) {
+      const row = byId(id).closest('.setting-row').cloneNode(true);
+      const sw = row.querySelector('.switch');
+      sw.removeAttribute('id');
+      sw.dataset.mirror = id;
+      sw.onclick = () => byId(id).click();
       parts.areas.firstElementChild.prepend(row);
     }
-    const tables=byId('showChartTablesSwitch').parentElement.firstElementChild;
-    tables.className='setting-row-label';
-    tables.innerHTML='<span class="setting-icon">'+STATIC_ICONS.table+'</span><span>Tables under charts<span class="muted-text">Add a table option to each chart</span></span>';
-    for(const row of root.querySelectorAll('.pref-page .setting-row.is-sub'))row.classList.remove('is-sub');
-    parts.layout.innerHTML+='<p class="muted-text">Drag the handle to reorder. Hide a section without turning off tracking.</p><h3>Always first</h3><div class="card card-list"><div class="pref-link"><span class="setting-icon">'+STATIC_ICONS.calendar+'</span><span>Streak<small>Tap to see what counted</small></span></div></div><h3>Sections</h3><div class="card card-list" id="orderRows"></div><div class="btn-row"><button class="btn btn-secondary" id="resetOrder">Reset order</button><button class="btn btn-primary grow" id="saveOrder">Save layout</button></div>';
-    const grip='<svg width="16" height="22" viewBox="0 0 16 22" fill="currentColor" aria-hidden="true">'+[4,11,18].map(y=>`<circle cx="5" cy="${y}" r="1.7"/><circle cx="11" cy="${y}" r="1.7"/>`).join('')+'</svg>';
-    for(const [id,k] of Object.entries(homeSwitches)) {
-      const row=byId(id).closest('.setting-row');
-      row.removeAttribute('data-sub-of');row.className='order-row';row.dataset.block=k;
-      row.querySelector('.setting-row-label>span:last-child').textContent=homeBlocks[k][0];
-      row.insertAdjacentHTML('afterbegin',`<button class="drag-home" type="button" aria-label="Move ${homeBlocks[k][0]} with up or down arrows">${grip}</button>`);
+    const tables = byId('showChartTablesSwitch').parentElement.firstElementChild;
+    tables.className = 'setting-row-label';
+    tables.innerHTML =
+      '<span class="setting-icon">' +
+      STATIC_ICONS.table +
+      '</span><span>Tables under charts<span class="muted-text">Add a table option to each chart</span></span>';
+    for (const row of root.querySelectorAll('.pref-page .setting-row.is-sub')) row.classList.remove('is-sub');
+    parts.layout.innerHTML +=
+      '<p class="muted-text">Drag the handle to reorder. Hide a section without turning off tracking.</p><h3>Always first</h3><div class="card card-list"><div class="pref-link"><span class="setting-icon">' +
+      STATIC_ICONS.calendar +
+      '</span><span>Streak<small>Tap to see what counted</small></span></div></div><h3>Sections</h3><div class="card card-list" id="orderRows"></div><div class="btn-row"><button class="btn btn-secondary" id="resetOrder">Reset order</button><button class="btn btn-primary grow" id="saveOrder">Save layout</button></div>';
+    const grip =
+      '<svg width="16" height="22" viewBox="0 0 16 22" fill="currentColor" aria-hidden="true">' +
+      [4, 11, 18].map((y) => `<circle cx="5" cy="${y}" r="1.7"/><circle cx="11" cy="${y}" r="1.7"/>`).join('') +
+      '</svg>';
+    for (const [id, k] of Object.entries(homeSwitches)) {
+      const row = byId(id).closest('.setting-row');
+      row.removeAttribute('data-sub-of');
+      row.className = 'order-row';
+      row.dataset.block = k;
+      row.querySelector('.setting-row-label>span:last-child').textContent = homeBlocks[k][0];
+      row.insertAdjacentHTML(
+        'afterbegin',
+        `<button class="drag-home" type="button" aria-label="Move ${homeBlocks[k][0]} with up or down arrows">${grip}</button>`,
+      );
       byId('orderRows').append(row);
     }
     wireOrder();
-    for(const row of root.querySelectorAll('.pref-page .setting-row')) {
-      const sw=row.querySelector(':scope > .switch');
-      if (!sw)continue;
+    for (const row of root.querySelectorAll('.pref-page .setting-row')) {
+      const sw = row.querySelector(':scope > .switch');
+      if (!sw) continue;
       row.classList.add('toggle-control');
-      row.addEventListener('click',e=>{if(!e.target.closest('button,input,a,select'))sw.click();});
+      row.addEventListener('click', (e) => {
+        if (!e.target.closest('button,input,a,select')) sw.click();
+      });
     }
-    const profile=byId('profileList'),units=byId('weightUnitSegmented').closest('.card');
-    parts.profile.append(profile.previousElementSibling,profile,profile.nextElementSibling,units.previousElementSibling,units);
-    const backup=byId('exportBtn').closest('.card'),danger=byId('eraseAllBtn').closest('.card');
-    parts.backup.append(backup,danger.previousElementSibling,danger);
-    for (const node of existing) if (node.parentNode===root && !node.matches('.modal-title-row')) node.remove();
+    const profile = byId('profileList'),
+      units = byId('weightUnitSegmented').closest('.card');
+    parts.profile.append(profile.previousElementSibling, profile, profile.nextElementSibling, units.previousElementSibling, units);
+    const backup = byId('exportBtn').closest('.card'),
+      danger = byId('eraseAllBtn').closest('.card');
+    parts.backup.append(backup, danger.previousElementSibling, danger);
+    for (const node of existing) if (node.parentNode === root && !node.matches('.modal-title-row')) node.remove();
   }
 
-  function buildOrder(order=homeOrder()) {
-    const rows=byId('orderRows');
-    for(const k of order) rows.append(rows.querySelector('[data-block="'+k+'"]'));
+  function buildOrder(order = homeOrder()) {
+    const rows = byId('orderRows');
+    for (const k of order) rows.append(rows.querySelector('[data-block="' + k + '"]'));
   }
   function wireOrder() {
-    const rows=byId('orderRows');
-    const order=()=>[...rows.children].map(r=>r.dataset.block);
-    let drag=null;
-    rows.onpointerdown=e=>{
-      const handle=e.target.closest('.drag-home');
-      if (!handle || drag || e.button!==0) return;
-      const row=handle.parentElement;
-      const rect=row.getBoundingClientRect();
+    const rows = byId('orderRows');
+    const order = () => [...rows.children].map((r) => r.dataset.block);
+    let drag = null;
+    rows.onpointerdown = (e) => {
+      const handle = e.target.closest('.drag-home');
+      if (!handle || drag || e.button !== 0) return;
+      const row = handle.parentElement;
+      const rect = row.getBoundingClientRect();
       // Keep the actual controls in place. A non-interactive copy follows the pointer.
-      const ghost=row.cloneNode(true);
-      ghost.querySelectorAll('[id]').forEach(n=>n.removeAttribute('id'));
+      const ghost = row.cloneNode(true);
+      ghost.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));
       ghost.classList.add('drag-copy');
-      ghost.inert=true;
-      ghost.setAttribute('aria-hidden','true');
+      ghost.inert = true;
+      ghost.setAttribute('aria-hidden', 'true');
       document.body.append(ghost);
-      drag={row,origin:order(),id:e.pointerId,ghost,rect,offset:e.clientY-rect.top};
+      drag = { row, origin: order(), id: e.pointerId, ghost, rect, offset: e.clientY - rect.top };
       moveCopy(e.clientY);
-      rows.setPointerCapture(e.pointerId);row.classList.add('moving');
+      rows.setPointerCapture(e.pointerId);
+      row.classList.add('is-dragging');
     };
     function moveCopy(y) {
-      const {ghost,rect,offset}=drag;
-      const frame={width:rect.width+'px',height:rect.height+'px',transform:'translate('+rect.left+'px,'+(y-offset)+'px)'};
+      const { ghost, rect, offset } = drag;
+      const frame = {
+        width: rect.width + 'px',
+        height: rect.height + 'px',
+        transform: 'translate(' + rect.left + 'px,' + (y - offset) + 'px)',
+      };
       drag.effect?.cancel();
-      drag.effect=ghost.animate([frame,frame],{duration:1,fill:'both'});
+      drag.effect = ghost.animate([frame, frame], { duration: 1, fill: 'both' });
     }
-    rows.onpointermove=e=>{
-      if (drag?.id!==e.pointerId) return;
+    rows.onpointermove = (e) => {
+      if (drag?.id !== e.pointerId) return;
       moveCopy(e.clientY);
-      const before=[...rows.children].find(row=>{
-        const r=row.getBoundingClientRect();
-        return row!==drag.row && e.clientY<r.top+r.height/2;
+      const before = [...rows.children].find((row) => {
+        const r = row.getBoundingClientRect();
+        return row !== drag.row && e.clientY < r.top + r.height / 2;
       });
-      rows.insertBefore(drag.row,before||null);
-      const bounds=modalSheet().getBoundingClientRect();
-      if(e.clientY>bounds.bottom-65)modalSheet().scrollBy(0,12);
-      if(e.clientY<bounds.top+65)modalSheet().scrollBy(0,-12);
+      rows.insertBefore(drag.row, before || null);
+      const bounds = modalSheet().getBoundingClientRect();
+      if (e.clientY > bounds.bottom - 65) modalSheet().scrollBy(0, 12);
+      if (e.clientY < bounds.top + 65) modalSheet().scrollBy(0, -12);
     };
-    rows.onpointerup=rows.onpointercancel=rows.onlostpointercapture=e=>{
-      if (drag?.id!==e.pointerId) return;
-      if (e.type==='pointercancel')buildOrder(drag.origin);
-      drag.ghost.remove();drag.row.classList.remove('moving');drag=null;
-    };
-    rows.onkeydown=e=>{
-      const grip=e.target.closest('.drag-home');
-      if (!grip || !['ArrowUp','ArrowDown'].includes(e.key)) return;
+    rows.onpointerup =
+      rows.onpointercancel =
+      rows.onlostpointercapture =
+        (e) => {
+          if (drag?.id !== e.pointerId) return;
+          if (e.type === 'pointercancel') buildOrder(drag.origin);
+          drag.ghost.remove();
+          drag.row.classList.remove('is-dragging');
+          drag = null;
+        };
+    rows.onkeydown = (e) => {
+      const grip = e.target.closest('.drag-home');
+      if (!grip || !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
       e.preventDefault();
-      const row=grip.parentElement;
-      if(e.key==='ArrowUp')row.previousElementSibling?.before(row);
+      const row = grip.parentElement;
+      if (e.key === 'ArrowUp') row.previousElementSibling?.before(row);
       else row.nextElementSibling?.after(row);
       grip.focus();
     };
-    byId('resetOrder').onclick=()=>buildOrder(Object.keys(homeBlocks));
-    byId('saveOrder').onclick=()=>{
-      const old=state.settings.homeOrder;
-      state.settings.homeOrder=order();
-      if(!save()){state.settings.homeOrder=old;return;}
-      applyHomeOrder();showSettingsPage('');toast('Home layout saved');
+    byId('resetOrder').onclick = () => buildOrder(Object.keys(homeBlocks));
+    byId('saveOrder').onclick = () => {
+      const old = state.settings.homeOrder;
+      state.settings.homeOrder = order();
+      if (!save()) {
+        state.settings.homeOrder = old;
+        return;
+      }
+      applyHomeOrder();
+      showSettingsPage('');
+      toast('Home layout saved');
     };
   }
 
@@ -9726,7 +10254,9 @@
     settingsCaptions();
     // What you track: an area's own switches show only while the area is on, and a row
     // tied to one kind of item only while such an item is active.
-    document.querySelectorAll('[data-mirror]').forEach(el=>el.setAttribute('aria-checked',byId(el.dataset.mirror).getAttribute('aria-checked')));
+    document
+      .querySelectorAll('[data-mirror]')
+      .forEach((el) => el.setAttribute('aria-checked', byId(el.dataset.mirror).getAttribute('aria-checked')));
     document.querySelectorAll('.pref-page [data-sub-of]').forEach((row) => {
       row.hidden = !state.settings[row.dataset.subOf] || (row.dataset.needs === 'sleep' && !activeTrackers().some((t) => t.kind === 'sleep'));
     });
@@ -10857,17 +11387,28 @@
     renderSettings();
   }
 
-  const labUI=window.FitLabViews({
-    read:labRows,write:writeLabs,today:todayISO,esc:escapeHtml,open:openModal,close:closeModal,
-    closeIcon:CLOSE_ICON_SVG,arrow:CHEVRON_RIGHT_SVG,icon:itemIconHtml,notify:toast,download:downloadJson,
-    batch:openBatch,tracker:()=>openTrackerForm(null),charts:()=>goCharts('Body','#bodyLabs')
+  const labUI = window.FitLabViews({
+    read: labRows,
+    write: writeLabs,
+    today: todayISO,
+    esc: escapeHtml,
+    open: openModal,
+    close: closeModal,
+    closeIcon: CLOSE_ICON_SVG,
+    arrow: CHEVRON_RIGHT_SVG,
+    icon: itemIconHtml,
+    notify: toast,
+    download: downloadJson,
+    batch: openBatch,
+    tracker: () => openTrackerForm(null),
+    charts: () => goCharts('Body', '#bodyLabs'),
   });
   function wireEvents() {
     arrangeLists();
     buildSettings();
-    byId('multiMeasure').onclick=byId('logMultiple').onclick=()=>openBatch(false);
-    byId('addLabReading').onclick=()=>labUI.choose();
-    byId('bodyImport').onclick=()=>openBatch(true);
+    byId('multiMeasure').onclick = byId('logMultiple').onclick = () => openBatch(false);
+    byId('addLabReading').onclick = () => labUI.choose();
+    byId('bodyImport').onclick = () => openBatch(true);
     wireSessions();
     document.getElementById('setupNextBtn').addEventListener('click', goSetupNext);
     document.getElementById('setupBackBtn').addEventListener('click', goSetupBack);

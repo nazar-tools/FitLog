@@ -288,7 +288,7 @@
       summary: 'Charts cover the last 4, 12, 26 or 52 weeks, or everything since your first entry, in Monday to Sunday weeks. The 4-week range shows single days; longer ranges group them into weeks. Today and this week are drawn but left out of averages and on-target counts until they are over, and a day with nothing logged is left out rather than counted as zero. An area you track but have not logged for 14 days steps back to a slim card until its next entry.',
       source: null },
     { id: 'workoutGoal', title: 'Daily Workout goal', kind: 'assumption',
-      summary: 'With One workout goal on, Daily has one Workout row instead of a row per rep item. Any lift or run that day meets it, and so does one Daily rep item (push-ups, crunches) logged to its full daily target. Short of that the day shows as partly done, by how close the closest item came. An item with no target counts in full once logged. Habits stay separate checks.',
+      summary: 'With Workout goal on, Daily has one Workout goal row instead of a row per rep item. Any lift or run that day meets it, and so does one Daily rep item (push-ups, crunches) logged to its full daily target. Short of that the day shows as partly done, by how close the closest item came. An item with no target counts in full once logged. Habits stay separate checks.',
       source: null },
     { id: 'sleep', title: 'Sleep range', kind: 'reference',
       summary: 'Adults: 7 to 9 hours a night. Under 6 is labeled Short, 6 to under 7 Slightly short, 7 to 9 Adequate, over 9 Long. The main average covers the last 7 calendar nights and needs at least 3 logged; a separate line averages your last logged nights, whenever they were.',

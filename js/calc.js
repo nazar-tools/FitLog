@@ -47,21 +47,27 @@
 
   // Count distinct training dates. Multiple exercises and partial saves on a
   // single day can earn at most one day toward a Monday-Sunday target.
-  function workoutWeeks(entries, kindFor, today, goal=3, source='all') {
-    const target=Number.isInteger(goal) && goal>=1 && goal<=7 ? goal : 3;
-    const counts=new Map();
-    const dates=new Set();
+  function workoutWeeks(entries, kindFor, today, goal = 3, source = 'all') {
+    const target = Number.isInteger(goal) && goal >= 1 && goal <= 7 ? goal : 3;
+    const counts = new Map();
+    const dates = new Set();
     for (const entry of entries) {
-      if(entry.date>today || dates.has(entry.date)) continue;
-      const type=kindFor(entry);
-      if (!type || (source!=='all' && source!==type)) continue;
+      if (entry.date > today || dates.has(entry.date)) continue;
+      const type = kindFor(entry);
+      if (!type || (source !== 'all' && source !== type)) continue;
       dates.add(entry.date);
-      const monday=weekStartISO(entry.date);
-      counts.set(monday,(counts.get(monday)||0)+1);
+      const monday = weekStartISO(entry.date);
+      counts.set(monday, (counts.get(monday) || 0) + 1);
     }
-    const qualified=[...counts].filter(([,n])=>n>=target).map(([date])=>date);
-    return {unit:'week',current:computeWeekStreak(qualified,today),best:longestStreak(qualified,'week'),
-      days:counts.get(weekStartISO(today))||0,goal:target,dates};
+    const qualified = [...counts].filter(([, n]) => n >= target).map(([date]) => date);
+    return {
+      unit: 'week',
+      current: computeWeekStreak(qualified, today),
+      best: longestStreak(qualified, 'week'),
+      days: counts.get(weekStartISO(today)) || 0,
+      goal: target,
+      dates,
+    };
   }
 
   // Consecutive weeks (Monday to Sunday) with at least one of `dates`, ending this
