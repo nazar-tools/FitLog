@@ -3172,22 +3172,33 @@
       <div class="card">
         <div class="section-head"><h2>BMI</h2></div>
         <div class="insight-line"><strong>${value}</strong> &middot; ${insights.bmi.category}</div>
-        ${bmiGaugeSvg(value, !(state.profile.age != null && state.profile.age < 20))}
+        ${bmiBarHtml(value, !(state.profile.age != null && state.profile.age < 20), bmiHistory())}
         ${bmiRangesHtml(insights.bmi.category)}
       </div>`;
   }
+  // The BMI categories as a table that is also the bar's legend: colour, name, BMI and the
+  // matching weight at your height. Your row is highlighted.
   function bmiRangesHtml(category) {
-    const rows = BMI_CATEGORIES.map((c, i) => ({
-      label: c.label,
-      range: c.max === Infinity ? `${BMI_CATEGORIES[i - 1].max}+` : i === 0 ? `Under ${c.max}` : `${BMI_CATEGORIES[i - 1].max}–${c.max}`,
-      className: BMI_CATEGORY_CLASS[c.label],
-      isCurrent: c.label === category,
-    }));
-    return `<div class="standards-preview">
-          ${rows.map((r) => `<div class="standards-preview-row${r.isCurrent ? ' is-selected' : ''}"><span><span class="category-dot ${r.className}"></span>${r.label}</span><span>${r.range}</span></div>`).join('')}
-        </div>
-        <p class="muted-text field-hint">From your logged weight and height, using CDC adult categories (age 20+). Doesn't account for muscle mass or body composition, so it can read high if you lift.${state.profile.age && state.profile.age < 20 ? ' These categories are not valid under 20.' : ''}</p>`;
+    const h = state.profile.heightCm / 100;
+    const weight = (b) => fmtWeight(Math.round((b * h * h) / LB_PER_KG));
+    const rows = BMI_CATEGORIES.map((c, i) => {
+      const lo = i ? BMI_CATEGORIES[i - 1].max : null,
+        hi = c.max === Infinity ? null : c.max;
+      return {
+        label: c.label,
+        bmi: lo == null ? `< ${hi}` : hi == null ? `${lo}+` : `${lo}–${hi}`,
+        weight: h ? (lo == null ? `< ${weight(hi)}` : hi == null ? `${weight(lo).replace(/ (\D+)$/, '+ $1')}` : `${weight(lo).replace(/ \D+$/, '')}–${weight(hi)}`) : '',
+        className: BMI_CATEGORY_CLASS[c.label],
+        isCurrent: c.label === category,
+      };
+    });
+    return `<div class="standards-preview bmi-table">
+        <div class="standards-preview-row bmi-table-head"><span>Category</span><span>BMI</span><span>At ${h ? heightText() : 'your height'}</span></div>
+        ${rows.map((r) => `<div class="standards-preview-row${r.isCurrent ? ' is-selected' : ''}"><span><span class="category-dot ${r.className}"></span>${r.label}</span><span>${r.bmi}</span><span>${r.weight}</span></div>`).join('')}
+      </div>
+      <p class="muted-text field-hint">CDC adult categories (age 20 and over). BMI doesn't account for muscle, so it can read high if you lift.</p>`;
   }
+
 
   // Sleep card for the tracker detail modal: average and category over recent
   // nights, a tier bar, and average quality when logged.
@@ -3573,8 +3584,8 @@
     return `<svg class="food-ring${over ? ' is-over' : ''}" width="92" height="92" viewBox="0 0 92 92" role="img" aria-label="${Math.round(eaten)} of ${Math.round(goal)} calories">
       <circle cx="46" cy="46" r="${r}" fill="none" stroke="var(--surface-2)" stroke-width="10"/>
       ${pct > 0 ? `<circle class="food-ring-arc" cx="46" cy="46" r="${r}" fill="none" stroke-width="10" stroke-linecap="round" stroke-dasharray="${(c * pct).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 46 46)"/>` : ''}
-      <text x="46" y="45" text-anchor="middle" font-size="19" font-weight="800" fill="var(--text-primary)">${Math.round(eaten).toLocaleString()}</text>
-      <text x="46" y="60" text-anchor="middle" font-size="12" fill="var(--muted)">of ${Math.round(goal).toLocaleString()}</text>
+      <text x="46" y="43" text-anchor="middle" font-size="19" font-weight="800" fill="var(--text-primary)">${Math.round(eaten).toLocaleString()}</text>
+      <text x="46" y="61" text-anchor="middle" font-size="12" fill="var(--muted)">of ${Math.round(goal).toLocaleString()}</text>
     </svg>`;
   }
 
@@ -5069,55 +5080,33 @@
       ${goal ? glanceMeter(pct, total >= goal ? ' is-complete' : '') : ''}
       <div class="quick-chips">${state.water.cups.map((c) => `<button class="quick-chip" data-cup-id="${c.id}">${uiIcon('plus')}<span>${escapeHtml(c.name)} · ${fmtVolume(c.amountMl)}</span></button>`).join('')}</div></div></div>`;
   }
-  // BMI moves only with weight, so it gets a dial instead of a second trend line: the
-  // four CDC adult bands on a 15 to 40 arc and a needle at the latest weigh-in.
-  const BMI_DIAL = { min: 15, max: 40 };
-  // The bands carry their own names and cut-offs, so the dial is its own legend. `history`
-  // adds the range you have been in: a thin arc just outside the bands with a tick at each end.
-  function bmiGaugeSvg(value, adult, history) {
-    const cx = 124,
-      cy = 124,
-      r = 88;
-    const span = BMI_DIAL.max - BMI_DIAL.min;
-    const angle = (v) => Math.PI * (1 - (Math.min(Math.max(v, BMI_DIAL.min), BMI_DIAL.max) - BMI_DIAL.min) / span);
-    const at = (v, rr) => [cx + rr * Math.cos(angle(v)), cy - rr * Math.sin(angle(v))].map((n) => round(n, 1));
-    const arc = (lo, hi, rr = r) => {
-      const [x1, y1] = at(lo, rr),
-        [x2, y2] = at(hi, rr);
-      return `M${x1} ${y1}A${rr} ${rr} 0 0 1 ${x2} ${y2}`;
-    };
-    // Round caps reach past a path's ends by half the stroke, so each band is drawn short by
-    // that much plus half a gap.
-    const cap = (7 / (Math.PI * r)) * span,
-      gap = 0;
-    let svg = '';
-    if (adult) {
-      const names = ['Under', 'Healthy', 'Over', 'Obese'];
-      BMI_CATEGORIES.forEach((c, i) => {
-        const lo = i ? BMI_CATEGORIES[i - 1].max : BMI_DIAL.min,
-          hi = Math.min(c.max, BMI_DIAL.max);
-        svg += `<path class="bmi-arc ${BMI_CATEGORY_CLASS[c.label]}" d="${arc(lo + cap + (i ? gap : 0), hi - cap - (i < 3 ? gap : 0))}"></path>`;
-        svg += `<path id="bmiName${i}" d="${arc(lo, hi, r + 27)}" fill="none"></path><text class="bmi-name"><textPath href="#bmiName${i}" startOffset="50%" text-anchor="middle">${names[i]}</textPath></text>`;
-      });
-      svg += BMI_CATEGORIES.slice(0, -1)
-        .map((c) => {
-          const [x, y] = at(c.max, r - 20);
-          return `<text class="bmi-cut" x="${x}" y="${y + 4}" text-anchor="middle">${c.max}</text>`;
-        })
-        .join('');
-    } else svg += `<path class="bmi-arc" d="${arc(BMI_DIAL.min + cap, BMI_DIAL.max - cap)}"></path>`;
-    if (history && history.max - history.min >= 0.1) {
-      const tick = (v) => {
-        const [x1, y1] = at(v, r + 8),
-          [x2, y2] = at(v, r + 14);
-        return `<line class="bmi-range" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"></line>`;
-      };
-      svg += `<path class="bmi-range" d="${arc(history.min, history.max, r + 11)}"></path>${tick(history.min)}${tick(history.max)}`;
-    }
-    const [nx, ny] = at(value, r - 32);
-    return `<svg class="bmi-dial" viewBox="-6 -12 260 146" role="img" aria-label="BMI ${value}${adult ? ', ' + bmiCategory(value) : ''}">
-      ${svg}<line class="bmi-needle" x1="${cx}" y1="${cy}" x2="${nx}" y2="${ny}"></line><circle class="bmi-hub" cx="${cx}" cy="${cy}" r="7"></circle>
-    </svg>`;
+
+  // BMI moves only with weight, so it gets a level bar instead of a second trend line. Built
+  // like the strength ladder: the four CDC adult bands to scale on a 15 to 40 bar, a pointer
+  // above at today's BMI and, under it, the range you have been in.
+  const BMI_SCALE = { min: 15, max: 40 };
+  function bmiBarHtml(value, adult, history) {
+    const at = (v) => round((100 * (Math.min(Math.max(v, BMI_SCALE.min), BMI_SCALE.max) - BMI_SCALE.min)) / (BMI_SCALE.max - BMI_SCALE.min), 2);
+    const bands = adult
+      ? BMI_CATEGORIES.map((c, i) => {
+          const lo = i ? BMI_CATEGORIES[i - 1].max : BMI_SCALE.min,
+            hi = Math.min(c.max, BMI_SCALE.max);
+          return `<i class="${BMI_CATEGORY_CLASS[c.label]}" style="width:${round(at(hi) - at(lo), 2)}%"></i>`;
+        }).join('')
+      : '<i style="width:100%"></i>';
+    const ticks = adult ? BMI_CATEGORIES.slice(0, -1).map((c) => `<span style="left:${at(c.max)}%">${c.max}</span>`).join('') : '';
+    const range =
+      history && history.max - history.min >= 0.1
+        ? `<span class="bmi-range" style="left:${at(history.min)}%;width:${round(at(history.max) - at(history.min), 2)}%"></span>`
+        : '';
+    return `<div class="bmi-bar" aria-hidden="true"><span class="bmi-pointer" style="left:${at(value)}%"></span><span class="bmi-bands">${bands}</span>${range}<span class="bmi-ticks">${ticks}</span></div>`;
+  }
+  // Height as it is entered in Profile: feet and inches with pounds, centimetres with kilograms.
+  function heightText() {
+    const cm = state.profile.heightCm;
+    if (Units.weightUnitLabel() !== 'lb') return Math.round(cm) + ' cm';
+    const inches = Math.round(cm / 2.54);
+    return `${Math.floor(inches / 12)}′${inches % 12}″`;
   }
   // Lowest, highest and first BMI from every weigh-in, at today's height.
   function bmiHistory() {
@@ -5137,19 +5126,19 @@
     const history = bmi ? bmiHistory() : null;
     if (!bmi)
       return `<div class="card bmi-card"><div class="bmi-title">BMI</div><p class="muted-text">${state.profile.heightCm ? 'Log your weight to see your BMI.' : 'Set your height in Settings to see your BMI.'}</p></div>`;
+    const since = history ? new Date(history.startDate + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : '';
     return `<div class="card bmi-card">
-      <div class="bmi-head"><div><div class="bmi-title">BMI</div><div class="cc-sub">${adult ? bmi.category : 'Adult ranges start at age 20'}</div></div><b class="bmi-value">${bmi.value}</b></div>
-      ${bmiGaugeSvg(bmi.value, adult, history)}
-      ${history ? `<p class="bmi-key"><i></i>Your range ${round(history.min, 1)}–${round(history.max, 1)} since ${new Date(history.startDate + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}</p>` : ''}
+      <div class="bmi-head"><div><div class="bmi-title">BMI</div><div class="cc-sub">From ${fmtWeight(weightInsights().current)} at ${heightText()}</div></div>
+        <div class="bmi-now"><b>${bmi.value}</b>${adult ? `<span class="${BMI_CATEGORY_CLASS[bmi.category]}">${bmi.category}</span>` : ''}</div></div>
+      ${bmiBarHtml(bmi.value, adult, history)}
+      <div class="bmi-key"><span><i class="bmi-key-now"></i>Today</span>${history && history.max - history.min >= 0.1 ? `<span><i class="bmi-key-range"></i>Your range ${round(history.min, 1)}–${round(history.max, 1)} since ${since}</span>` : ''}</div>
+      ${adult ? bmiRangesHtml(bmi.category) : '<p class="muted-text">Adult ranges start at age 20.</p>'}
     </div>`;
   }
 
+
   function inlineWeight(t, card) {
     const tiles = trackerTiles(t);
-    const rows = measurementsFor(t.id)
-      .slice()
-      .sort((a, b) => (b.date + b.id).localeCompare(a.date + a.id))
-      .slice(0, 3);
     const records = trackerRecords(t).map((r) => ({ value: r.value, label: r.label + ' · ' + r.sub }));
     return `<div class="weight-summary">
         ${trackerHeadlineHtml(t)}
@@ -5158,7 +5147,6 @@
       <div class="weight-summary">
         ${card.empty ? '' : bodyNoteHtml(t)}
         ${kpiRowHtml(records)}
-        ${rows.length ? `<div class="section-head"><h2>Recent weight</h2><button class="link-btn" data-weight-history>History</button></div><div class="entry-list">${rows.map(itemMeasurementRowHtml).join('')}</div>` : ''}
       </div>`;
   }
   function renderProgressGroups(wrap, cards, quiet) {
@@ -5219,11 +5207,6 @@
       byId('homeWaterPencil').onclick = openWaterGoalSheet;
       byId('chartLogWater').onclick = () => openLogCategory('water');
       wireCups(byId('waterToday'));
-    }
-    if (wrap.querySelector('[data-weight-history]')) {
-      const history = wrap.querySelector('[data-weight-history]');
-      if (history) history.onclick = () => showInHistory('measurements', BODY_WEIGHT_TRACKER_ID);
-      wireMeasurementRowClicks(wrap);
     }
     wrap.querySelectorAll('.progress-tabs [data-domain-cat]').forEach(
       (b) =>

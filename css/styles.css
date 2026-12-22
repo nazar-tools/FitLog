@@ -51,7 +51,7 @@
   --sp-12: 12px; --sp-14: 14px; --sp-16: 16px; --sp-20: 20px; --sp-24: 24px;
   --gutter: var(--sp-20);      /* page and modal side padding */
   --card-pad: var(--sp-16);    /* card side padding */
-  --stack-gap: var(--sp-16);   /* space between blocks in a screen or sheet */
+  --stack-gap: var(--sp-12);   /* space between blocks on a page; a heading sits 8px above its block */
 
   /* Type scale: nothing is set below 12px. */
   --fs-2xs: 11px; --fs-xs: 12px;  --fs-sm: 13px;  --fs-md: 14px;  --fs-base: 15px; --fs-input: 16px;
@@ -208,7 +208,7 @@ button { font-family: inherit; }
 /* With the topbar hidden (setup wizard, recovery screen) #main must clear the
    iOS status bar itself. */
 #app.no-topbar #main { padding-top: calc(16px + env(safe-area-inset-top)); }
-.view { display: flex; flex-direction: column; gap: var(--sp-16); }
+.view { display: flex; flex-direction: column; gap: var(--stack-gap); }
 
 /* Containers that stack blocks use the same --stack-gap as .view and .modal-sheet. */
 #setupContent,
@@ -239,9 +239,9 @@ button { font-family: inherit; }
   display: flex;
   align-items: center;
   justify-content: space-between;
-  /* Sits close to the block it introduces: --stack-gap minus --sp-6. This is
+  /* 8px above the block it introduces (the page's 12px gap minus 4). This is
      the one deliberate negative margin left in the stylesheet. */
-  margin-bottom: calc(var(--sp-6) * -1);
+  margin-bottom: calc(var(--sp-4) * -1);
   flex-wrap: wrap;
   gap: var(--sp-4) var(--sp-8);
 }
@@ -342,7 +342,7 @@ button { font-family: inherit; }
 /* Log -> Daily
    The summary card, then Habits (tap the box to check one off) and Daily reps (meter and Log
    button, the Home row). */
-.daily-panel { display: flex; flex-direction: column; gap: var(--sp-16); }
+.daily-panel { display: flex; flex-direction: column; gap: var(--stack-gap); }
 .daily-head .muted-text { font-variant-numeric: tabular-nums; }
 .daily-cb { position: relative; flex: none; width: 28px; height: 28px; padding: 0; display: grid; place-items: center; border-radius: var(--sp-8); border: 2px solid var(--baseline); background: none; color: var(--on-accent); cursor: pointer; }
 .daily-cb::after { content: ''; position: absolute; inset: -8px; }
@@ -1868,9 +1868,8 @@ button.row-switch { width: 100%; border: 0; background: none; font: inherit; col
 .sets-wrap:not(.lift-sets) .warmup-sets:not(:empty)::before { content: "Warm-ups"; color: var(--muted); }
 
 /* Keep day entries and exercise lists within reach on short screens. */
-#view-history, #view-manage, #workoutTrackedFields, #dailyTrackedFields,
+#workoutTrackedFields, #dailyTrackedFields,
 #measurementsTrackedFields, #waterTrackedFields, #foodTrackedFields { gap: var(--sp-12); }
-#view-history .section-head, #view-manage .section-head { margin: 0; }
 #view-manage .org-card .entry-row { padding-block: var(--sp-8); }
 #view-manage .manage-tools:has(#tidyCard[hidden]):has(#importCard[hidden]) { display: none; }
 .manage-tools > .tidy-card + .tidy-card { margin-top: var(--sp-8); }
@@ -1927,7 +1926,6 @@ button.row-switch { width: 100%; border: 0; background: none; font: inherit; col
 .streak-note span { font-size: var(--fs-sm); }
 .streak-history-link { justify-self: center; min-height: 38px; }
 .week-preview { background: var(--accent-soft); color: var(--accent-strong); font-size: var(--fs-md); padding: var(--sp-14); border-radius: var(--radius-md); }
-#view-dashboard, #view-log { gap: var(--sp-12); }
 #trainingWrap .glance-count { font-weight: 600; font-size: var(--fs-sm); white-space: normal; max-width: 51%; text-align: right; overflow-wrap: anywhere; }
 #trainingWrap .glance-name { flex: 1; }
 #trainingWrap .glance-row { min-height: 50px; padding-block: var(--sp-8); gap: var(--sp-8); }
@@ -2075,9 +2073,9 @@ button.pref-link, .drag-home { cursor: pointer; }
 .modal-sheet > .pref-page[data-settings-page="layout"] > .btn-row { position: sticky; bottom: 0; background: var(--surface-1); padding-block: var(--sp-6); }
 
 /* Home shares its compact summaries across the saved block order. */
-.glance-grid { display: flex; flex-wrap: wrap; gap: var(--sp-10); margin-top: var(--sp-14); }
+.glance-grid { display: flex; flex-wrap: wrap; gap: var(--sp-12); }
 .glance-grid > div:not([hidden]) { display: contents; }
-.glance-grid .snap-tile { flex: 1 1 calc(50% - 5px); display: flex; flex-direction: column; min-width: 0; margin: 0; padding: 0; }
+.glance-grid .snap-tile { flex: 1 1 calc(50% - 6px); display: flex; flex-direction: column; min-width: 0; margin: 0; padding: 0; }
 .snap-main { display: flex; flex: 1; flex-direction: column; text-align: left; align-items: stretch; gap: var(--sp-2); color: inherit; background: none; border: 0; padding: var(--sp-12); width: 100%; font: inherit; cursor: pointer; }
 .snap-title, .snap-actions, .water-row, .weight-actions { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-6); }
 .snap-title { font-size: var(--fs-md); font-weight: 550; margin-bottom: var(--sp-4); }
@@ -2202,26 +2200,43 @@ button.pref-link, .drag-home { cursor: pointer; }
   .tape-row small, .tape-label { font-size: var(--fs-2xs); }
 }
 
-/* BMI dial on Charts > Body and in the Weight details: four bands, a needle, and the range
-   you have been in. Inside the Weight group it is a section of that card, not a card of its own. */
+/* BMI on Charts > Body: a level bar shaped like the strength ladder, a key, and the category
+   table that doubles as its legend. Inside the Weight group it is a section, not a card. */
 .bmi-card { display: grid; gap: var(--sp-8); padding: var(--sp-16); }
-.body-group .bmi-card { margin: 0; border: 0; border-top: 1px solid var(--gridline); border-radius: 0; background: none; box-shadow: none; padding: var(--sp-14) var(--sp-14) var(--sp-12); }
+.body-group .bmi-card { margin: 0; border: 0; border-top: 1px solid var(--gridline); border-radius: 0; background: none; box-shadow: none; padding: var(--sp-14); }
 .bmi-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-12); }
 .bmi-title { font-size: var(--fs-input); font-weight: 600; }
-.bmi-value { font-size: var(--fs-2xl); font-weight: 700; font-variant-numeric: tabular-nums; }
-.bmi-dial { display: block; width: 100%; max-width: 290px; margin: 0 auto; overflow: visible; }
-.bmi-arc { fill: none; stroke: var(--surface-2); stroke-width: 14; stroke-linecap: round; }
-.bmi-arc.is-underweight { stroke: var(--accent); }
-.bmi-arc.is-normal { stroke: var(--good); }
-.bmi-arc.is-overweight { stroke: var(--warning); }
-.bmi-arc.is-obese { stroke: var(--critical); }
-.bmi-name { font-size: var(--fs-2xs); font-weight: 600; fill: var(--text-secondary); }
-.bmi-cut { font-size: var(--fs-2xs); fill: var(--muted); font-variant-numeric: tabular-nums; }
-.bmi-range { fill: none; stroke: var(--text-primary); stroke-width: 2.5; stroke-linecap: round; }
-.bmi-needle { stroke: var(--text-primary); stroke-width: 4; stroke-linecap: round; }
-.bmi-hub { fill: var(--text-primary); stroke: var(--surface-1); stroke-width: 3; }
-.bmi-key { display: flex; align-items: center; justify-content: center; gap: var(--sp-6); font-size: var(--fs-sm); color: var(--text-secondary); }
-.bmi-key i { width: 16px; height: 8px; border: 2.5px solid var(--text-primary); border-bottom: 0; border-radius: 2px 2px 0 0; }
+.bmi-now { display: grid; justify-items: end; gap: var(--sp-2); }
+.bmi-now b { font-size: var(--fs-2xl); font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+.bmi-now span { font-size: var(--fs-sm); font-weight: 600; }
+.bmi-now .is-underweight { color: var(--accent-strong); }
+.bmi-now .is-normal { color: var(--good); }
+.bmi-now .is-overweight { color: var(--warning-ink); }
+.bmi-now .is-obese { color: var(--critical); }
+.bmi-bar { position: relative; padding-top: var(--sp-12); margin-top: var(--sp-4); }
+.bmi-bands { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--surface-2); }
+.bmi-bands i { display: block; height: 100%; }
+.bmi-bands .is-underweight { background: var(--accent); }
+.bmi-bands .is-normal { background: var(--good); }
+.bmi-bands .is-overweight { background: var(--warning); }
+.bmi-bands .is-obese { background: var(--critical); }
+.bmi-bands i + i { border-left: 2px solid var(--surface-1); }
+.bmi-pointer { position: absolute; top: 0; width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-top: 8px solid var(--text-primary); transform: translateX(-50%); }
+.bmi-range { position: absolute; top: calc(var(--sp-12) + 14px); height: 3px; border-radius: 2px; background: var(--text-secondary); }
+.bmi-range::before, .bmi-range::after { content: ''; position: absolute; top: -3px; width: 2px; height: 9px; border-radius: 1px; background: var(--text-secondary); }
+.bmi-range::before { left: -1px; }
+.bmi-range::after { right: -1px; }
+.bmi-ticks { position: relative; display: block; height: 15px; margin-top: var(--sp-16); font-size: var(--fs-2xs); color: var(--muted); }
+.bmi-ticks span { position: absolute; transform: translateX(-50%); }
+.bmi-key { display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-14); font-size: var(--fs-xs); color: var(--text-secondary); }
+.bmi-key span { display: inline-flex; align-items: center; gap: var(--sp-6); }
+.bmi-key-now { width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 7px solid var(--text-primary); }
+.bmi-key-range { width: 18px; height: 3px; border-radius: 2px; background: var(--text-secondary); }
+.bmi-table { margin-top: var(--sp-4); }
+.bmi-table .standards-preview-row { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 0.9fr) minmax(0, 1.2fr); white-space: nowrap; gap: var(--sp-8); font-variant-numeric: tabular-nums; }
+.bmi-table .standards-preview-row > span:not(:first-child) { text-align: right; }
+.bmi-table .bmi-table-head { font-size: var(--fs-xs); color: var(--muted); font-weight: 600; padding-block: var(--sp-6); }
+.bmi-table .standards-preview-row.is-selected { background: color-mix(in srgb, var(--good) 14%, var(--surface-1)); font-weight: 600; }
 
 /* Lift goals on their strength levels (Charts > Workout goals). */
 .ladder { position: relative; display: flex; height: 10px; margin-top: var(--sp-8); border-radius: 5px; }

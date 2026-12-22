@@ -195,7 +195,7 @@ const Charts = (() => {
        tipRows(date) -> rows, connect (draw the dots as the line itself) } */
   function line(opts) {
     const H = opts.height || 132;
-    const padT = 12, padB = 20, padL = 34, padR = 40;
+    const padT = 12, padB = 24, padL = 34, padR = 40;
     const fmt = opts.format || compact;
     const dots = opts.dots || [];
     const avg = opts.connect ? dots : (opts.avg || []);
@@ -275,6 +275,9 @@ const Charts = (() => {
         const d = new Date(p.date + 'T00:00:00');
         labels.push([x(p.date), d.getMonth() + 1 + '/' + d.getDate() + '/' + p.date.slice(2, 4), 'middle']);
       });
+      // The end labels sit inside the plot, clear of the value axis on the left.
+      if (labels.length) labels[0][2] = 'start';
+      if (labels.length > 1) labels.at(-1)[2] = 'end';
     } else if (span / 86400000 >= 50) {
       const d = new Date(t0);
       d.setDate(1);
