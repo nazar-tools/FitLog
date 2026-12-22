@@ -781,50 +781,19 @@
     const ex = exerciseById(host.dataset.exercise);
     if (ex?.kind === 'weight') updateBestNote(host, ex);
   }
+  let closeLift = null;
   function wireSessions() {
     const form = document.getElementById('logForm');
     const host = document.getElementById('logDynamicFields');
     // Closing keeps the sets as a draft, so there is nothing to confirm.
-    const closeLift = () => {
+    closeLift = () => {
       rememberSets(host);
       logEx.pickerOpen = true;
       syncLogWorkoutUI();
       renderRecentEntries();
       window.scrollTo(0,0);
     };
-    document.getElementById('closeLift').onclick = closeLift;
-    // Drag the sheet's top down to close, like the other sheets. Only the top bar starts a
-    // drag, so scrolling through the sets never closes it.
-    const app = document.getElementById('app'), bar = document.getElementById('topbar');
-    let drag = null;
-    bar.addEventListener('pointerdown', e => {
-      if (!document.body.classList.contains('training') || e.target.closest('button')) return;
-      drag = { y: e.clientY, dy: 0, id: e.pointerId };
-      bar.setPointerCapture(e.pointerId);
-      app.classList.add('is-dragging');
-    });
-    bar.addEventListener('pointermove', e => {
-      if (!drag || e.pointerId !== drag.id) return;
-      drag.dy = Math.max(0, e.clientY - drag.y);
-      app.style.transform = `translateY(${drag.dy}px)`;
-    });
-    const release = () => {
-      if (!drag) return;
-      const close = drag.dy > Math.min(120, innerHeight * 0.18);
-      drag = null;
-      app.classList.remove('is-dragging');
-      app.classList.add('is-settling');
-      app.style.transform = close ? `translateY(${innerHeight}px)` : '';
-      setTimeout(() => {
-        app.classList.remove('is-settling');
-        if (close) {
-          app.style.transform = '';
-          closeLift();
-        }
-      }, 200);
-    };
-    bar.addEventListener('pointerup', release);
-    bar.addEventListener('pointercancel', release);
+    document.addEventListener('click', e => { if (e.target.closest('[data-close-lift]')) closeLift(); });
     form.addEventListener('click', e => {
       if (!host.querySelector('.lift-plan')) return;
       const b = e.target.closest('button');
@@ -1919,26 +1888,10 @@
     sheet.scrollTop = 0;
     if (!wasOpen) navPushModal();
   }
-  // Every sheet sizes to its content. One that would fill most of the screen opens full
-  // screen instead (square top, title pinned while scrolling); it still swipes down to close.
-  let sheetWatch = null;
+  // Every sheet opens at its content's height, up to 80% of the screen; dragging it up
+  // makes it full screen (sheetDragMove).
   function fitSheet() {
-    const sheet = modalSheet();
-    if (!sheetWatch) {
-      const check = () => {
-        if (modalRoot().hidden) return;
-        const pad = parseFloat(getComputedStyle(sheet).paddingBottom) || 0;
-        const content = [...sheet.children].reduce((end, el) => Math.max(end, el.offsetTop + el.offsetHeight), 0) + pad;
-        sheet.classList.toggle('is-full', content > innerHeight * 0.88);
-      };
-      sheetWatch = new ResizeObserver(check);
-      sheetWatch.observe(sheet);
-      new MutationObserver(check).observe(sheet, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'open'] });
-      addEventListener('resize', check);
-      sheetWatch.check = check;
-    }
-    sheet.classList.remove('is-full');
-    sheetWatch.check();
+    modalSheet().classList.remove('is-full');
   }
   function closeModal() {
     if (
@@ -1967,37 +1920,58 @@
 
   // Make `.modal-handle` a swipe-down-to-close gesture (pointer events, so touch
   // and mouse both work).
+  // Sheets rest at two heights: their content's height up to 80% of the screen, or the
+  // whole screen. Dragging up opens a sheet to full screen; dragging a full sheet down part
+  // way returns it to 80%; dragging further, or a short sheet down, closes it.
+  function sheetDragMove(sheet, dy, base) {
+    if (dy >= 0 || sheet.id === 'app' || sheet.classList.contains('is-full')) {
+      sheet.style.transform = `translateY(${Math.max(0, dy)}px)`;
+      return;
+    }
+    sheet.style.maxHeight = 'none';
+    sheet.style.height = Math.min(innerHeight, base - dy) + 'px';
+  }
+  function sheetDragEnd(sheet, dy, flick) {
+    const full = sheet.classList.contains('is-full');
+    sheet.style.height = sheet.style.maxHeight = '';
+    if (dy < -50 && !full && sheet.id !== 'app') {
+      sheet.classList.remove('is-dragging');
+      sheet.style.transform = '';
+      sheet.classList.add('is-full');
+      return;
+    }
+    const tall = sheet.getBoundingClientRect().height;
+    if (full && sheet.id !== 'app' && dy > 80 && dy < innerHeight * 0.35 && !flick) {
+      sheet.classList.remove('is-dragging', 'is-full');
+      sheet.style.transform = '';
+      return;
+    }
+    settleSheet(sheet, dy > Math.min(140, tall * 0.2) || flick);
+  }
   function wireModalSwipeToClose(sheet) {
     const handle = sheet.querySelector('.modal-handle');
     if (!handle) return;
-    let startY = 0;
-    let dragY = 0;
-    let dragging = false;
-
+    let startY = 0,
+      dragY = 0,
+      base = 0,
+      dragging = false;
     handle.addEventListener('pointerdown', (e) => {
       dragging = true;
       startY = e.clientY;
       dragY = 0;
+      base = sheet.getBoundingClientRect().height;
       sheet.classList.add('is-dragging');
       handle.setPointerCapture(e.pointerId);
     });
     handle.addEventListener('pointermove', (e) => {
       if (!dragging) return;
-      dragY = Math.max(0, e.clientY - startY); // only downward drag closes
-      sheet.style.transform = `translateY(${dragY}px)`;
+      dragY = e.clientY - startY;
+      sheetDragMove(sheet, dragY, base);
     });
     const endDrag = () => {
       if (!dragging) return;
       dragging = false;
-      sheet.classList.remove('is-dragging');
-      // Past ~a fifth of the sheet's height, treat it as a deliberate
-      // dismiss; otherwise spring back open.
-      if (dragY > sheet.getBoundingClientRect().height * 0.2) {
-        sheet.style.transform = 'translateY(100%)';
-        setTimeout(closeModal, 200);
-      } else {
-        sheet.style.transform = '';
-      }
+      sheetDragEnd(sheet, dragY, false);
     };
     handle.addEventListener('pointerup', endDrag);
     handle.addEventListener('pointercancel', endDrag);
@@ -2082,13 +2056,15 @@
     if (!g.decided) {
       if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
       g.decided = true;
-      g.drag = g.atTop && dy > Math.abs(dx);
+      const up = !g.lift && !g.sheet.classList.contains('is-full') && -dy > Math.abs(dx);
+      g.drag = g.atTop && (dy > Math.abs(dx) || up);
+      g.base = g.sheet.getBoundingClientRect().height;
       if (g.drag) g.sheet.classList.add('is-dragging');
     }
     if (!g.drag) return;
     if (ev.cancelable) ev.preventDefault();
-    g.dy = Math.max(0, dy);
-    g.sheet.style.transform = `translateY(${g.dy}px)`;
+    g.dy = dy;
+    sheetDragMove(g.sheet, dy, g.base);
   }
   // Lets go of a dragged sheet: slide it away and close it, or spring it back open.
   function settleSheet(sheet, close) {
@@ -2097,6 +2073,7 @@
     if (!close) return;
     setTimeout(() => {
       if (sheet.matches('dialog')) { sheet.close(); sheet.style.transform = ''; }
+      else if (sheet.id === 'app') { sheet.style.transform = ''; closeLift?.(); }
       else if (!modalRoot().hidden) closeModal();
     }, 200);
   }
@@ -2110,12 +2087,16 @@
       const el = ev.target;
       if (ev.touches.length !== 1 || !el.closest || el.closest('input, textarea, select, .modal-handle, .drag-home')) return;
       // A sheet is the modal sheet or the plate calculator, which opens above everything.
-      const sheet = el.closest('#modalSheet, dialog[open]');
-      if (!sheet && !modalRoot().hidden) return;
+      const modal = el.closest('#modalSheet, dialog[open]');
+      if (!modal && !modalRoot().hidden) return;
+      // An open lift is a full-screen sheet: pulled down from the top of the page, it closes.
+      const lift = !modal && document.body.classList.contains('training') && !!el.closest('#app') && !el.closest('.session-bar');
+      const sheet = modal || (lift ? byId('app') : null);
       const t = ev.touches[0];
-      gesture = { x: t.clientX, y: t.clientY, at: ev.timeStamp, el, sheet, atTop: !!sheet && sheetScroller(el, sheet).scrollTop <= 0, decided: false, drag: false, dy: 0 };
+      gesture = { x: t.clientX, y: t.clientY, at: ev.timeStamp, el, sheet, lift, atTop: modal ? sheetScroller(el, modal).scrollTop <= 0 : lift && window.scrollY <= 0, decided: false, drag: false, dy: 0 };
     }, { passive: true });
     modalRoot().addEventListener('touchmove', onSheetTouchMove, { passive: false });
+    byId('app').addEventListener('touchmove', onSheetTouchMove, { passive: false });
     document.addEventListener('touchend', (ev) => {
       const s = gesture;
       gesture = null;
@@ -2124,11 +2105,11 @@
       const dy = ev.changedTouches[0].clientY - s.y;
       const ms = Math.max(1, ev.timeStamp - s.at);
       if (s.drag) {
-        // Far enough, or a quick flick, lets go of the sheet; anything less springs back.
-        const far = s.dy > Math.min(140, s.sheet.getBoundingClientRect().height * 0.2);
-        settleSheet(s.sheet, far || (s.dy > 48 && s.dy / ms > 0.5));
+        // A quick flick down closes, like a long drag.
+        sheetDragEnd(s.sheet, s.dy, s.dy > 48 && s.dy / ms > 0.5);
         return;
       }
+      if (s.lift) return;
       const sideways = Math.abs(dx) >= SWIPE_MIN && Math.abs(dx) > Math.abs(dy) * 1.5 && ms < 700;
       if (!sideways || s.x < SWIPE_EDGE || s.x > window.innerWidth - SWIPE_EDGE) return;
       if (s.el.closest('.chart-box') || scrollsSideways(s.el, s.sheet || document.body)) return;
@@ -2140,7 +2121,10 @@
       swipePage(dx < 0 ? 1 : -1);
     }, { passive: true });
     document.addEventListener('touchcancel', () => {
-      if (gesture && gesture.drag) settleSheet(gesture.sheet, false);
+      if (gesture && gesture.drag) {
+        gesture.sheet.style.height = gesture.sheet.style.maxHeight = '';
+        settleSheet(gesture.sheet, false);
+      }
       gesture = null;
     }, { passive: true });
   }
@@ -6580,6 +6564,7 @@
       </div>
       <button type="button" class="btn btn-secondary btn-sm" id="logChangeBtn">Change</button>
       ${showPlan(ex) ? '<button type="button" class="link-btn" id="sessionPlan">Plan</button>' : ''}
+      <button type="button" class="icon-btn lift-close" data-close-lift aria-label="Close lift">${CLOSE_ICON_SVG}</button>
       ${compact ? '' : variants}`;
     if (showPlan(ex)) head.querySelector('#sessionPlan').onclick = () => document.querySelector('#logForm .lift-info').click();
     function changeVariant(eq) {

@@ -941,7 +941,7 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; marg
   left: 0; right: 0; bottom: 0;
   max-width: 560px;
   margin: 0 auto;
-  max-height: 92dvh;
+  max-height: 80dvh;
   overflow-y: auto;
   overscroll-behavior: contain;
   touch-action: pan-y pinch-zoom;
@@ -980,9 +980,10 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; marg
 .modal-title-row h2 { font-size: var(--fs-lg); }
 /* A sheet taller than most of the screen goes full screen: square top, no shadow, its
    title pinned with a hairline under it while the content scrolls. */
-.modal-sheet.is-full { height: 100dvh; max-height: 100dvh; border-radius: 0; box-shadow: none; padding-top: var(--sp-8); }
-.modal-sheet.is-full .modal-handle { top: calc(var(--sp-2) + env(safe-area-inset-top)); z-index: 4; }
-.modal-sheet.is-full > .modal-title-row { position: sticky; top: calc(-1 * var(--sp-8)); z-index: 3; margin-inline: calc(-1 * var(--gutter)); padding: calc(var(--sp-16) + env(safe-area-inset-top)) var(--gutter) var(--sp-8); background: var(--surface-1); border-bottom: 1px solid var(--gridline); }
+/* Dragged up, a sheet takes the whole screen and otherwise looks the same: square top, room
+   for the status bar, grabber and title where they always are. */
+.modal-sheet.is-full { height: 100dvh; max-height: 100dvh; border-radius: 0; transition: transform 0.2s ease, height 0.2s ease; padding-top: calc(var(--sp-24) + var(--sp-8) + env(safe-area-inset-top)); }
+.modal-sheet.is-full .modal-handle { top: calc(var(--sp-8) + env(safe-area-inset-top)); }
 .title-with-icon { display: flex; align-items: center; gap: var(--sp-8); }
 /* The title row's action icons (Edit, then close), so an item page offers Edit beside its
    title instead of a full-width button further down, without the two 44px buttons touching or
@@ -1962,20 +1963,21 @@ button.row-switch { width: 100%; border: 0; background: none; font: inherit; col
 #batchPreview li { padding-bottom: var(--sp-4); }
 
 /* Active lifts keep their own save bar. Other logging and editing forms stay independent. */
-#closeLift, .lift-grab, .set-done, #setCount { display: none; }
+.lift-grab, .set-done, #setCount { display: none; }
 .session-bar { display: flex; align-items: center; gap: var(--sp-14); }
 .session-bar .btn { flex: 1; }
 .training { --gutter: var(--sp-16); --card-pad: var(--sp-12); }
 .training #topbar { padding-block: var(--sp-6); }
-/* An active lift is a full-screen sheet, like any sheet too tall for the screen: a grabber
-   and a close button on top, no tab bar. Drag the top down or tap the close button. */
-.training #topbar { position: relative; touch-action: none; border-bottom: 1px solid var(--gridline); padding-top: calc(var(--sp-16) + env(safe-area-inset-top)); }
-.training .brand, .training #openSettingsBtn { visibility: hidden; }
-.training #openSettingsBtn { display: none; }
-.training #closeLift { display: grid; place-items: center; }
-.training .lift-grab { display: block; position: absolute; top: calc(var(--sp-6) + env(safe-area-inset-top)); left: 50%; width: 36px; height: 4px; border-radius: 999px; background: var(--gridline); transform: translateX(-50%); }
-#app.is-dragging { transition: none; }
-#app.is-settling { transition: transform 0.2s ease; }
+/* An active lift is a full-screen sheet laid out like the others: the grabber in the top
+   padding, the close button in the first row (the exercise card). Pull down from the top
+   of the page, or tap the close button, to put it away. */
+.training #topbar { position: relative; height: calc(var(--sp-24) + env(safe-area-inset-top)); padding: 0; }
+.training .brand, .training #openSettingsBtn { display: none; }
+.training .lift-grab { display: block; position: absolute; top: calc(var(--sp-8) + env(safe-area-inset-top)); left: 50%; width: 36px; height: 4px; border-radius: 999px; background: var(--gridline); transform: translateX(-50%); }
+.lift-close { display: none; }
+.training .lift-close { display: grid; place-items: center; flex: none; width: 40px; height: 40px; }
+.training #app { transition: transform 0.2s ease; }
+.training #app.is-dragging { transition: none; }
 .training #tabbar, .training #logCategorySegmented, .training #view-log > .section-head, .training #logChangeBtn, .training #logForm .set-more, .training #logForm .lift-info { display: none; }
 .training #logExerciseHead { padding: var(--sp-8) var(--sp-12); min-height: 62px; }
 .training #logFields { padding-inline: var(--sp-12); }
