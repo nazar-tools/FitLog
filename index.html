@@ -65,7 +65,7 @@
 
     <!-- HOME (internally "dashboard") - what needs doing or is happening today:
          streak card, unlogged check-ins, daily targets, today's logged items, water and food.
-         Goals and trends live in the Progress view below. -->
+         Goals and trends live in Charts below. -->
     <section id="view-dashboard" class="view" data-view="dashboard">
       <div class="section-head home-head"><h2>Today</h2><span class="muted-text" id="todayDate"></span></div>
 
@@ -95,19 +95,20 @@
       <div class="section-head" id="trainingHead" hidden><h2>Workout</h2></div>
       <div id="trainingWrap" class="card card-list" hidden></div>
 
-      <div class="section-head" id="nutritionHead" hidden><h2>Nutrition</h2><span class="head-actions"><button type="button" class="icon-btn icon-btn-sm" id="homeFoodPencil" aria-label="Edit food targets"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg></button></span></div>
-      <div id="nutritionWrap" class="card card-list" hidden></div>
+      <div id="homeFoodTile" hidden></div><div id="nutritionStore" hidden>
+      <div class="section-head" id="nutritionHead" hidden><h2>Food today</h2><span class="head-actions"><button type="button" class="icon-btn icon-btn-sm" id="homeFoodPencil" aria-label="Edit food targets"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg></button></span></div>
+      <div id="nutritionWrap" class="card card-list" hidden></div></div>
 
       <div id="miniGrid" class="mini-grid" hidden></div>
 
-      <div class="section-head" id="goalsHead" hidden><h2>Goals</h2><button type="button" class="link-btn" id="goalsOpenBtn">Open in Progress</button></div>
-      <div id="goalsWrap" class="card card-list" hidden></div>
+      <div class="section-head" id="goalsHead" hidden><h2>Goals</h2><button type="button" class="link-btn" id="goalsOpenBtn">Open in Charts</button></div>
+      <div id="goalsWrap" hidden></div>
 
     </section>
 
     <!-- PROGRESS - one card per tracked area: its chart, then its long-term goals -->
     <section id="view-progress" class="view" data-view="progress" hidden>
-      <div class="section-head"><h2>Progress</h2><span id="progressRange"></span></div>
+      <div class="section-head"><h2>Charts</h2><span id="progressRange"></span></div>
       <div id="progressCharts">
         <div id="chartsOverview" class="charts-overview"></div>
         <div id="dashboardEmpty" class="empty-state" hidden>
@@ -174,6 +175,7 @@
         <button type="button" class="setting-row row-switch" id="logSwitchBtn"></button>
       </div>
 
+      <button class="link-btn" type="button" id="addLabReading" hidden>+ Log a lab result</button>
       <button id="logMultiple" type="button" class="link-btn" hidden>+ Log several measurements</button>
       <form id="logMeasurementForm" class="card form-card" hidden>
         <select id="logTracker" hidden aria-hidden="true" tabindex="-1"></select>
@@ -350,8 +352,9 @@
             <h2>Body &amp; wellness trackers</h2>
             <button class="btn btn-secondary btn-sm btn-icon-label" data-action="add-tracker"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg><span>Add tracker</span></button>
           </div>
-          <p class="muted-text">Anything you want a number and a trend line for: weight, body fat %, a waist measurement, sleep hours, or whatever else you think of later.</p>
+          <p class="muted-text">Track measurements, sleep and lab results. Import data adds readings without replacing your history.</p>
           <div class="btn-row body-actions"><button id="multiMeasure" class="btn btn-secondary">Log measurements</button><button id="bodyImport" class="btn btn-secondary">Import data</button></div>
+          <div class="card card-list" id="manageLabs" hidden></div>
           <div id="trackerManageList" class="entry-list"></div>
         </div>
       </div>
@@ -431,7 +434,7 @@
             </div>
           </div>
 
-          <p class="muted-text">Add a goal to any tracked field to see progress against it on Home. Calories follows the choice above.</p>
+          <p class="muted-text">Add a goal to any tracked field to see it in Charts under Nutrition. Your calorie target follows the choice above.</p>
           <div class="card card-list" id="macroGoalRows"></div>
         </div>
       </div>
@@ -535,11 +538,11 @@
           <button type="button" class="switch" id="homeTrainingSwitch" role="switch" aria-checked="false" aria-label="Workout today"><span class="switch-track"><span class="switch-thumb"></span></span></button>
         </div>
         <div class="setting-row is-sub" data-sub-of="trackWorkout">
-          <span class="setting-row-label"><span class="setting-icon" data-icon="biceps"></span><span>Sets per muscle <span class="muted-text">Show on Progress</span></span></span>
+          <span class="setting-row-label"><span class="setting-icon" data-icon="biceps"></span><span>Sets per muscle <span class="muted-text">Show in Charts</span></span></span>
           <button type="button" class="switch" id="showMuscleSetsSwitch" role="switch" aria-checked="false" aria-label="Sets per muscle"><span class="switch-track"><span class="switch-thumb"></span></span></button>
         </div>
         <div class="setting-row is-sub" data-sub-of="trackWorkout">
-          <span class="setting-row-label"><span class="setting-icon" data-icon="timer"></span><span>Recovery <span class="muted-text">Show on Progress</span></span></span>
+          <span class="setting-row-label"><span class="setting-icon" data-icon="timer"></span><span>Recovery <span class="muted-text">Show in Charts</span></span></span>
           <button type="button" class="switch" id="showRecoverySwitch" role="switch" aria-checked="false" aria-label="Recovery"><span class="switch-track"><span class="switch-thumb"></span></span></button>
         </div>
         <div class="setting-row is-sub" data-sub-of="trackWorkout">
@@ -620,7 +623,7 @@
 
       <div class="section-head"><h2>Backup</h2></div>
       <div class="card">
-        <p class="muted-text">Your data lives only on this device. Export a backup file regularly, especially before clearing browser data or switching phones.</p>
+        <p class="muted-text">Backups include lab results and notes. Store them privately. Export a backup file regularly, especially before clearing browser data or switching phones.</p>
         <div class="btn-row">
           <button class="btn btn-secondary btn-icon-label" id="exportBtn"><span data-icon="download"></span>Export backup (.json)</button>
           <button class="btn btn-secondary btn-icon-label" id="importBtn"><span data-icon="upload"></span>Import backup</button>
@@ -631,7 +634,7 @@
       <div class="section-head"><h2>Erase data</h2></div>
       <div class="card danger-zone">
         <div class="danger-title"><span data-icon="triangle-alert"></span><span>This can&rsquo;t be reversed</span></div>
-        <p class="muted-text">Deletes everything Fit Log has saved on this device: exercises, entries, measurements, water, food, habits, your profile and your settings. The app then restarts from the setup guide. Export a backup first if you might want any of it back.</p>
+        <p class="muted-text">Deletes everything Fit Log has saved on this device: exercises, entries, measurements, lab results, water, food, habits, your profile and your settings. The app then restarts from the setup guide. Export a backup first if you might want any of it back.</p>
         <button type="button" class="btn btn-danger-solid btn-block btn-icon-label" id="eraseAllBtn"><span data-icon="trash"></span>Erase all data</button>
       </div>
 
@@ -651,7 +654,7 @@
     </button>
     <button class="tab" data-tab="progress">
       <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 7h6v6"/><path d="m22 7-8.5 8.5-5-5L2 17"/></svg>
-      <span>Progress</span>
+      <span>Charts</span>
     </button>
     <button class="tab tab-log" data-tab="log" aria-label="Log">
       <span class="tab-log-badge"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg></span>
@@ -685,6 +688,8 @@
 <script src="js/features.js"></script>
 <script src="js/strength-data.js"></script>
 <script src="js/standards.js"></script>
+<script src="js/labs.js"></script>
+<script src="js/lab-views.js"></script>
 <script src="js/backup.js"></script>
 <script src="js/migrations.js"></script>
 <script src="js/catalog.js"></script>

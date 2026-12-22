@@ -18,7 +18,7 @@
 (function (root) {
   'use strict';
 
-  const SCHEMA_VERSION = 20;
+  const SCHEMA_VERSION = 22;
 
   function genId(prefix) {
     return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
@@ -283,6 +283,10 @@
     // v99 adds optional pending workouts, Home order and the selected Progress tab.
     // Keep all v98 data as-is. The version mark keeps a cached v98 build read-only.
     19: (data) => data,
+    // v100 allows resumable manual sessions. Earlier backups need no conversion.
+    20: (data) => data,
+    // v101 adds optional labResults. Existing measurement records stay intact.
+    21: (data) => data,
   };
 
   // Walks `data` forward through MIGRATIONS until it reaches SCHEMA_VERSION. `deps` holds

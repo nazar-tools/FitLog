@@ -45,6 +45,25 @@
     return localDateISO(d);
   }
 
+  // Count distinct training dates. Multiple exercises and partial saves on a
+  // single day can earn at most one day toward a Monday-Sunday target.
+  function workoutWeeks(entries, kindFor, today, goal=3, source='all') {
+    const target=Number.isInteger(goal) && goal>=1 && goal<=7 ? goal : 3;
+    const counts=new Map();
+    const dates=new Set();
+    for (const entry of entries) {
+      if(entry.date>today || dates.has(entry.date)) continue;
+      const type=kindFor(entry);
+      if (!type || (source!=='all' && source!==type)) continue;
+      dates.add(entry.date);
+      const monday=weekStartISO(entry.date);
+      counts.set(monday,(counts.get(monday)||0)+1);
+    }
+    const qualified=[...counts].filter(([,n])=>n>=target).map(([date])=>date);
+    return {unit:'week',current:computeWeekStreak(qualified,today),best:longestStreak(qualified,'week'),
+      days:counts.get(weekStartISO(today))||0,goal:target,dates};
+  }
+
   // Consecutive weeks (Monday to Sunday) with at least one of `dates`, ending this
   // week. Like computeStreak, the current week may still be empty without breaking it.
   function computeWeekStreak(dates, todayIso) {
@@ -279,7 +298,7 @@
     return { key, label: std.label, group: std.group, load: std.load, metric: std.metric, results, best };
   }
 
-  const api = { localDateISO, addDaysISO, platesPerSide, setsPerMuscleWeek, weekStarts, trailingAverage, linearTrend, activityDays, computeStreak, computeWeekStreak, longestStreak, weekStartISO, loggingRhythm, sleepInsights, bestEstimatedOneRM, bestReps, bestAddedOneRM, strengthLevel };
+  const api = { workoutWeeks, localDateISO, addDaysISO, platesPerSide, setsPerMuscleWeek, weekStarts, trailingAverage, linearTrend, activityDays, computeStreak, computeWeekStreak, longestStreak, weekStartISO, loggingRhythm, sleepInsights, bestEstimatedOneRM, bestReps, bestAddedOneRM, strengthLevel };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FitCalc = api;
 })(typeof window !== 'undefined' ? window : globalThis);
