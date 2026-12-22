@@ -1863,6 +1863,9 @@
     sheet.style.minHeight = '';
     sheet.classList.remove('is-dragging');
     sheet.classList.toggle('is-detail-sheet', tall);
+    // Detail pages (an exercise, a tracker, a chart) are tall by nature: they open full
+    // screen, like the lift screen, and a swipe down closes them.
+    sheet.dataset.fullOnly = String(tall);
     sheet.classList.toggle('is-split-sheet', split);
     sheet.innerHTML = `<div class="modal-handle"></div>${html}`;
     if (!wasOpen) markEntering(sheet);
@@ -1888,10 +1891,11 @@
     sheet.scrollTop = 0;
     if (!wasOpen) navPushModal();
   }
-  // Every sheet opens at its content's height, up to 80% of the screen; dragging it up
-  // makes it full screen (sheetDragMove).
+  // Every sheet opens at its content's height, up to 80% of the screen, and dragging it up
+  // makes it full screen (sheetDragMove). Detail pages open full screen straight away.
   function fitSheet() {
-    modalSheet().classList.remove('is-full');
+    const sheet = modalSheet();
+    sheet.classList.toggle('is-full', sheet.dataset.fullOnly === 'true');
   }
   function closeModal() {
     if (
@@ -1941,7 +1945,7 @@
       return;
     }
     const tall = sheet.getBoundingClientRect().height;
-    if (full && sheet.id !== 'app' && dy > 80 && dy < innerHeight * 0.35 && !flick) {
+    if (full && sheet.dataset.fullOnly !== 'true' && sheet.id !== 'app' && dy > 80 && dy < innerHeight * 0.35 && !flick) {
       sheet.classList.remove('is-dragging', 'is-full');
       sheet.style.transform = '';
       return;
@@ -6564,7 +6568,7 @@
       </div>
       <button type="button" class="btn btn-secondary btn-sm" id="logChangeBtn">Change</button>
       ${showPlan(ex) ? '<button type="button" class="link-btn" id="sessionPlan">Plan</button>' : ''}
-      <button type="button" class="icon-btn lift-close" data-close-lift aria-label="Close lift">${CLOSE_ICON_SVG}</button>
+      <button type="button" class="modal-close lift-close" data-close-lift aria-label="Close lift">${CLOSE_ICON_SVG}</button>
       ${compact ? '' : variants}`;
     if (showPlan(ex)) head.querySelector('#sessionPlan').onclick = () => document.querySelector('#logForm .lift-info').click();
     function changeVariant(eq) {

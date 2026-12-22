@@ -1968,18 +1968,20 @@ button.row-switch { width: 100%; border: 0; background: none; font: inherit; col
 .session-bar .btn { flex: 1; }
 .training { --gutter: var(--sp-16); --card-pad: var(--sp-12); }
 .training #topbar { padding-block: var(--sp-6); }
-/* An active lift is a full-screen sheet laid out like the others: the grabber in the top
-   padding, the close button in the first row (the exercise card). Pull down from the top
-   of the page, or tap the close button, to put it away. */
-.training #topbar { position: relative; height: calc(var(--sp-24) + env(safe-area-inset-top)); padding: 0; }
+/* An active lift is a full-screen sheet laid out like an exercise's detail page: sheet
+   surface, the grabber in the top padding, then a title row (icon, name, Plan, close) with
+   the equipment under the name. Pull down from the top of the page, or tap close. */
+body.training, .training #app, .training #topbar { background: var(--surface-1); }
+.training #topbar { position: relative; height: calc(var(--sp-24) + var(--sp-4) + env(safe-area-inset-top)); padding: 0; }
 .training .brand, .training #openSettingsBtn { display: none; }
 .training .lift-grab { display: block; position: absolute; top: calc(var(--sp-8) + env(safe-area-inset-top)); left: 50%; width: 36px; height: 4px; border-radius: 999px; background: var(--gridline); transform: translateX(-50%); }
 .lift-close { display: none; }
-.training .lift-close { display: grid; place-items: center; flex: none; width: 40px; height: 40px; }
+.training .lift-close { display: grid; place-items: center; flex: none; }
+.training #logExerciseHead { background: none; border: 0; box-shadow: none; padding: 0; min-height: 0; }
+.training #logExerciseHead .log-head-name { font-size: var(--fs-lg); font-weight: 600; }
 .training #app { transition: transform 0.2s ease; }
 .training #app.is-dragging { transition: none; }
 .training #tabbar, .training #logCategorySegmented, .training #view-log > .section-head, .training #logChangeBtn, .training #logForm .set-more, .training #logForm .lift-info { display: none; }
-.training #logExerciseHead { padding: var(--sp-8) var(--sp-12); min-height: 62px; }
 .training #logFields { padding-inline: var(--sp-12); }
 .training #logForm { gap: var(--sp-8); }
 .training #logForm .set-done { width: 44px; height: 48px; align-self: end; display: grid; place-items: center; border: none; background: none; padding: 0; }
