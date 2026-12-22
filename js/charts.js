@@ -205,10 +205,12 @@ const Charts = (() => {
     const span = Math.max(1, dayMs(end) - t0);
     const iw = VBW - padL - padR;
     const ih = H - padT - padB;
-    const x = (iso) => padL + ((dayMs(iso) - t0) / span) * iw;
+    const positions=opts.byVisit?new Map(dots.map((p,i)=>[p.date,i])):null;
+    const x = iso=>padL+iw*(positions?(positions.get(iso)??0)/Math.max(1,dots.length-1):(dayMs(iso)-t0)/span);
+    const longDate=iso=>new Date(iso+'T00:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
     const vals = [...dots, ...avg, ...est].map((p) => p.value);
     if (opts.goal != null) vals.push(opts.goal);
-    if (opts.band) vals.push(opts.band.lo, opts.band.hi);
+    if (opts.band && !opts.band.clip) vals.push(opts.band.lo, opts.band.hi);
     let lo = Math.min(...vals);
     let hi = Math.max(...vals);
     if (hi - lo < 1e-9) { lo -= 1; hi += 1; }
@@ -217,7 +219,7 @@ const Charts = (() => {
     hi = Math.ceil(hi / step) * step;
     const y = (v) => padT + ih - ((v - lo) / (hi - lo)) * ih;
     let out = '';
-    if (opts.band) {
+    if (opts.band && opts.band.hi>lo && opts.band.lo<hi) {
       const bt = y(Math.min(hi, opts.band.hi));
       const bb = y(Math.max(lo, opts.band.lo));
       out += `<rect class="cband" x="${padL}" y="${r1(bt)}" width="${iw}" height="${r1(bb - bt)}"></rect>`;
@@ -242,7 +244,13 @@ const Charts = (() => {
       out += `<text class="ct strong halo" x="${r1(lx)}" y="${r1(ly)}">${esc(text)}</text>`;
     }
     if (!opts.connect) dots.forEach((p) => { out += `<circle class="cdot" cx="${r1(x(p.date))}" cy="${r1(y(p.value))}" r="3.5"></circle>`; });
-    if (avg.length > 1) out += `<polyline class="cline" points="${avg.map((p) => `${r1(x(p.date))},${r1(y(p.value))}`).join(' ')}"></polyline>`;
+    const segments=[];
+    for(const p of avg){
+      const last=segments.at(-1)?.at(-1);
+      if(!last||(opts.gapDays && Math.round((dayMs(p.date)-dayMs(last.date))/86400000)>opts.gapDays))segments.push([]);
+      segments.at(-1).push(p);
+    }
+    for(const part of segments)if(part.length>1)out+=`<polyline class="cline" points="${part.map(p=>r1(x(p.date))+','+r1(y(p.value))).join(' ')}"></polyline>`;
     if (opts.connect) dots.slice(0, -1).forEach((p) => { out += `<circle class="cpt" cx="${r1(x(p.date))}" cy="${r1(y(p.value))}" r="3"></circle>`; });
     if (est.length > 1) {
       out += `<polyline class="cest" points="${est.map((p) => `${r1(x(p.date))},${r1(y(p.value))}`).join(' ')}"></polyline>`;
@@ -255,20 +263,31 @@ const Charts = (() => {
       if (!est.length) out += `<text class="ct strong" x="${r1(x(last.date) + 8)}" y="${r1(y(last.value) + 4)}">${esc(fmt(last.value))}</text>`;
     }
     // Dates along the bottom: the start, month starts with room around them, and today.
-    const labels = [[x(opts.from), shortDate(opts.from), 'start']];
+    const multi=opts.dateYears&&opts.from.slice(0,4)!==opts.to.slice(0,4);
+    const labels = [[x(opts.from), multi?longDate(opts.from):shortDate(opts.from), 'start']];
     const todayX = x(opts.to);
-    if (span / 86400000 >= 50) {
+    if(positions){
+      labels.length=0;
+      dots.forEach((p,i)=>{
+        if(i>0&&i<dots.length-1&&iw/(dots.length-1)<64&&(dots.length===4||i!==Math.floor(dots.length/2)))return;
+        const d=new Date(p.date+'T00:00:00');
+        labels.push([x(p.date),(d.getMonth()+1)+'/'+d.getDate()+'/'+p.date.slice(2,4),'middle']);
+      });
+    } else if (span / 86400000 >= 50) {
       const d = new Date(t0);
       d.setDate(1);
       for (d.setMonth(d.getMonth() + 1); d.getTime() < dayMs(opts.to); d.setMonth(d.getMonth() + 1)) {
         const mx = x(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`);
-        if (mx - labels[labels.length - 1][0] > (labels.length === 1 ? 58 : 40) && todayX - mx > 56) labels.push([mx, d.toLocaleDateString(undefined, { month: 'short' }), 'middle']);
+        if(multi){
+          if(mx-labels.at(-1)[0]>(labels.length===1?117:60)&&todayX-mx>64)
+            labels.push([mx,d.toLocaleDateString('en-US',{month:'short',year:'2-digit'}),'middle']);
+        }else if (mx - labels[labels.length - 1][0] > (labels.length === 1 ? 58 : 40) && todayX - mx > 56) labels.push([mx, d.toLocaleDateString(undefined, { month: 'short' }), 'middle']);
       }
     }
-    labels.push([todayX, 'Today', 'end']);
+    if(!positions)labels.push([todayX, 'Today', 'end']);
     labels.forEach(([lx, text, anchor]) => { out += `<text class="ct" x="${r1(lx)}" y="${H - 4}" text-anchor="${anchor}">${esc(text)}</text>`; });
     const dates = [...new Set([...dots, ...avg].map((p) => p.date))].sort();
-    const tips = opts.tipRows ? dates.map((d) => ({ x: r1(x(d)), title: shortDate(d), rows: opts.tipRows(d) })) : [];
+    const tips = opts.tipRows ? dates.map((d) => ({ x: r1(x(d)), title: opts.dateYears?longDate(d):shortDate(d), rows: opts.tipRows(d) })) : [];
     const svg = `<svg viewBox="0 0 ${VBW} ${H}" class="chart-svg" aria-hidden="true">${out}${hairline(padT, padT + ih)}</svg>`;
     return boxHtml(svg, tips, opts.label || '');
   }

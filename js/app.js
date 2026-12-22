@@ -1395,7 +1395,8 @@
     let trend = null;
     if (list.length >= 2) {
       const cutoff = new Date(latest.date + 'T00:00:00');
-      cutoff.setDate(cutoff.getDate() - rangeInfo()[2] * 7);
+      if(chartRange()==='all')cutoff.setTime(new Date(list[0].date+'T00:00:00').getTime());
+      else cutoff.setDate(cutoff.getDate() - rangeInfo()[2] * 7);
       const cutoffIso = localDateISO(cutoff);
       const baseline = list.filter((m) => m.date <= cutoffIso).slice(-1)[0] || list[0];
       if (baseline.id !== latest.id) {
@@ -3638,9 +3639,10 @@
   const chartTables = new Set();
   const ALERT_ICON_SVG = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>';
 
-  // "All" starts at the week of the first thing ever logged.
+  // Activity ranges do not inherit the date of the oldest tape measurement.
+  // Body trackers each get their own All time window.
   function allWeeks() {
-    const first = [state.entries, state.measurements, state.waterEntries, state.food.entries]
+    const first = [state.entries, state.waterEntries, state.food.entries]
       .reduce((min, list) => list.reduce((m, x) => (x.date < m ? x.date : m), min), todayISO());
     return Math.max(4, Math.round(dayGap(weekOf(first), weekOf(todayISO())) / 7) + 1);
   }
@@ -3651,6 +3653,10 @@
   }
   const addDays = (iso, n) => window.FitCalc.addDaysISO(iso, n);
   const weekOf = (iso) => window.FitCalc.weekStartISO(iso);
+  function bodyFrom(t){
+    if(chartRange()!=='all')return rangeFrom();
+    return measurementsFor(t.id).reduce((start,m)=>m.date<start?m.date:start,addDays(todayISO(),-6));
+  }
   function rangeWeeks() {
     const n = rangeInfo()[2];
     const cur = weekOf(todayISO());
@@ -4337,9 +4343,9 @@
   // (daily trackers only), the change over the range and the pace toward the goal.
   function trackerTrend(t) {
     const all = trackerPoints(t);
-    const from = rangeFrom();
+    const from = bodyFrom(t);
     const pts = all.filter((p) => p.date >= from && p.date <= todayISO());
-    const daily = window.FitCalc.loggingRhythm(all.map((p) => p.date)) === 'day';
+    const daily = t.unitKind!=='length' && window.FitCalc.loggingRhythm(all.map((p) => p.date)) === 'day';
     const avg = daily ? window.FitCalc.trailingAverage(all, 7).filter((p) => p.date >= from && p.date <= todayISO()) : pts;
     const goal = t.goal != null ? Number(trackerDisplayFromCanonical(t, t.goal)) : null;
     const last = avg.length ? avg[avg.length - 1].value : null;
@@ -4356,7 +4362,7 @@
 
   function sleepColumnsCard(t, base) {
     const all = trackerPoints(t);
-    const from = rangeFrom();
+    const from = bodyFrom(t);
     const byDate = Object.fromEntries(all.map((p) => [p.date, p.value]));
     const fmt = trackerFmt(t);
     const isSleep = t.kind === 'sleep';
@@ -4372,9 +4378,11 @@
       const lastLogged = inRange.length ? inRange[inRange.length - 1].date : null;
       bars = dates.map((d) => ({ value: byDate[d] || 0, tone: d === lastLogged ? 'now' : '', label: d === lastLogged ? round(byDate[d], 1) : '', tip: byDate[d] != null ? { title: dayTitle(d), rows: [[t.name, fmt(byDate[d])]] } : { title: dayTitle(d), rows: [['', 'Nothing logged']] } }));
       first = chartDay(dates[0]);
-      table = { head: ['Date', 'Hours'], rows: inRange.map((p) => [chartDay(p.date), fmt(p.value)]) };
+      table = { head: ['Date', 'Hours'], rows: inRange.map((p) => [fmtDateShort(p.date), fmt(p.value)]) };
     } else {
-      const weeks = rangeWeeks();
+      const weeks = chartRange()==='all'
+        ? Array.from({length:1+Math.round(dayGap(weekOf(from),weekOf(todayISO()))/7)},(_,i)=>addDays(weekOf(from),i*7))
+        : rangeWeeks();
       const avgs = weeks.map((w) => mean(inRange.filter((p) => weekOf(p.date) === w).map((p) => p.value)));
       bars = weeks.map((w, i) => ({ value: avgs[i] || 0, tone: i === weeks.length - 1 ? 'now' : '', tip: { title: i === weeks.length - 1 ? 'This week, so far' : `Week of ${chartDay(w)}`, rows: [[avgs[i] != null ? 'a night on average' : '', avgs[i] != null ? fmt(avgs[i]) : 'Nothing logged']] } }));
       first = chartDay(weeks[0]);
@@ -4397,7 +4405,7 @@
     const base = { id: `trk-${t.id}`, name: escapeHtml(t.name), open };
     const [one, many] = trackerNoun(t);
     const all = trackerPoints(t);
-    const need = t.unitKind === 'hours' ? 1 : 3;
+    const need = t.unitKind === 'hours' ? 1 : t.unitKind==='length'?2:3;
     if (all.length < need) return { ...base, empty: { text: `Log ${need} ${need === 1 ? one : many} to see a trend.`, have: all.length, need } };
     if (t.unitKind === 'hours') return sleepColumnsCard(t, base);
     const tr = trackerTrend(t);
@@ -4408,15 +4416,16 @@
       return { ...base, sub: `Last ${fmt(last.value)} on ${chartDay(last.date)}`, empty: { text: `Fewer than 2 ${many} in ${rangeInfo()[4]}. Try a longer range.` } };
     }
     const vals = [...tr.pts, ...tr.avg].map((p) => p.value);
-    const goalOn = tr.goal != null && goalFits(tr.goal, vals);
+    const tape=t.unitKind==='length';
+    const goalOn = tr.goal != null && (tape || goalFits(tr.goal, vals));
     const change = tr.avg[tr.avg.length - 1].value - tr.avg[0].value;
-    const span = tr.avg[0].date > addDays(rangeFrom(), 7) ? `since ${chartDay(tr.avg[0].date)}` : `in ${rangeInfo()[3]}`;
+    const span = chartRange()==='all'?'since '+fmtDateShort(tr.avg[0].date):tr.avg[0].date > addDays(bodyFrom(t), 7) ? `since ${chartDay(tr.avg[0].date)}` : `in ${rangeInfo()[3]}`;
     const subs = [Math.abs(change) < 0.05 ? `Steady ${span}` : `${change < 0 ? 'Down' : 'Up'} ${round(Math.abs(change), 1)}${unit ? ` ${unit}` : ''} ${span}`];
     if (tr.goal != null) subs.push(tr.reached ? 'goal reached' : `${round(Math.abs(tr.goal - tr.last), 1)}${unit ? ` ${unit}` : ''} to goal${goalOn ? '' : ` (${tr.goal > tr.last ? 'above' : 'below'})`}`);
     let estimate = null;
-    if (withEstimate && tr.weeksToGoal != null && goalOn) {
+    if (withEstimate && !(tape&&tr.pts.length<=5) && tr.weeksToGoal != null && goalOn) {
       const lastDate = tr.avg[tr.avg.length - 1].date;
-      const ext = Math.max(1, Math.min(tr.weeksToGoal * 7, rangeInfo()[2] * 7 * 0.25));
+      const ext = Math.max(1, Math.min(tr.weeksToGoal * 7, dayGap(bodyFrom(t),todayISO()) * 0.25));
       estimate = [{ date: lastDate, value: tr.last }, { date: addDays(lastDate, Math.round(ext)), value: tr.last + tr.trend.slope * Math.round(ext) }];
     }
     const avgByDate = Object.fromEntries(tr.avg.map((p) => [p.date, p.value]));
@@ -4425,8 +4434,9 @@
       ...base,
       sub: subs.join(', '),
       plot: Charts.line({
-        from: rangeFrom(), to: todayISO(), dots: tr.pts, avg: tr.daily ? tr.avg : null, connect: !tr.daily,
-        goal: goalOn ? tr.goal : null, goalText: goalOn ? `Goal ${round(tr.goal, 1)}` : '', estimate,
+        from: bodyFrom(t), to: todayISO(), dots: tr.pts, gapDays:t.id===BODY_WEIGHT_TRACKER_ID?30:null,
+        byVisit:tape&&tr.pts.length<=5, dateYears:true, avg: tr.daily ? tr.avg : null, connect: !tr.daily,
+        goal: goalOn ? tr.goal : null, goalText: goalOn ? `Goal ${round(tr.goal,tape?2:1)}` : '', estimate,
         tipRows: (d) => {
           const p = tr.pts.find((q) => q.date === d);
           const rows = p ? [[one, fmt(p.value), 'dot']] : [];
@@ -4438,15 +4448,15 @@
       legend: tr.daily
         ? [keyItem('dt', dotNoun), keyItem('ln', '7-day average'), estimate ? keyItem('ln est', 'Estimate') : ''].join('')
         : estimate ? keyItem('ln est', 'Estimate') : '',
-      table: { head: tr.daily ? ['Date', dotNoun, '7-day avg'] : ['Date', dotNoun], rows: tr.pts.map((p) => (tr.daily ? [chartDay(p.date), fmt(p.value), fmt(avgByDate[p.date])] : [chartDay(p.date), fmt(p.value)])) },
-      note: estimate && tr.weeksToGoal <= 104 ? `Estimate: about ${new Date(addDays(todayISO(), Math.round(tr.weeksToGoal * 7)) + 'T00:00:00').toLocaleDateString(undefined, { month: 'short', year: 'numeric' })} at the pace of the last 4 weeks.` : '',
+      table: { head: tr.daily ? ['Date', dotNoun, '7-day avg'] : ['Date', dotNoun], rows: tr.pts.map((p) => (tr.daily ? [fmtDateShort(p.date), fmt(p.value), fmt(avgByDate[p.date])] : [fmtDateShort(p.date), fmt(p.value)])) },
+      note: tape&&tr.pts.length<=5?'Each point is a visit. Time between visits varies.':estimate && tr.weeksToGoal <= 104 ? `Estimate: about ${new Date(addDays(todayISO(), Math.round(tr.weeksToGoal * 7)) + 'T00:00:00').toLocaleDateString(undefined, { month: 'short', year: 'numeric' })} at the pace of the last 4 weeks.` : '',
     };
   }
 
   function trackerTiles(t) {
     const fmt = trackerFmt(t);
     const unit = trackerUnitLabel(t);
-    const from = rangeFrom();
+    const from = bodyFrom(t);
     if (t.unitKind === 'hours') {
       const pts = trackerPoints(t).filter((p) => p.date >= from && p.date <= todayISO());
       if (!pts.length) return [];
@@ -4747,7 +4757,37 @@
       ${goal?glanceMeter(pct,total>=goal?' is-complete':''):''}
       <div class="quick-chips">${state.water.cups.map(c=>`<button class="quick-chip" data-cup-id="${c.id}">${uiIcon('plus')}<span>${escapeHtml(c.name)} · ${fmtVolume(c.amountMl)}</span></button>`).join('')}</div></div></div>`;
   }
-  function inlineWeight(t,card){
+  // Derive BMI straight from canonical pounds and profile height, without
+  // storing a second measurement or rounding a weight in the display unit.
+  function bmiTimeline(t){
+    const h=state.profile.heightCm;
+    if(!state.settings.showWeightInsights||!h)return null;
+    const from=bodyFrom(t);
+    const byDate=new Map();
+    for(const m of measurementsFor(t.id)){
+      if(m.date<from||m.date>todayISO()||!(m.value>0))continue;
+      if(!byDate.has(m.date)||byDate.get(m.date).id<m.id)byDate.set(m.date,m);
+    }
+    const dots=[...byDate.values()].sort((a,b)=>a.date.localeCompare(b.date)).map(m=>({
+      date:m.date,value:S.bmiFromKgCm(m.value*LB_PER_KG,h),weight:m.value
+    }));
+    if(!dots.length)return null;
+    const current=dots.at(-1),adult=state.profile.age>=20;
+    const weightBand=adult?{lo:BMI_CATEGORIES[0].max,hi:BMI_CATEGORIES[1].max,clip:true}:null;
+    const aligned=state.profile.age!=null&&state.profile.age<20;
+    const label=adult?bmiCategory(current.value):'BMI';
+    const text=round(current.value,1)+' · '+label+' · '+fmtDateShort(current.date);
+    const rows=dots.map(p=>[fmtDateShort(p.date),fmtWeight(p.weight),String(round(p.value,1))]);
+    return {id:'bmi',name:'BMI trend',sub:text,
+      plot:Charts.line({from,to:todayISO(),dots,connect:true,showDots:true,gapDays:30,height:150,
+        band:weightBand,dateYears:true,format:v=>String(round(v,1)),label:'BMI trend, '+text,
+        tipRows:d=>{const p=dots.find(x=>x.date===d);return [['BMI',round(p.value,1),'dot'],['Weight',fmtWeight(p.weight)]];}}),
+      table:{head:['Date','Weight','BMI'],rows},
+      legend:adult?'<span class="bmi-band-key">Healthy weight for adults · 18.5 to &lt;25</span>':'',
+      note:'Uses your current profile height for every weigh-in. Gaps over 30 days are left open.'+(aligned?' Adult ranges are hidden under age 20.':'')};
+  }
+
+  function inlineWeight(t,card,timeline){
     const bmi=state.settings.showWeightInsights?weightInsights()?.bmi:null;
     const tiles=trackerTiles(t);
     if(state.settings.showWeightInsights)tiles.unshift({value:bmi?bmi.value:'—',label:'BMI · '+(bmi?bmi.category:state.profile.heightCm?'Log weight':'Set height')});
@@ -4757,7 +4797,7 @@
         ${trackerHeadlineHtml(t)}
         <div class="weight-actions"><button class="link-btn" data-body-log="${t.id}">+ Log weight</button><button class="link-btn" data-weight-goal>Edit goal</button><button class="link-btn" data-weight-edit>Edit tracker</button></div>
         ${kpiRowHtml(tiles)}
-      </div>${chartCardHtml(card)}
+      </div>${chartCardHtml(card)}${timeline?chartCardHtml(timeline):''}
       <div class="weight-summary">
         ${card.empty?'':bodyNoteHtml(t)}
         ${kpiRowHtml(records)}
@@ -4779,7 +4819,7 @@
     const current=available.includes(state.settings.progressGroup)?state.settings.progressGroup:available[0];
     const tabs=available.map(name=>`<button type="button" role="radio" aria-checked="${current===name}" data-progress="${name}">${name}</button>`).join('');
     const goalTypes={Strength:['lift'],Activity:['cardio','daily'],Body:['body'],Nutrition:['food']};
-    const goals=collectGoals().filter(g=>goalTypes[current].includes(g.type) && g.tracker?.id!==BODY_WEIGHT_TRACKER_ID);
+    const goals=collectGoals().filter(g=>goalTypes[current].includes(g.type) && g.tracker?.id!==BODY_WEIGHT_TRACKER_ID && g.tracker?.unitKind!=='length');
     const allowed={Strength:['workout','muscles','recovery'],Activity:[...(cardioTracked()?['workout']:[]),'daily'],Body:[],Nutrition:['food','water']}[current];
     let content=`<div class="segmented progress-tabs" role="radiogroup" aria-label="Chart category">${tabs}</div>${current==='Nutrition'?nutritionTodayHtml():current==='Body'?'':kpiRowHtml(overviewTiles(quiet))}`;
     const goalList=()=>'<div class="card group-goals">'+cardGoalsHtml(goals).replace('<span>Goals</span>','<span>'+current+' goals</span>')+'</div>';
@@ -4794,12 +4834,17 @@
     }
     content+=visible.map(c=>current!=='Nutrition' && quiet[c.id]?quietCardHtml(c,quiet[c.id]):chartCardHtml(c)).join('');
     if (current==='Body') {
+      if(activeTrackers().some(t=>t.unitKind==='length'))content+='<button class="lab-jump" type="button" id="jumpMeasure"><span>Measurements</span><span>'+plural(activeTrackers().filter(t=>t.unitKind==='length').length,'tracker')+' '+CHEVRON_RIGHT_SVG+'</span></button>';
       if(labRows().length) content+='<button class="lab-jump" type="button" id="jumpLabs"><span>Lab results</span><span>'+plural(labRows().length,'result')+' '+CHEVRON_RIGHT_SVG+'</span></button>';
       content+=bodySections(cards);
       if(goals.length) content+=goalList();
 
     } else if(!visible.length && !goals.length) content+='<p class="muted-text">Log an entry to see progress.</p>';
     wrap.innerHTML=content;
+    if(byId('jumpMeasure'))byId('jumpMeasure').onclick=()=>{
+      foldedBody.delete('measure');renderProgressCharts();
+      wrap.querySelector('[data-body-group="measure"]').scrollIntoView({block:'start'});
+    };
     if(byId('bodyLabs')){
       labUI.render(byId('bodyLabs'));
       byId('jumpLabs').onclick=()=>{
@@ -4831,7 +4876,7 @@
       const top=wrap.querySelector('[data-body-group="'+id+'"]')?.getBoundingClientRect().top;
       renderProgressCharts();
       const el=wrap.querySelector('[data-body-group="'+id+'"]');
-      if(el&&top!=null)window.scrollBy(0,el.getBoundingClientRect().top-Math.min(top,165));
+      if(el&&top!=null)window.scrollBy(0,el.getBoundingClientRect().top-Math.max(68,Math.min(top,165)));
     }
     wrap.querySelectorAll('[data-body-group]').forEach(b=>b.onclick=()=>{
       const key=b.dataset.bodyGroup; if(foldedBody.has(key))foldedBody.delete(key);else foldedBody.add(key);
@@ -4861,8 +4906,24 @@
       if(open && selected) {
         const card=trackerChartCard(selected,{withEstimate:true,open:key==='weight'?null:()=>openTrackerDetail(selected.id)});
         cards.push(card);
-        body+=key==='weight'?inlineWeight(selected,card):chartCardHtml(card);
-        if(list.length>1 || key==='measure') {
+        const timeline=key==='weight'?bmiTimeline(selected):null;
+        if(timeline)cards.push(timeline);
+        body+=key==='weight'?inlineWeight(selected,card,timeline):chartCardHtml(card);
+        if(key==='measure'){
+          const unit=Units.lengthUnitLabel();
+          const display=v=>v==null?'—':round(Units.cmToDisplay(v),2);
+          body+=`<div class="tape-row tape-label"><span>Part (${unit})</span><span>Latest</span><span>Goal</span><span>Change</span></div>`;
+          body+=list.map(t=>{
+            const {pts}=trackerTrend(t),m=latestMeasurement(t.id);
+            const change=pts.length>1?signed(pts.at(-1).value-pts[0].value,2):'—';
+            const pct=m&&t.goal>0&&t.direction!=='down'?Math.round(100*m.value/t.goal):null;
+            return `<button type="button" class="tape-row" data-body-select="${t.id}" aria-pressed="${t===selected}">
+              <span>${escapeHtml(t.name)}${pct==null?'':`<small>${pct}% of goal</small>`}</span>
+              <span>${display(m?.value)}</span><span>${display(t.goal)}</span><span>${change}</span></button>`;
+          }).join('');
+          body+='<p class="tape-foot">Change compares the first and last readings in the selected range. Goals are personal targets.</p>';
+          body+=`<button type="button" class="link-btn log-body" data-body-log="${selected.id}">+ Log ${escapeHtml(selected.name)}</button>`;
+        } else if(list.length>1) {
           body+='<div class="metric-row metric-label"><span>Tracker</span><span>Latest</span><span>Change</span></div>';
           body+=list.map(t=>{
             const {pts}=trackerTrend(t),m=latestMeasurement(t.id);
@@ -8897,7 +8958,9 @@
       const newDate = readDate('editMeasurementDate', m.date);
       if (!newDate) return;
       const newValue = tracker ? fieldCanon(document.getElementById('editMeasurementValue'), (v) => trackerCanonicalFromDisplay(tracker, v)) : raw;
-      const valueError = measurementError(tracker, newValue);
+      // Preserve an existing zero on legacy rating entries when only the date or note changes.
+      const legacyZero=tracker.unitKind==='rating'&&m.value===0&&newValue===0;
+      const valueError = legacyZero?null:measurementError(tracker, newValue);
       if (valueError) { toast(valueError); return; }
       m.date = newDate;
       m.value = newValue;
