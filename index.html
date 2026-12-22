@@ -184,7 +184,7 @@
       <form id="logMeasurementForm" class="card form-card" hidden>
         <select id="logTracker" hidden aria-hidden="true" tabindex="-1"></select>
         <div class="field">
-          <span class="field-label" id="logMeasurementValueLabel">Value</span>
+          <div class="meas-head"><span class="field-label" id="logMeasurementValueLabel">Value</span><span class="meas-last" id="logMeasurementLast"></span></div>
           <div class="meas-stepper">
             <button type="button" class="step-btn" data-meas-step="-1" aria-label="Decrease">&minus;</button>
             <label class="meas-value"><input type="number" step="any" inputmode="decimal" id="logMeasurementValue" required aria-labelledby="logMeasurementValueLabel" /><span class="meas-unit" id="logMeasurementUnit"></span></label>

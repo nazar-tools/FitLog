@@ -1907,6 +1907,7 @@
     else sheet.removeAttribute('aria-labelledby');
     if (!wasOpen) modalLastFocusedEl = document.activeElement;
     modalRoot().hidden = false;
+    fitSheet();
     wireModalSwipeToClose(sheet);
     document.addEventListener('keydown', handleModalKeydown);
     // Focus the first control after the close button, else the button, else the
@@ -1917,6 +1918,27 @@
     else { sheet.tabIndex = -1; sheet.focus(); }
     sheet.scrollTop = 0;
     if (!wasOpen) navPushModal();
+  }
+  // Every sheet sizes to its content. One that would fill most of the screen opens full
+  // screen instead (square top, title pinned while scrolling); it still swipes down to close.
+  let sheetWatch = null;
+  function fitSheet() {
+    const sheet = modalSheet();
+    if (!sheetWatch) {
+      const check = () => {
+        if (modalRoot().hidden) return;
+        const pad = parseFloat(getComputedStyle(sheet).paddingBottom) || 0;
+        const content = [...sheet.children].reduce((end, el) => Math.max(end, el.offsetTop + el.offsetHeight), 0) + pad;
+        sheet.classList.toggle('is-full', content > innerHeight * 0.88);
+      };
+      sheetWatch = new ResizeObserver(check);
+      sheetWatch.observe(sheet);
+      new MutationObserver(check).observe(sheet, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'open'] });
+      addEventListener('resize', check);
+      sheetWatch.check = check;
+    }
+    sheet.classList.remove('is-full');
+    sheetWatch.check();
   }
   function closeModal() {
     if (
@@ -5062,44 +5084,51 @@
   // BMI moves only with weight, so it gets a dial instead of a second trend line: the
   // four CDC adult bands on a 15 to 40 arc and a needle at the latest weigh-in.
   const BMI_DIAL = { min: 15, max: 40 };
-  // `history` adds where you have been: a thin arc outside the bands from your lowest to your
-  // highest BMI, and a tick where you started.
+  // The bands carry their own names and cut-offs, so the dial is its own legend. `history`
+  // adds the range you have been in: a thin arc just outside the bands with a tick at each end.
   function bmiGaugeSvg(value, adult, history) {
-    const cx = 120,
-      cy = 116,
+    const cx = 124,
+      cy = 124,
       r = 88;
-    const angle = (v) => Math.PI * (1 - (Math.min(Math.max(v, BMI_DIAL.min), BMI_DIAL.max) - BMI_DIAL.min) / (BMI_DIAL.max - BMI_DIAL.min));
+    const span = BMI_DIAL.max - BMI_DIAL.min;
+    const angle = (v) => Math.PI * (1 - (Math.min(Math.max(v, BMI_DIAL.min), BMI_DIAL.max) - BMI_DIAL.min) / span);
     const at = (v, rr) => [cx + rr * Math.cos(angle(v)), cy - rr * Math.sin(angle(v))].map((n) => round(n, 1));
     const arc = (lo, hi, rr = r) => {
       const [x1, y1] = at(lo, rr),
         [x2, y2] = at(hi, rr);
       return `M${x1} ${y1}A${rr} ${rr} 0 0 1 ${x2} ${y2}`;
     };
-    let bands = `<path class="bmi-arc" d="${arc(BMI_DIAL.min, BMI_DIAL.max)}"></path>`;
-    let ticks = '';
+    // Round caps reach past a path's ends by half the stroke, so each band is drawn short by
+    // that much plus half a gap.
+    const cap = (7 / (Math.PI * r)) * span,
+      gap = 0;
+    let svg = '';
     if (adult) {
-      bands = BMI_CATEGORIES.map((c, i) => {
+      const names = ['Under', 'Healthy', 'Over', 'Obese'];
+      BMI_CATEGORIES.forEach((c, i) => {
         const lo = i ? BMI_CATEGORIES[i - 1].max : BMI_DIAL.min,
           hi = Math.min(c.max, BMI_DIAL.max);
-        return `<path class="bmi-arc ${BMI_CATEGORY_CLASS[c.label]}" d="${arc(lo + (i ? 0.12 : 0), hi - (i < 3 ? 0.12 : 0))}"></path>`;
-      }).join('');
-      ticks = BMI_CATEGORIES.slice(0, -1)
+        svg += `<path class="bmi-arc ${BMI_CATEGORY_CLASS[c.label]}" d="${arc(lo + cap + (i ? gap : 0), hi - cap - (i < 3 ? gap : 0))}"></path>`;
+        svg += `<path id="bmiName${i}" d="${arc(lo, hi, r + 27)}" fill="none"></path><text class="bmi-name"><textPath href="#bmiName${i}" startOffset="50%" text-anchor="middle">${names[i]}</textPath></text>`;
+      });
+      svg += BMI_CATEGORIES.slice(0, -1)
         .map((c) => {
-          const [x, y] = at(c.max, r - 22);
-          return `<text x="${x}" y="${y + 4}" text-anchor="middle">${c.max}</text>`;
+          const [x, y] = at(c.max, r - 20);
+          return `<text class="bmi-cut" x="${x}" y="${y + 4}" text-anchor="middle">${c.max}</text>`;
         })
         .join('');
-    }
-    let been = '';
+    } else svg += `<path class="bmi-arc" d="${arc(BMI_DIAL.min + cap, BMI_DIAL.max - cap)}"></path>`;
     if (history && history.max - history.min >= 0.1) {
-      const [sx1, sy1] = at(history.start, r + 11),
-        [sx2, sy2] = at(history.start, r + 18);
-      been = `<path class="bmi-range" d="${arc(history.min, history.max, r + 13)}"></path><line class="bmi-start" x1="${sx1}" y1="${sy1}" x2="${sx2}" y2="${sy2}"></line>`;
+      const tick = (v) => {
+        const [x1, y1] = at(v, r + 8),
+          [x2, y2] = at(v, r + 14);
+        return `<line class="bmi-range" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"></line>`;
+      };
+      svg += `<path class="bmi-range" d="${arc(history.min, history.max, r + 11)}"></path>${tick(history.min)}${tick(history.max)}`;
     }
-    const [nx, ny] = at(value, r - 34);
-    return `<svg class="bmi-dial" viewBox="-6 -6 252 136" role="img" aria-label="BMI ${value}${adult ? ', ' + bmiCategory(value) : ''}">
-      ${bands}${been}${ticks}
-      <line class="bmi-needle" x1="${cx}" y1="${cy}" x2="${nx}" y2="${ny}"></line><circle class="bmi-hub" cx="${cx}" cy="${cy}" r="7"></circle>
+    const [nx, ny] = at(value, r - 32);
+    return `<svg class="bmi-dial" viewBox="-6 -12 260 146" role="img" aria-label="BMI ${value}${adult ? ', ' + bmiCategory(value) : ''}">
+      ${svg}<line class="bmi-needle" x1="${cx}" y1="${cy}" x2="${nx}" y2="${ny}"></line><circle class="bmi-hub" cx="${cx}" cy="${cy}" r="7"></circle>
     </svg>`;
   }
   // Lowest, highest and first BMI from every weigh-in, at today's height.
@@ -5123,8 +5152,7 @@
     return `<div class="card bmi-card">
       <div class="bmi-head"><div><div class="bmi-title">BMI</div><div class="cc-sub">${adult ? bmi.category : 'Adult ranges start at age 20'}</div></div><b class="bmi-value">${bmi.value}</b></div>
       ${bmiGaugeSvg(bmi.value, adult, history)}
-      ${history ? `<div class="bmi-key"><span><i class="bmi-key-range"></i>Your range ${round(history.min, 1)}–${round(history.max, 1)}</span><span><i class="bmi-key-start"></i>Start ${round(history.start, 1)} · ${fmtDateShort(history.startDate)}</span></div>` : ''}
-      ${adult ? `<details class="compact-fold"><summary>BMI ranges ${CHEVRON_RIGHT_SVG}</summary>${bmiRangesHtml(bmi.category)}</details>` : ''}
+      ${history ? `<p class="bmi-key"><i></i>Your range ${round(history.min, 1)}–${round(history.max, 1)} since ${new Date(history.startDate + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}</p>` : ''}
     </div>`;
   }
 
@@ -5137,7 +5165,6 @@
     const records = trackerRecords(t).map((r) => ({ value: r.value, label: r.label + ' · ' + r.sub }));
     return `<div class="weight-summary">
         ${trackerHeadlineHtml(t)}
-        <div class="weight-actions"><button type="button" class="btn btn-secondary" data-body-log="${t.id}">Log weight</button><button type="button" class="icon-btn" data-weight-edit aria-label="Edit weight goal and tracker">${EDIT_ICON_SVG}</button></div>
         ${kpiRowHtml(tiles)}
       </div>${chartCardHtml(card)}${bmiCardHtml()}
       <div class="weight-summary">
@@ -5205,8 +5232,7 @@
       byId('chartLogWater').onclick = () => openLogCategory('water');
       wireCups(byId('waterToday'));
     }
-    if (wrap.querySelector('[data-weight-edit]')) {
-      wrap.querySelector('[data-weight-edit]').onclick = () => openTrackerForm(BODY_WEIGHT_TRACKER_ID);
+    if (wrap.querySelector('[data-weight-history]')) {
       const history = wrap.querySelector('[data-weight-history]');
       if (history) history.onclick = () => showInHistory('measurements', BODY_WEIGHT_TRACKER_ID);
       wireMeasurementRowClicks(wrap);
@@ -7186,6 +7212,8 @@
     syncMeasurementDateBtn();
     const isSleep = tracker && tracker.kind === 'sleep';
     document.getElementById('logMeasurementValueLabel').textContent = tracker ? (isSleep ? 'Hours slept' : `Log ${tracker.name}`) : 'Value';
+    const lastOne = tracker && latestMeasurement(tracker.id);
+    byId('logMeasurementLast').textContent = lastOne ? `Last ${fmtTrackerValue(tracker, lastOne.value)} · ${relDay(lastOne.date)}` : '';
     // innerHTML on purpose: trackerUnitLabel() already escapes, so textContent would show "&amp;".
     document.getElementById('logMeasurementUnit').innerHTML = tracker ? trackerUnitLabel(tracker) : '';
     document.getElementById('logMeasurementSaveBtn').textContent = tracker ? `Save ${tracker.name.toLowerCase()}` : 'Save entry';
@@ -7207,13 +7235,11 @@
     const last = (t) => latestMeasurement(t.id)?.date || '';
     const all = activeTrackers();
     const parts = all.filter((t) => t.unitKind === 'length');
+    // Rows keep their Manage order: picking one only highlights it, nothing moves.
     let shown = q ? all.filter((t) => t.name.toLowerCase().includes(q)) : all.filter((t) => t.unitKind !== 'length');
-    if (!q && parts.some((t) => t.id === select.value)) shown = [trackerById(select.value), ...shown];
-    shown = shown.sort((a, b) => Number(b.id === select.value) - Number(a.id === select.value) || last(b).localeCompare(last(a)));
-    const row = (t) => {
-      const m = latestMeasurement(t.id);
-      return `<button type="button" class="pref-link" role="radio" aria-checked="${t.id === select.value}" data-tracker-pick="${t.id}">${trackerIconHtml(t)}<span>${escapeHtml(t.name)}<small>${m ? fmtTrackerValue(t, m.value) + ' · ' + relDay(m.date) : 'No entries yet'}</small></span></button>`;
-    };
+    if (!q && parts.some((t) => t.id === select.value)) shown = [...shown, trackerById(select.value)];
+    const row = (t) =>
+      `<button type="button" class="pref-link" role="radio" aria-checked="${t.id === select.value}" data-tracker-pick="${t.id}">${trackerIconHtml(t)}<span>${escapeHtml(t.name)}</span></button>`;
     const lastPart = parts.map(last).sort().pop();
     let html = shown.map(row).join('');
     if (!q && parts.length)
@@ -7916,7 +7942,7 @@
     const on = availableDomainCategories().some((c) => c.id === logCategory) || (logWorkoutBorrowed && logCategory === 'workout');
 
     const g = on && logCategory === 'food' ? foodGlance() :
-      on && ['water','measurements'].includes(logCategory) ? logGoalLink() : null;
+      on && logCategory === 'water' ? logGoalLink() : null;
     card.classList.toggle('inline-goal',logCategory === 'measurements');
     card.hidden = !g;
     if (!g) return;
