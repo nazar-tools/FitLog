@@ -3123,22 +3123,26 @@
     if (!insights || !insights.bmi) {
       return `<div class="card"><div class="section-head"><h2>BMI</h2></div><p class="muted-text">Log your body weight to see your BMI.</p></div>`;
     }
-    const { value, category } = insights.bmi;
-    const rows = BMI_CATEGORIES.map((c, i) => ({
-      label: c.label,
-      range: c.max === Infinity ? `${BMI_CATEGORIES[i - 1].max}+` : (i === 0 ? `Under ${c.max}` : `${BMI_CATEGORIES[i - 1].max}–${c.max}`),
-      className: BMI_CATEGORY_CLASS[c.label],
-      isCurrent: c.label === category,
-    }));
+    const { value } = insights.bmi;
     return `
       <div class="card">
         <div class="section-head"><h2>BMI</h2></div>
-        <div class="insight-line"><strong>${value}</strong> &middot; ${category}</div>
-        <div class="standards-preview">
+        <div class="insight-line"><strong>${value}</strong> &middot; ${insights.bmi.category}</div>
+        ${bmiGaugeSvg(value, !(state.profile.age != null && state.profile.age < 20))}
+        ${bmiRangesHtml(insights.bmi.category)}
+      </div>`;
+  }
+  function bmiRangesHtml(category) {
+    const rows = BMI_CATEGORIES.map((c, i) => ({
+      label: c.label,
+      range: c.max === Infinity ? `${BMI_CATEGORIES[i - 1].max}+` : i === 0 ? `Under ${c.max}` : `${BMI_CATEGORIES[i - 1].max}–${c.max}`,
+      className: BMI_CATEGORY_CLASS[c.label],
+      isCurrent: c.label === category,
+    }));
+    return `<div class="standards-preview">
           ${rows.map((r) => `<div class="standards-preview-row${r.isCurrent ? ' is-selected' : ''}"><span><span class="category-dot ${r.className}"></span>${r.label}</span><span>${r.range}</span></div>`).join('')}
         </div>
-        <p class="muted-text field-hint">From your logged weight and height, using CDC adult categories (age 20+). Doesn't account for muscle mass or body composition, so it can read high if you lift.${state.profile.age && state.profile.age < 20 ? ' These categories are not valid under 20.' : ''}</p>
-      </div>`;
+        <p class="muted-text field-hint">From your logged weight and height, using CDC adult categories (age 20+). Doesn't account for muscle mass or body composition, so it can read high if you lift.${state.profile.age && state.profile.age < 20 ? ' These categories are not valid under 20.' : ''}</p>`;
   }
 
   // Sleep card for the tracker detail modal: average and category over recent
@@ -3808,7 +3812,7 @@
     wrap.hidden = !homeSectionOn('goals') || !all.length;
     if (wrap.hidden) return;
     const pick = all.filter((g) => !g.met).sort((a, b) => b.pct - a.pct)[0] || all[0];
-    const area = { lift: 'Strength', body: 'Body', cardio: 'Activity' }[pick.type];
+    const area = { lift: 'Strength', body: 'Body', cardio: 'Daily' }[pick.type];
     wrap.innerHTML = snapTile(
       pick.icon,
       'Goals',
@@ -3860,7 +3864,7 @@
   const chartTables = new Set();
   const ALERT_ICON_SVG = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>';
 
-  // Activity ranges do not inherit the date of the oldest tape measurement.
+  // Workout, water and food ranges do not inherit the date of the oldest tape measurement.
   // Body trackers each get their own All time window.
   function allWeeks() {
     const first = [state.entries, state.waterEntries, state.food.entries]
@@ -4972,7 +4976,8 @@
     </div>`;
   }
 
-  const foldedBody = new Set(),
+  // Measurements start folded: they change every few months, the trackers above every day.
+  const foldedBody = new Set(['measure']),
     bodySelection = {};
   function nutritionTodayHtml() {
     let html = domainTracked('food') ? '<div id="nutritionToday"></div>' : '';
@@ -4989,72 +4994,56 @@
       <div class="quick-chips">${state.water.cups.map((c) => `<button class="quick-chip" data-cup-id="${c.id}">${uiIcon('plus')}<span>${escapeHtml(c.name)} · ${fmtVolume(c.amountMl)}</span></button>`).join('')}</div></div></div>`
     );
   }
-  // Derive BMI straight from canonical pounds and profile height, without
-  // storing a second measurement or rounding a weight in the display unit.
-  function bmiTimeline(t) {
-    const h = state.profile.heightCm;
-    if (!state.settings.showWeightInsights || !h) return null;
-    const from = bodyFrom(t);
-    const byDate = new Map();
-    for (const m of measurementsFor(t.id)) {
-      if (m.date < from || m.date > todayISO() || !(m.value > 0)) continue;
-      if (!byDate.has(m.date) || byDate.get(m.date).id < m.id) byDate.set(m.date, m);
-    }
-    const dots = [...byDate.values()]
-      .sort((a, b) => a.date.localeCompare(b.date))
-      .map((m) => ({
-        date: m.date,
-        value: S.bmiFromKgCm(m.value * LB_PER_KG, h),
-        weight: m.value,
-      }));
-    if (!dots.length) return null;
-    const current = dots.at(-1),
-      adult = state.profile.age >= 20;
-    const weightBand = adult ? { lo: BMI_CATEGORIES[0].max, hi: BMI_CATEGORIES[1].max, clip: true } : null;
-    const aligned = state.profile.age != null && state.profile.age < 20;
-    const label = adult ? bmiCategory(current.value) : 'BMI';
-    const text = round(current.value, 1) + ' · ' + label + ' · ' + fmtDateShort(current.date);
-    const rows = dots.map((p) => [fmtDateShort(p.date), fmtWeight(p.weight), String(round(p.value, 1))]);
-    return {
-      id: 'bmi',
-      name: 'BMI trend',
-      sub: text,
-      plot: Charts.line({
-        from,
-        to: todayISO(),
-        dots,
-        connect: true,
-        showDots: true,
-        gapDays: 30,
-        height: 150,
-        band: weightBand,
-        dateYears: true,
-        format: (v) => String(round(v, 1)),
-        label: 'BMI trend, ' + text,
-        tipRows: (d) => {
-          const p = dots.find((x) => x.date === d);
-          return [
-            ['BMI', round(p.value, 1), 'dot'],
-            ['Weight', fmtWeight(p.weight)],
-          ];
-        },
-      }),
-      table: { head: ['Date', 'Weight', 'BMI'], rows },
-      legend: adult ? '<span class="bmi-band-key">Healthy weight for adults · 18.5 to &lt;25</span>' : '',
-      note:
-        'Uses your current profile height for every weigh-in. Gaps over 30 days are left open.' +
-        (aligned ? ' Adult ranges are hidden under age 20.' : ''),
+  // BMI moves only with weight, so it gets a dial instead of a second trend line: the
+  // four CDC adult bands on a 15 to 40 arc and a needle at the latest weigh-in.
+  const BMI_DIAL = { min: 15, max: 40 };
+  function bmiGaugeSvg(value, adult) {
+    const cx = 120,
+      cy = 116,
+      r = 92;
+    const angle = (v) => Math.PI * (1 - (Math.min(Math.max(v, BMI_DIAL.min), BMI_DIAL.max) - BMI_DIAL.min) / (BMI_DIAL.max - BMI_DIAL.min));
+    const at = (v, rr) => [cx + rr * Math.cos(angle(v)), cy - rr * Math.sin(angle(v))].map((n) => round(n, 1));
+    const arc = (lo, hi) => {
+      const [x1, y1] = at(lo, r),
+        [x2, y2] = at(hi, r);
+      return `M${x1} ${y1}A${r} ${r} 0 0 1 ${x2} ${y2}`;
     };
+    let bands = `<path class="bmi-arc" d="${arc(BMI_DIAL.min, BMI_DIAL.max)}"></path>`;
+    let ticks = '';
+    if (adult) {
+      bands = BMI_CATEGORIES.map((c, i) => {
+        const lo = i ? BMI_CATEGORIES[i - 1].max : BMI_DIAL.min,
+          hi = Math.min(c.max, BMI_DIAL.max);
+        return `<path class="bmi-arc ${BMI_CATEGORY_CLASS[c.label]}" d="${arc(lo + (i ? 0.15 : 0), hi - 0.15)}"></path>`;
+      }).join('');
+      ticks = BMI_CATEGORIES.slice(0, -1)
+        .map((c) => {
+          const [x, y] = at(c.max, r + 18);
+          return `<text x="${x}" y="${y + 4}" text-anchor="middle">${c.max}</text>`;
+        })
+        .join('');
+    }
+    const [nx, ny] = at(value, r - 26);
+    return `<svg class="bmi-dial" viewBox="0 0 240 132" role="img" aria-label="BMI ${value}${adult ? ', ' + bmiCategory(value) : ''}">
+      ${bands}${ticks}
+      <line class="bmi-needle" x1="${cx}" y1="${cy}" x2="${nx}" y2="${ny}"></line><circle class="bmi-hub" cx="${cx}" cy="${cy}" r="6"></circle>
+    </svg>`;
+  }
+  function bmiCardHtml() {
+    if (!state.settings.showWeightInsights) return '';
+    const bmi = weightInsights()?.bmi;
+    const adult = !(state.profile.age != null && state.profile.age < 20);
+    if (!bmi)
+      return `<div class="card bmi-card"><div class="bmi-title">BMI</div><p class="muted-text">${state.profile.heightCm ? 'Log your weight to see your BMI.' : 'Set your height in Settings to see your BMI.'}</p></div>`;
+    return `<div class="card bmi-card">
+      <div class="bmi-head"><div><div class="bmi-title">BMI</div><div class="cc-sub">${adult ? bmi.category : 'Adult ranges start at age 20'}</div></div><b class="bmi-value">${bmi.value}</b></div>
+      ${bmiGaugeSvg(bmi.value, adult)}
+      ${adult ? `<details class="compact-fold"><summary>BMI ranges ${CHEVRON_RIGHT_SVG}</summary>${bmiRangesHtml(bmi.category)}</details>` : ''}
+    </div>`;
   }
 
-  function inlineWeight(t, card, timeline) {
-    const bmi = state.settings.showWeightInsights ? weightInsights()?.bmi : null;
+  function inlineWeight(t, card) {
     const tiles = trackerTiles(t);
-    if (state.settings.showWeightInsights)
-      tiles.unshift({
-        value: bmi ? bmi.value : '—',
-        label: 'BMI · ' + (bmi ? bmi.category : state.profile.heightCm ? 'Log weight' : 'Set height'),
-      });
     const rows = measurementsFor(t.id)
       .slice()
       .sort((a, b) => (b.date + b.id).localeCompare(a.date + a.id))
@@ -5064,11 +5053,10 @@
         ${trackerHeadlineHtml(t)}
         <div class="weight-actions"><button class="link-btn" data-body-log="${t.id}">+ Log weight</button><button class="link-btn" data-weight-goal>Edit goal</button><button class="link-btn" data-weight-edit>Edit tracker</button></div>
         ${kpiRowHtml(tiles)}
-      </div>${chartCardHtml(card)}${timeline ? chartCardHtml(timeline) : ''}
+      </div>${chartCardHtml(card)}${bmiCardHtml()}
       <div class="weight-summary">
         ${card.empty ? '' : bodyNoteHtml(t)}
         ${kpiRowHtml(records)}
-        ${state.settings.showWeightInsights ? `<details class="compact-fold"><summary>BMI ranges ${CHEVRON_RIGHT_SVG}</summary>${bmiDetailHtml()}</details>` : ''}
         ${rows.length ? `<div class="section-head"><h2>Recent weight</h2><button class="link-btn" data-weight-history>History</button></div><div class="entry-list">${rows.map(itemMeasurementRowHtml).join('')}</div>` : ''}
       </div>`;
   }
@@ -5076,7 +5064,7 @@
     byId('nutritionStore').append(byId('nutritionHead'), byId('nutritionWrap'));
     const available = [
       ['Strength', state.settings.trackWorkout],
-      ['Activity', cardioTracked() || habitsTracked()],
+      ['Daily', cardioTracked() || habitsTracked()],
       ['Body', domainTracked('measurements')],
       ['Nutrition', domainTracked('food') || domainTracked('water')],
     ]
@@ -5088,17 +5076,19 @@
       wrap.replaceChildren();
       return;
     }
-    const current = available.includes(state.settings.progressGroup) ? state.settings.progressGroup : available[0];
+    // v103 and earlier called the Daily tab Activity.
+    const saved = state.settings.progressGroup === 'Activity' ? 'Daily' : state.settings.progressGroup;
+    const current = available.includes(saved) ? saved : available[0];
     const tabs = available
       .map((name) => `<button type="button" role="radio" aria-checked="${current === name}" data-progress="${name}">${name}</button>`)
       .join('');
-    const goalTypes = { Strength: ['lift'], Activity: ['cardio', 'daily'], Body: ['body'], Nutrition: ['food'] };
+    const goalTypes = { Strength: ['lift'], Daily: ['cardio', 'daily'], Body: ['body'], Nutrition: ['food'] };
     const goals = collectGoals().filter(
       (g) => goalTypes[current].includes(g.type) && g.tracker?.id !== BODY_WEIGHT_TRACKER_ID && g.tracker?.unitKind !== 'length',
     );
     const allowed = {
       Strength: ['workout', 'muscles', 'recovery'],
-      Activity: [...(cardioTracked() ? ['workout'] : []), 'daily'],
+      Daily: [...(cardioTracked() ? ['workout'] : []), 'daily'],
       Body: [],
       Nutrition: ['food', 'water'],
     }[current];
@@ -5106,7 +5096,7 @@
     // has none here: its weight group carries its own.
     const tiles = {
       Strength: () => overviewTiles({ ...quiet, body: true, food: true, water: true }),
-      Activity: () => overviewTiles({ ...quiet, body: true, food: true, water: true }),
+      Daily: () => overviewTiles({ ...quiet, body: true, food: true, water: true }),
       Nutrition: () => overviewTiles({ workout: true, body: true }),
       Body: () => [],
     }[current]();
@@ -5129,37 +5119,11 @@
     }
     content += visible.map((c) => (current !== 'Nutrition' && quiet[c.id] ? quietCardHtml(c, quiet[c.id]) : chartCardHtml(c))).join('');
     if (current === 'Body') {
-      if (activeTrackers().some((t) => t.unitKind === 'length'))
-        content +=
-          '<button class="lab-jump" type="button" id="jumpMeasure"><span>Measurements</span><span>' +
-          plural(activeTrackers().filter((t) => t.unitKind === 'length').length, 'tracker') +
-          ' ' +
-          CHEVRON_RIGHT_SVG +
-          '</span></button>';
-      if (labRows().length)
-        content +=
-          '<button class="lab-jump" type="button" id="jumpLabs"><span>Lab results</span><span>' +
-          plural(labRows().length, 'result') +
-          ' ' +
-          CHEVRON_RIGHT_SVG +
-          '</span></button>';
       content += bodySections(cards);
       if (goals.length) content += goalList();
     } else if (!visible.length && !goals.length) content += '<p class="muted-text">Log an entry to see progress.</p>';
     wrap.innerHTML = content;
-    if (byId('jumpMeasure'))
-      byId('jumpMeasure').onclick = () => {
-        foldedBody.delete('measure');
-        renderProgressCharts();
-        wrap.querySelector('[data-body-group="measure"]').scrollIntoView({ block: 'start' });
-      };
-    if (byId('bodyLabs')) {
-      labUI.render(byId('bodyLabs'));
-      byId('jumpLabs').onclick = () => {
-        byId('bodyLabs').querySelector('details').open = true;
-        byId('bodyLabs').scrollIntoView({ block: 'start' });
-      };
-    }
+    if (byId('bodyLabs')) labUI.render(byId('bodyLabs'));
     if (byId('nutritionToday')) {
       byId('nutritionToday').append(byId('nutritionHead'), byId('nutritionWrap'));
       renderNutrition();
@@ -5226,7 +5190,6 @@
     const trackers = activeTrackers();
     const groups = [
       ['weight', 'Weight', 'scale', trackers.filter((t) => t.id === BODY_WEIGHT_TRACKER_ID)],
-      ['measure', 'Measurements', 'ruler', trackers.filter((t) => t.unitKind === 'length')],
       ['sleep', 'Sleep', 'moon', trackers.filter((t) => t.kind === 'sleep')],
       [
         'other',
@@ -5234,6 +5197,7 @@
         'gauge',
         trackers.filter((t) => t.id !== BODY_WEIGHT_TRACKER_ID && t.kind !== 'sleep' && t.unitKind !== 'length'),
       ],
+      ['measure', 'Measurements', 'ruler', trackers.filter((t) => t.unitKind === 'length')],
     ];
     return (
       groups
@@ -5262,9 +5226,7 @@
               open: key === 'weight' ? null : () => openTrackerDetail(selected.id),
             });
             cards.push(card);
-            const timeline = key === 'weight' ? bmiTimeline(selected) : null;
-            if (timeline) cards.push(timeline);
-            body += key === 'weight' ? inlineWeight(selected, card, timeline) : chartCardHtml(card);
+            body += key === 'weight' ? inlineWeight(selected, card) : chartCardHtml(card);
             if (key === 'measure') {
               const unit = Units.lengthUnitLabel();
               const display = (v) => (v == null ? '—' : round(Units.cmToDisplay(v), 2));
@@ -5299,7 +5261,7 @@
           }
           if (open && key === 'measure') body += '<button class="btn btn-secondary btn-block" data-body-batch>+ Log measurements</button>';
           const labsHere = key === 'measure' && labRows().length ? '<div id="bodyLabs"></div>' : '';
-          return `${labsHere}<div class="card card-list body-group"><button class="pref-link" data-body-group="${key}" aria-expanded="${open}"><span class="setting-icon">${STATIC_ICONS[icon]}</span><span>${title}<small>${subtitle}</small></span>${uiIcon(open ? 'chevron-up' : 'chevron-down')}</button>${body}</div>`;
+          return `<div class="card card-list body-group"><button class="pref-link" data-body-group="${key}" aria-expanded="${open}"><span class="setting-icon">${STATIC_ICONS[icon]}</span><span>${title}<small>${subtitle}</small></span>${uiIcon(open ? 'chevron-up' : 'chevron-down')}</button>${body}</div>${labsHere}`;
         })
         .join('') +
       '<div class="btn-row body-actions">' +

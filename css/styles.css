@@ -2085,8 +2085,6 @@ button.pref-link, .drag-home { cursor: pointer; }
 .weight-summary { padding: 0 var(--sp-14) var(--sp-12); }
 .weight-actions { flex-wrap: wrap; margin: var(--sp-6) 0 var(--sp-10); }
 .weight-actions .link-btn { font-size: var(--fs-sm); min-height: 38px; }
-.weight-summary .kpi-row { display: grid; grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: var(--sp-8) 0; }
-.weight-summary .kpi:last-child:nth-child(odd) { grid-column: 1/-1; }
 .weight-summary .kpi b { font-size: var(--fs-lg); }
 .weight-summary .compact-fold { margin-top: var(--sp-12); }
 .snap-value small { font-size: var(--fs-sm); font-weight: 400; color: var(--text-secondary); letter-spacing: 0; }
@@ -2158,9 +2156,6 @@ button.pref-link, .drag-home { cursor: pointer; }
 .lab-preview .compact-fold { margin-top: var(--sp-8); }
 .lab-preview summary { font-size: var(--fs-md); }
 #addLabReading { min-height: 40px; }
-.lab-jump { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-8); min-height: 42px; padding: var(--sp-8) var(--sp-12); border: 0; border-radius: var(--radius-md); background: var(--accent-soft); color: var(--accent-strong); font-size: var(--fs-md); font-weight: 550; cursor: pointer; width: 100%; }
-.lab-jump span + span { font-size: var(--fs-sm); font-weight: 400; display: flex; align-items: center; gap: var(--sp-2); }
-.lab-jump svg { width: 16px; height: 16px; }
 #batchPreview .lab-preview .compact-fold { margin: var(--sp-4) 0; }
 #batchPreview .lab-preview summary { min-height: 40px; margin: 0; }
 #labForm .lab-pair > label:only-child { grid-column: 1/-1; }
@@ -2193,3 +2188,19 @@ button.pref-link, .drag-home { cursor: pointer; }
   .tape-row { padding-inline: var(--sp-10); font-size: var(--fs-sm); }
   .tape-row small, .tape-label { font-size: var(--fs-2xs); }
 }
+
+/* BMI dial on Charts > Body and in the Weight details: four bands and a needle, no trend line. */
+.bmi-card { display: grid; gap: var(--sp-8); padding: var(--sp-16); }
+.bmi-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-12); }
+.bmi-title { font-size: var(--fs-input); font-weight: 600; }
+.bmi-value { font-size: var(--fs-2xl); font-weight: 700; font-variant-numeric: tabular-nums; }
+.bmi-dial { display: block; width: 100%; max-width: 230px; margin: 0 auto; overflow: visible; }
+.bmi-arc { fill: none; stroke: var(--surface-2); stroke-width: 16; }
+.bmi-arc.is-underweight { stroke: var(--accent); }
+.bmi-arc.is-normal { stroke: var(--good); }
+.bmi-arc.is-overweight { stroke: var(--warning); }
+.bmi-arc.is-obese { stroke: var(--critical); }
+.bmi-dial text { font-size: var(--fs-xs); fill: var(--text-secondary); }
+.bmi-needle { stroke: var(--text-primary); stroke-width: 3; stroke-linecap: round; }
+.bmi-hub { fill: var(--text-primary); }
+.bmi-card .compact-fold { margin-top: 0; }

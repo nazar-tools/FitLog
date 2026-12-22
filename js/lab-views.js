@@ -25,7 +25,7 @@ window.FitLabViews = function ({ read, write, today, esc, open, close, closeIcon
       .map(esc)
       .join(' · ');
   const sortSeries = (a, b) => Number(L.flagged(b[0])) - Number(L.flagged(a[0])) || a[0].marker.localeCompare(b[0].marker);
-  const state = { panels: new Set(), expanded: new Set(), filter: '', q: '', collapsed: false };
+  const state = { panels: new Set(), expanded: new Set(), filter: '', q: '', collapsed: true };
   function reset() {
     state.panels.clear();
     state.expanded.clear();
