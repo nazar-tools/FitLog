@@ -19,7 +19,7 @@
     // `workout` may be a per-entry check, so habit check-ins only count while Daily is on.
     const countEntry = typeof tracked.workout === 'function' ? tracked.workout : () => !!tracked.workout;
     data.entries.forEach((e) => { if (countEntry(e)) days.add(e.date); });
-    if (tracked.measurements) data.measurements.forEach((m) => days.add(m.date));
+    if (tracked.measurements) data.measurements.forEach((m) => { if (!m.fromSetup) days.add(m.date); });
     if (tracked.water) data.waterEntries.forEach((w) => days.add(w.date));
     if (tracked.food) data.food.entries.forEach((f) => days.add(f.date));
     return days;

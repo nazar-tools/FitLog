@@ -67,6 +67,12 @@
     // Daily tracks one Workout goal instead of each rep item: a lift or a run meets it, and so
     // does one Daily rep item at its full target.
     dailyWorkoutGoal: true,
+    // The Workout goal counts toward the weekly target of the Workout streak (weekTarget)
+    // instead of asking for a workout every day.
+    workoutGoalWeekly: false,
+    // New lifters (setup) see a plain lift form for their first three workouts: no session
+    // type or method name, and the last work set is rated Easy, Good or Hard instead of by RPE.
+    simpleLiftForm: false,
     // Sets per muscle shows as the body map or bars, and as a table when chart tables are on;
     // the card's one link steps through them.
     muscleView: 'map',
@@ -916,9 +922,10 @@
     const tip = liftTip(exercise, date, session);
     const { headline, detail, plan } = tip;
     const pending = pendingSession(exercise.id);
-    const live = state.settings.showSuggestions && date === todayISO() && state.settings.showRpe && tip.options.live && tip.options.method === 'adaptive' && session === 'main' && plan.reps.length;
+    const simple = container.dataset.simple === '1';
+    const live = !simple && state.settings.showSuggestions && date === todayISO() && state.settings.showRpe && tip.options.live && tip.options.method === 'adaptive' && session === 'main' && plan.reps.length;
     const logged = entriesFor(exercise.id).some((e) => e.id !== pending?.entryId && e.date === date && e.training === session && e.sets?.some((s) => !s.warmup));
-    box.querySelector('.suggestion-label').textContent = (logged ? 'Next session' : 'Target') + ' · ' + Progression.methods[tip.options.method];
+    box.querySelector('.suggestion-label').textContent = (logged ? 'Next session' : 'Target') + (simple ? '' : ' · ' + Progression.methods[tip.options.method]);
     const hint = container.querySelector('.work-rpe-hint');
     if (hint) hint.textContent = live && !logged ? 'Rate each set for live suggestions. RPE 8 = two reps left.' : 'Rate the last work set. RPE 8 = two reps left.';
     box.querySelector('.suggestion-headline').textContent = headline;
@@ -962,7 +969,7 @@
         return;
       }
       fill();
-      const focus = live && plan.weight ? '.set-rpe' : plan.weight && state.settings.showRpe ? '.set-row:last-child .set-rpe' : '.set-weight';
+      const focus = live && plan.weight ? '.set-rpe' : plan.weight && state.settings.showRpe && !simple ? '.set-row:last-child .set-rpe' : '.set-weight';
       wrap.querySelector(focus).focus();
       refreshCue();
     };
@@ -1369,7 +1376,10 @@
   // Wizard tier name -> index in S.strengthThresholds() (Beginner, Novice,
   // Intermediate, Advanced, Elite). Beginner and Novice are left out as too low
   // to be goals.
-  const TIER_TO_INDEX = { intermediate: 2, advanced: 3, elite: 4 };
+  const TIER_TO_INDEX = { novice: 1, intermediate: 2, advanced: 3, elite: 4 };
+  // Tiers a goal can aim for, and the one each lifting experience starts on.
+  const GOAL_TIERS = ['novice', 'intermediate', 'advanced', 'elite'];
+  const EXPERIENCE_TIER = { new: 'novice', some: 'intermediate', experienced: 'advanced' };
   const ALL_TIER_KEYS = ['beginner', 'novice', 'intermediate', 'advanced', 'elite'];
 
   // The Strength Level table an exercise is rated against: the one chosen in its
@@ -2332,27 +2342,48 @@
   const setRowKind = (ex) => (isTimed(ex) ? 'timed' : ex.kind);
   // With RPE switched off in Settings the field stays in the form, hidden, so editing an
   // entry never drops a rating logged earlier.
-  const rpeHidden = () => (state.settings.showRpe ? '' : ' hidden');
+  const rpeHidden = (simple) => (state.settings.showRpe && !simple ? '' : ' hidden');
+  // The plain lift form lasts until three days with a lift are logged.
+  const LIFT_FEELS = [['6', 'Easy'], ['7', 'Good'], ['9', 'Hard']];
+  function simpleLiftForm() {
+    if (!state.settings.simpleLiftForm || !state.settings.showRpe) return false;
+    const days = new Set(state.entries.filter((e) => { const ex = exerciseById(e.exerciseId); return ex && ex.kind === 'weight' && !isDailyEx(ex); }).map((e) => e.date));
+    return days.size < 3;
+  }
+  // The plain form's rating goes into the RPE of the last work set marked done (or the last
+  // one filled in), and moves along when a later set is done.
+  function applyLiftFeel(container) {
+    const value = container.dataset.feel;
+    if (!value) return;
+    const rows = [...container.querySelectorAll('.work-sets .set-row')];
+    rows.forEach((row) => { if (row.dataset.feelSet) { row.querySelector('.set-rpe').value = ''; delete row.dataset.feelSet; } });
+    const finished = rows.filter((row) => row.classList.contains('finished'));
+    const target = (finished.length ? finished : rows.filter((row) => row.querySelector('.set-weight').value)).pop();
+    if (!target) return;
+    target.querySelector('.set-rpe').value = value;
+    target.dataset.feelSet = '1';
+  }
   // Explains RPE under the sets until the first rating is logged anywhere.
   const rpeHintShown = (ex) => state.settings.showRpe && (ex.kind === 'weight' || ex.kind === 'reps') && !isTimed(ex)
     && !state.entries.some((e) => (e.sets || []).some((st) => st.rpe != null));
-  function setRowHtml(kind, idx, set, plates, compact = false) {
+  function setRowHtml(kind, idx, set, plates, compact = false, simple = false) {
+    const noRpe = state.settings.showRpe && !simple ? '' : ' no-rpe';
     set = set?.warmup ? { ...set, primary: false } : set || {};
     const timed = kind === 'timed';
     if (kind === 'weight') {
       const w = set.weight != null ? round(Units.lbToDisplay(set.weight), 2) : '';
       const label = `Weight (${Units.weightUnitLabel()})`;
-      const input = `<input type="number" step="any" inputmode="decimal" class="set-weight" value="${w}"${canonAttr(set.weight)} placeholder="0"${plates ? ` aria-label="${label}"` : ''} />`;
+      const input = `<input type="number" step="any" inputmode="decimal" class="set-weight" value="${w}"${canonAttr(set.weight)}${plates ? ` aria-label="${label}"` : ''} />`;
       // The plates button sits beside the input, outside the <label>, so tapping it never focuses the field.
       const weightField = plates
         ? `<div class="field"><span class="field-label" aria-hidden="true">${label}</span><div class="weight-plates">${input}<button type="button" class="plates-btn" data-action="plates" aria-label="Plate calculator" title="Plate calculator">${PLATES_ICON_SVG}</button></div></div>`
         : `<label class="field"><span class="field-label">${label}</span>${input}</label>`;
       return `
-        <div class="set-row set-row-3${set.done ? ' finished' : ''}${plates ? ' has-plates' : ''}${state.settings.showRpe ? '' : ' no-rpe'}" data-set-idx="${idx}" data-primary="${set.primary ? '1' : '0'}">
+        <div class="set-row set-row-3${set.done ? ' finished' : ''}${plates ? ' has-plates' : ''}${noRpe}" data-set-idx="${idx}" data-primary="${set.primary ? '1' : '0'}">
           ${weightField}
           <label class="field"><span class="field-label">Reps</span>
-            <input type="number" step="1" min="1" inputmode="numeric" class="set-reps" value="${set.reps ?? ''}" placeholder="0" /></label>
-          <label class="field"${rpeHidden()}><span class="field-label">RPE</span>
+            <input type="number" step="1" min="1" inputmode="numeric" class="set-reps" value="${set.reps ?? ''}" /></label>
+          <label class="field"${rpeHidden(simple)}><span class="field-label">RPE</span>
             <input type="number" step="0.5" min="1" max="10" inputmode="decimal" class="set-rpe" value="${set.rpe ?? ''}" placeholder="opt." /></label>
           ${compact ? `<button type="button" class="set-done" aria-label="Done" aria-pressed="${!!set.done}">${CHECK_ICON_SVG}</button><button type="button" class="set-more" data-action="set-options" aria-expanded="false" aria-label="Set options">${uiIcon('more')}</button>
           <div class="set-actions" hidden>
@@ -2365,9 +2396,9 @@
     // reps kind (bodyweight), or a timed hold
     const aw = set.addedWeight ? round(Units.lbToDisplay(set.addedWeight), 2) : '';
     return `
-      <div class="set-row set-row-3 rep-row${set.done ? ' finished' : ''}${state.settings.showRpe ? '' : ' no-rpe'}" data-set-idx="${idx}">
+      <div class="set-row set-row-3 rep-row${set.done ? ' finished' : ''}${noRpe}" data-set-idx="${idx}">
         <label class="field"><span class="field-label">${timed ? 'Time (sec)' : 'Reps'}</span>
-          <input type="number" step="1" min="1" inputmode="numeric" class="set-reps" value="${set.reps ?? ''}" placeholder="0" /></label>
+          <input type="number" step="1" min="1" inputmode="numeric" class="set-reps" value="${set.reps ?? ''}" /></label>
         <label class="field"><span class="field-label">Added wt (${Units.weightUnitLabel()})</span>
           <input type="number" step="any" inputmode="decimal" class="set-addedweight" value="${aw}"${canonAttr(set.addedWeight || null)} placeholder="opt." /></label>
         <label class="field"${rpeHidden()}><span class="field-label">RPE</span>
@@ -2595,9 +2626,12 @@
     const manual = !assisted && focusedSets(exercise) && (!existingEntry || exercise.kind === 'weight');
     const coach = assisted || manual;
     const weighted = exercise.kind === 'weight';
+    const simple = assisted && weighted && !existingEntry && simpleLiftForm();
+    container.dataset.simple = simple ? '1' : '';
+    delete container.dataset.feel;
     const warmups = sets.filter((st) => st.warmup);
     const work = sets.filter((st) => !st.warmup);
-    const rowHtml = (st, i) => setRowHtml(setRowKind(exercise), i, st, plates, coach);
+    const rowHtml = (st, i) => setRowHtml(setRowKind(exercise), i, st, plates, coach, simple);
     // "Last time": the previous session on this exact exercise, with a one-tap way
     // to start from the same sets.
     const logDate = document.getElementById('logDate').value || todayISO();
@@ -2617,7 +2651,7 @@
       </div>`
           : coach
             ? `<div class="lift-plan">
-        <div class="sets-label">${existingEntry ? '<span class="field-label">Session type</span>' : ''}${sessionFieldHtml(existingEntry)}
+        <div class="sets-label">${existingEntry ? '<span class="field-label">Session type</span>' : ''}${simple ? `<span hidden>${sessionFieldHtml()}</span>` : sessionFieldHtml(existingEntry)}
           ${existingEntry ? '' : `<button type="button" class="link-btn lift-info" data-action="lift-info" aria-label="See session plan and progression">${uiIcon('info')} Plan</button>`}
         </div>
         ${
@@ -2642,7 +2676,10 @@
         ${coach && !existingEntry ? '<div class="session-actions"><button type="button" class="link-btn" id="editSets">Edit sets</button><button type="button" class="link-btn" id="finishDraft" hidden>Finish session</button></div>' : ''}
         <div class="sets-container work-sets">${(work.length ? work : [{}]).map(rowHtml).join('')}</div>
         ${coach && !existingEntry ? '<div class="live-cue" aria-live="polite" hidden></div>' : ''}
-        ${coach && state.settings.showRpe ? '<p class="field-hint work-rpe-hint">RPE is optional. 8 means about two reps left.</p>' : ''}
+        ${simple ? `<div class="lift-feel"><span class="field-label">How did the last set feel?</span>
+          ${'<div class="segmented segmented-fill" role="radiogroup" aria-label="How the last set felt">' + LIFT_FEELS.map(([v, l]) => `<button type="button" role="radio" aria-checked="false" data-feel="${v}">${l}</button>`).join('') + '</div>'}
+          <p class="field-hint">Easy: 4 or more reps left. Good: 2 or 3. Hard: 1 or none. This sets your next weight.</p></div>`
+          : coach && state.settings.showRpe ? '<p class="field-hint work-rpe-hint">RPE is optional. 8 means about two reps left.</p>' : ''}
         ${!coach && rpeHintShown(exercise) ? '<p class="field-hint muted-text rpe-hint">RPE is how hard the set felt, from 1 to 10: 10 means no reps left. Optional.</p>' : ''}
         ${exercise.kind === 'weight' ? '<div class="best-note" aria-live="polite"></div>' : ''}
       </div>
@@ -2658,6 +2695,14 @@
       }
       ${coach && existingEntry && showPlan(exercise) ? `<details class="compact-fold"><summary>${uiIcon('info')} Next target after this edit${CHEVRON_RIGHT_SVG}</summary><div class="edit-preview"></div></details>` : ''}`;
     if (coach && weighted) wireSetOptions(container.querySelector('.sets-wrap'));
+    if (simple) {
+      container.querySelectorAll('[data-feel]').forEach((b) => b.addEventListener('click', () => {
+        container.dataset.feel = b.dataset.feel;
+        container.querySelectorAll('[data-feel]').forEach((x) => x.setAttribute('aria-checked', String(x === b)));
+        applyLiftFeel(container);
+      }));
+      container.querySelector('.sets-wrap').addEventListener('click', () => setTimeout(() => applyLiftFeel(container), 0));
+    }
     if (container.querySelector('.edit-preview')) wireEditPreview(container, exercise, existingEntry);
 
 
@@ -3123,7 +3168,8 @@
     }
     const streak = computeStreak();
     const card = document.getElementById('streakCard');
-    card.hidden = !availableDomainCategories().length;
+    // Nothing logged yet means no streak to show.
+    card.hidden = !availableDomainCategories().length || !days.size;
     card.classList.toggle('is-hot', streak > 0);
     card.innerHTML = `
       <span class="streak-top">
@@ -3576,7 +3622,7 @@
     const show = homeSectionOn('checklist') && (daily.length > 0 || goal);
     document.getElementById('dailyTargetsHead').hidden = !show;
     const tally = dailyTally();
-    document.getElementById('checklistCount').textContent = `${tally.done} of ${tally.total} done`;
+    document.getElementById('checklistCount').textContent = tally.total ? `${tally.done} of ${tally.total} done` : '';
     const wrap = document.getElementById('dailyTargetsWrap');
     wrap.hidden = !show;
     if (!show) { wrap.innerHTML = ''; return; }
@@ -3620,7 +3666,10 @@
     const planned = lifts.filter(showPlan);
     const favs = [...new Set([...lifts.filter((e) => pendingSession(e.id)), ...lifts.filter(isFavoriteExercise), ...planned])].slice(0, 3);
     const heading = document.getElementById('trainingHead');
-    heading.innerHTML = '<h2>' + (planned.length ? 'Next lifts' : 'Workout') + '</h2>' +
+    // Without the Daily row, the weekly Workout target shows beside the heading instead.
+    const week = !workoutGoalOn() && workoutWeek();
+    const title = '<h2>' + (planned.length ? 'Next lifts' : 'Workout') + '</h2>';
+    heading.innerHTML = (week ? `<span class="head-title">${title}<span class="muted-text">${week.done} of ${week.goal} this week</span></span>` : title) +
       (planned.length ? '<button type="button" class="link-btn" id="homeLiftTargets">All plans ›</button>' : '');
     // Names drop their equipment unless two rows would read the same.
     const shown = [...new Set([...doneToday,...favs])];
@@ -3966,7 +4015,7 @@
     wrap.innerHTML = snapTile(
       pick.icon,
       'Goals',
-      escapeHtml(pick.cur) + '<small> / ' + escapeHtml(pick.goal) + '</small>',
+      pick.cur === '—' ? `Not started<small> · goal ${escapeHtml(pick.goal)}</small>` : escapeHtml(pick.cur) + '<small> / ' + escapeHtml(pick.goal) + '</small>',
       escapeHtml(pick.name),
       glanceMeter(pick.pct, pick.met ? ' is-complete' : ''),
       'Log',
@@ -4714,7 +4763,7 @@
     if (goal) {
       const shares = workoutShares();
       const first = Object.keys(shares).sort()[0];
-      const cells = dates.map((d) => (shares[d] >= 1 ? 'done' : shares[d] > 0 ? 'part' : d === todayISO() ? 'open' : !first || d < first ? 'off' : 'miss'));
+      const cells = dates.map((d) => workoutCellState(d, shares, first));
       const past = cells.slice(0, -1);
       rows.unshift({ name: 'Workout', cells, done: past.filter((c) => c === 'done').length, part: past.filter((c) => c === 'part').length, miss: past.filter((c) => c === 'miss').length });
     }
@@ -7452,17 +7501,36 @@
     return shares;
   }
   const workoutShareToday = () => workoutShares()[todayISO()] || 0;
+  // Workout days so far this week against the Workout streak's target; null while the goal is daily.
+  function workoutWeek() {
+    if (!state.settings.workoutGoalWeekly) return null;
+    const w = workoutWeeks();
+    return { done: w.days, goal: w.goal };
+  }
+  // One day of the Workout row in the Daily grids. With a weekly target, a day without a
+  // workout is a rest day rather than a miss.
+  function workoutCellState(d, shares, first) {
+    if (d > todayISO()) return 'off';
+    if (shares[d] >= 1) return 'done';
+    if (shares[d] > 0) return 'part';
+    if (d === todayISO()) return 'open';
+    return !first || d < first || state.settings.workoutGoalWeekly ? 'off' : 'miss';
+  }
   // Today's Daily list as { done, total }: habits due, plus the Workout goal or each rep item.
   function dailyTally() {
     const { habits, reps } = dailyItemsToday();
     const goal = workoutGoalOn();
-    const done = habits.filter(dailyComplete).length + (goal ? (workoutShareToday() >= 1 ? 1 : 0) : reps.filter(dailyComplete).length);
-    return { done, total: habits.length + (goal ? 1 : reps.length) };
+    // A weekly Workout goal is not part of today's count: rest days are planned.
+    const daily = goal && !workoutWeek();
+    const done = habits.filter(dailyComplete).length + (daily ? (workoutShareToday() >= 1 ? 1 : 0) : goal ? 0 : reps.filter(dailyComplete).length);
+    return { done, total: habits.length + (daily ? 1 : goal ? 0 : reps.length) };
   }
   function workoutGoalRowHtml() {
-    const share = workoutShareToday();
+    const week = workoutWeek();
+    const share = week ? Math.min(1, week.done / week.goal) : workoutShareToday();
     const done = share >= 1;
-    const value = done ? `${CHECK_ICON_SVG}<span>Done</span>` : `<span class="muted-text">${share > 0 ? `${Math.floor(share * 100)}%` : 'Not yet today'}</span>`;
+    const text = week ? `${week.done} of ${week.goal} this week` : share > 0 ? `${Math.floor(share * 100)}%` : 'Not yet today';
+    const value = done ? `${CHECK_ICON_SVG}<span>Done</span>` : `<span class="muted-text">${text}</span>`;
     return `
       <div class="glance-row${done ? ' is-complete' : ''}" data-workout-goal>
         <div class="glance-open">
@@ -8507,7 +8575,7 @@
     if (goal) {
       const shares = workoutShares();
       const first = Object.keys(shares).sort()[0];
-      const cells = dates.map((d) => (d > todayISO() ? 'off' : shares[d] >= 1 ? 'done' : shares[d] > 0 ? 'part' : d === todayISO() ? 'open' : !first || d < first ? 'off' : 'miss'));
+      const cells = dates.map((d) => workoutCellState(d, shares, first));
       rows.unshift({ name: 'Workout', cells, done: cells.filter((c) => c === 'done').length });
     }
     if (!rows.length) return weekNone('No Daily items yet.');
@@ -9281,7 +9349,7 @@
           <div class="field">
             <span class="field-label">Tier</span>
             <div class="segmented" id="exGoalTierSegmented" role="radiogroup" aria-label="Goal tier">
-              ${['intermediate', 'advanced', 'elite'].map((t) => `<button type="button" data-tier-choice="${t}" role="radio" aria-checked="${selectedGoalTier === t}">${t[0].toUpperCase()}${t.slice(1)}</button>`).join('')}
+              ${GOAL_TIERS.map((t) => `<button type="button" data-tier-choice="${t}" role="radio" aria-checked="${selectedGoalTier === t}">${t[0].toUpperCase()}${t.slice(1)}</button>`).join('')}
             </div>
           </div>
           <div class="standards-preview">
@@ -10143,8 +10211,8 @@
     trackWaterSwitch: 'trackWater', trackFoodSwitch: 'trackFood', trackHabitsSwitch: 'trackHabits', trackCardioSwitch: 'trackCardio',
     showWeightInsightsSwitch: 'showWeightInsights', showStrengthLevelSwitch: 'showStrengthLevel',
     showPaceLevelSwitch: 'showPaceLevel', showSleepInsightsSwitch: 'showSleepInsights',
-    showMacroGuidanceSwitch: 'showMacroGuidance', showRpeSwitch: 'showRpe',
-    showSuggestionsSwitch: 'showSuggestions', showMuscleSetsSwitch: 'showMuscleSets', showRecoverySwitch: 'showRecovery', dailyWorkoutGoalSwitch: 'dailyWorkoutGoal',
+    showMacroGuidanceSwitch: 'showMacroGuidance', showRpeSwitch: 'showRpe', simpleLiftFormSwitch: 'simpleLiftForm',
+    showSuggestionsSwitch: 'showSuggestions', showMuscleSetsSwitch: 'showMuscleSets', showRecoverySwitch: 'showRecovery', dailyWorkoutGoalSwitch: 'dailyWorkoutGoal', workoutGoalWeeklySwitch: 'workoutGoalWeekly',
     showChartTablesSwitch: 'showChartTables',
   };
   // Home-block switches write into settings.homeSections rather than a flat key.
@@ -10256,9 +10324,9 @@
       parts[id].append(group);
       ids.forEach((key) => group.append(byId(key + 'Switch').closest('.setting-row')));
     }
-    relocate('lifting', ['trackWorkout', 'showSuggestions', 'showRpe', 'showStrengthLevel']);
+    relocate('lifting', ['trackWorkout', 'showSuggestions', 'showRpe', 'simpleLiftForm', 'showStrengthLevel']);
     relocate('cardio', ['trackCardio', 'showPaceLevel']);
-    relocate('areas', ['trackHabits', 'dailyWorkoutGoal', 'trackMeasurements', 'trackWater', 'trackFood', 'showMacroGuidance']);
+    relocate('areas', ['trackHabits', 'dailyWorkoutGoal', 'workoutGoalWeekly', 'trackMeasurements', 'trackWater', 'trackFood', 'showMacroGuidance']);
     relocate('insights', ['showChartTables', 'showMuscleSets', 'showRecovery', 'showWeightInsights', 'showSleepInsights']);
     // Keep tracking switches in reach without a second navigation level.
     for (const id of ['trackCardioSwitch', 'trackWorkoutSwitch']) {
@@ -10403,7 +10471,9 @@
       .querySelectorAll('[data-mirror]')
       .forEach((el) => el.setAttribute('aria-checked', byId(el.dataset.mirror).getAttribute('aria-checked')));
     document.querySelectorAll('.pref-page [data-sub-of]').forEach((row) => {
-      row.hidden = !state.settings[row.dataset.subOf] || (row.dataset.needs === 'sleep' && !activeTrackers().some((t) => t.kind === 'sleep'));
+      row.hidden = !state.settings[row.dataset.subOf] || (row.dataset.needs === 'sleep' && !activeTrackers().some((t) => t.kind === 'sleep'))
+        || (row.dataset.needs === 'workoutGoal' && !state.settings.dailyWorkoutGoal)
+        || (row.dataset.needs === 'simpleLift' && !state.settings.simpleLiftForm);
     });
 
     document.getElementById('distanceUnitSegmented').closest('.setting-row').hidden = !state.settings.trackCardio;
@@ -10515,7 +10585,8 @@
 
   // A real backup is well under a few MB; refuse absurd files before parsing them.
   const MAX_IMPORT_BYTES = 25 * 1024 * 1024;
-  function importBackup(file) {
+  // `fromSetup`: restoring from the first setup screen, where there is nothing to overwrite.
+  function importBackup(file, fromSetup = false) {
     if (file && file.size > MAX_IMPORT_BYTES) { toast("Can't import: that file is too large to be a Fit Log backup."); return; }
     const reader = new FileReader();
     reader.onload = () => {
@@ -10524,7 +10595,7 @@
         // Imported data is untrusted: check its shape in full before upgradeData() or state see it.
         const shapeError = validateBackupShape(parsed);
         if (shapeError) { toast(`Can't import: ${shapeError}`); return; }
-        confirmDialog('Replace all data?', 'Importing will overwrite everything currently in the app with this backup file.', 'Import', () => {
+        const restore = () => {
           // Kept so a failed write below can restore the in-memory state.
           const previousState = state;
           // Same pipeline as load(): older backups are upgraded additively, not rejected.
@@ -10536,9 +10607,17 @@
           document.getElementById('logDynamicFields').dataset.exercise = '';
           document.getElementById('logNote').value = '';
           applyTheme();
+          if (fromSetup) {
+            needsSetup = false;
+            keepStorage();
+            showAppChrome();
+            switchTab('dashboard');
+          }
           renderAll();
           toast('Backup imported');
-        }, true);
+        };
+        if (fromSetup) restore();
+        else confirmDialog('Replace all data?', 'Importing will overwrite everything currently in the app with this backup file.', 'Import', restore, true);
       } catch (e) {
         toast("That file doesn't look like a valid Fit Log backup.");
       }
@@ -10557,10 +10636,9 @@
   // interest off removes its step.
   let setupStepIndex = 0;
   let setupAnswers = {
-    // What this install tracks (see renderSetupStepInterests). Lifting, Cardio,
-    // Habits, Body weight and Water start on; Sleep and Food start off. Lifting and Cardio
-    // also decide which exercises are added to the library at the end.
-    interests: { lifting: true, running: true, habits: true, bodyweight: true, sleep: false, water: true, food: false },
+    // What this install tracks (see renderSetupStepInterests); nothing starts ticked. Body
+    // includes Sleep. Lifting and Cardio also decide which exercises are added to the library.
+    interests: { lifting: false, running: false, habits: false, bodyweight: false, water: false, food: false },
     // How the calorie target is set: 'calc' | 'manual' | 'none'.
     calorieMode: 'none', calorieManual: '', calorieGoal: 'maintain', commonFoods: true, macros: null,
     heightFt: '', heightIn: '', heightCm: '',
@@ -10574,6 +10652,8 @@
     // Lifting goals ticked on the Lifting step: id -> { on, mode: 'fixed'|'standard', tier, text }.
     // `text` is what the goal box holds once edited; null means the typical goal, untouched.
     liftGoals: {}, customGoals: [], goalForm: null, experience: 'new',
+    // Workout days a week, kept as the Workout streak's target (settings.weekTarget).
+    workoutDays: '3',
     // Cardio goals ticked on the Cardio step: id -> { on, type: 'distance'|'pace'|'both', dist, min, sec }
     // (each null until edited).
     cardioGoals: {},
@@ -10627,6 +10707,7 @@
 
   function startSetupWizard() {
     setupStepIndex = 0;
+    new MutationObserver(() => { if (needsSetup) refreshSetupSummary(); }).observe(document.getElementById('setupContent'), { childList: true, subtree: true });
     hideAppChrome();
     switchTab('setup');
     renderSetupStep();
@@ -10656,6 +10737,7 @@
     document.getElementById('setupStepLabel').textContent = SETUP_STEP_TITLES[key];
     document.getElementById('setupLead').textContent = SETUP_STEP_LEADS[key] || '';
     document.getElementById('setupBackBtn').hidden = setupStepIndex === 0;
+    document.getElementById('setupRestoreBtn').hidden = setupStepIndex !== 0;
     document.getElementById('setupNextBtn').textContent = setupStepIndex === seq.length - 1 ? 'Open Fit Log' : 'Continue';
     // A step that can be passed over whole gets a quiet second button.
     const skipBtn = document.getElementById('setupSkipBtn');
@@ -10670,6 +10752,7 @@
     else if (key === 'food') renderSetupStepFood();
     else if (key === 'water') renderSetupStepWater();
     else renderSetupStepHabits();
+    refreshSetupSummary();
   }
 
   // Independent on/off tiles: any combination is valid, including none. Tapping
@@ -10692,8 +10775,7 @@
         ${interestTileHtml('habits', STATIC_ICONS.daily, 'Daily', i.habits, 'Creatine, stretching, daily reps, anything daily')}
         ${interestTileHtml('food', DOMAIN_TAB_ICONS.food, 'Food', i.food, 'Calories and macros, common foods ready')}
         ${interestTileHtml('water', DOMAIN_TAB_ICONS.water, 'Water', i.water, 'Glasses and bottles against a daily goal')}
-        ${interestTileHtml('bodyweight', DOMAIN_TAB_ICONS.measurements, 'Body', i.bodyweight, 'Weight, BMI and other measurements')}
-        ${interestTileHtml('sleep', STATIC_ICONS.moon, 'Sleep', i.sleep, 'Hours slept each night')}
+        ${interestTileHtml('bodyweight', DOMAIN_TAB_ICONS.measurements, 'Body', i.bodyweight, 'Weight, sleep and other measurements')}
       </div>
       <div class="note-box">${uiIconInfo()}<span>Each choice adds one section to Home and one to Log. Nothing you leave off shows up anywhere.</span></div>`;
     document.querySelectorAll('#setupContent [data-interest]').forEach((btn) => {
@@ -10753,8 +10835,7 @@
     const showBody = i.lifting || i.food;
     const why = (text) => `<div class="why">${uiIconInfo()}<span>${text}</span></div>`;
     const skipLink = (key, skipped) => `<button type="button" class="link-btn" data-skip-card="${key}" aria-pressed="${skipped}">${skipped ? 'Add' : 'Skip'}</button>`;
-    const field = (id, value, suffix, label, extra = '', disabled = false) => `<div class="input-unit"><input type="number" ${extra.includes('placeholder') ? '' : 'placeholder="Not set"'} ${extra} id="${id}" value="${escapeHtml(value)}" aria-label="${label}" ${disabled ? 'disabled' : ''} /><span class="u">${suffix}</span></div>`;
-    const hidden = [!showWeight && 'weight', !showBody && 'height, age and sex'].filter(Boolean);
+    const field = (id, value, suffix, label, extra = '', disabled = false) => `<div class="input-unit"><input type="number" ${extra} id="${id}" value="${escapeHtml(value)}" aria-label="${label}" ${disabled ? 'disabled' : ''} /><span class="u">${suffix}</span></div>`;
     document.getElementById('setupContent').innerHTML = `
       <div class="card pad setup-card">
         <div class="setup-card-head"><span class="setup-card-title">${itemIconHtml('ruler', true)}<span class="lbl">Units</span></span></div>
@@ -10785,8 +10866,7 @@
           <button type="button" data-sex-choice="" role="radio" aria-checked="${a.sex === ''}" ${a.skipBody ? 'disabled' : ''}>Skip</button>
         </div>
         ${why('Used for the suggested calorie target and for strength and pace benchmarks. Skip it and you type your own calorie number instead.')}
-      </div>` : ''}
-      <div class="note-box">${uiIconInfo()}<span>${hidden.length ? `Only questions for the modules you picked are shown. Without ${hidden.length === 2 ? 'Body weight, Food or Lifting' : 'Food or Lifting'}, ${hidden.length === 2 ? 'this screen is just units.' : 'the height, age and sex questions are left out.'}` : 'Only questions for the modules you picked are shown.'}</span></div>`;
+      </div>` : ''}`;
     document.querySelectorAll('#setupUnitSeg button').forEach((b) => {
       b.addEventListener('click', () => { captureSetupStep(); setSetupUnitSystem(b.dataset.system); renderSetupStepAbout(); });
     });
@@ -10810,23 +10890,31 @@
     const a = setupAnswers; const i = a.interests;
     const chips = [];
     const nHabits = Object.keys(a.habits).filter((k) => a.habits[k]).length + a.customHabits.length;
-    if (i.habits) chips.push(`Daily · ${nHabits} habit${nHabits === 1 ? '' : 's'}`);
-    const nLifts = i.lifting ? setupLiftGoalCount() : 0;
-    if (i.lifting) chips.push(`Workout · ${nLifts} goal${nLifts === 1 ? '' : 's'}`);
-    const nCardio = i.running ? setupCardioGoalCount() : 0;
-    if (i.running) chips.push(`Cardio · ${nCardio} goal${nCardio === 1 ? '' : 's'}`);
+    const nGoals = (i.lifting ? setupLiftGoalCount() : 0) + (i.running ? setupCardioGoalCount() : 0);
+    const training = i.lifting || i.running;
+    // Until the first workout, Daily's Workout goal row stands in for the Workout card.
+    if (i.habits && (training || nHabits)) chips.push(['Daily', training && 'Workout goal', nHabits && plural(nHabits, 'habit')].filter(Boolean).join(' · '));
+    else if (training) chips.push('Workout');
+    if (nGoals) chips.push(`Goals · ${nGoals}`);
     if (i.food) {
       const kcal = a.calorieMode === 'manual' ? Math.round(parseFloat(a.calorieManual)) : a.calorieMode === 'calc' ? (setupCalcPreview() || {}).calories : null;
       chips.push(kcal > 0 ? `Nutrition · ${kcal.toLocaleString()} kcal` : 'Nutrition');
     }
     if (i.water) chips.push(`Water · ${fmtWaterAmount(setupWaterMl())}`);
-    if (i.bodyweight && a.weightGoalValue !== '') chips.push('Weight goal');
-    const off = [!i.water && 'Water', !i.bodyweight && 'Body', !i.sleep && 'Sleep', !i.running && 'Cardio', !i.food && 'Food'].filter(Boolean);
+    if (i.bodyweight) chips.push(a.weightGoalValue !== '' ? 'Weight · goal set' : 'Weight');
+    const off = [!i.lifting && 'Lifting', !i.running && 'Cardio', !i.habits && 'Daily', !i.food && 'Food', !i.water && 'Water', !i.bodyweight && 'Body'].filter(Boolean);
     return `<div class="card pad setup-card">
       <div class="setup-card-head"><span class="tag tag-good">Ready</span><b>Here is what Home will show</b></div>
       <div class="mini-chips">${chips.map((c) => `<span>${escapeHtml(c)}</span>`).join('')}</div>
       <div class="muted-text">${off.length ? `${off.join(', ').replace(/, ([^,]*)$/, ' and $1')} ${off.length === 1 ? 'stays' : 'stay'} hidden. ` : ''}Change any of this in Settings, Home screen.</div>
     </div>`;
+  }
+  // The summary closes whichever step is last, and follows every change made on it.
+  function refreshSetupSummary() {
+    const box = document.getElementById('setupHomePreview');
+    const seq = setupStepSequence();
+    box.hidden = setupStepIndex !== seq.length - 1 || setupStepIndex === 0;
+    box.innerHTML = box.hidden ? '' : setupHomePreviewHtml();
   }
 
   function renderSetupStepHabits() {
@@ -10852,12 +10940,12 @@
         ${form.error ? `<p class="setup-error" role="alert">${escapeHtml(form.error)}</p>` : ''}
         <div class="setup-actions-row"><button type="button" class="btn btn-primary" id="habitFormAdd">Add habit</button><button type="button" class="btn btn-ghost" id="habitFormCancel">Cancel</button></div>
       </div>` : `<button type="button" class="btn btn-secondary btn-block" id="setupHabitAdd">${uiIcon('plus')} Add your own habit</button>`}
-      <div id="setupHomePreview">${setupHomePreviewHtml()}</div>`;
+`;
     document.querySelectorAll('#setupContent [data-habit]').forEach((b) => b.addEventListener('click', () => {
       a.habits[b.dataset.habit] = !a.habits[b.dataset.habit];
       b.setAttribute('aria-pressed', String(!!a.habits[b.dataset.habit]));
       b.querySelector('.pick-cb').innerHTML = a.habits[b.dataset.habit] ? CHECK_ICON_SVG : '';
-      document.getElementById('setupHomePreview').innerHTML = setupHomePreviewHtml();
+      refreshSetupSummary();
     }));
     const more = document.getElementById('setupHabitsMore');
     if (more) more.addEventListener('click', () => { captureSetupStep(); a.habitsAll = true; renderSetupStepHabits(); });
@@ -10923,7 +11011,7 @@
     const s = Math.round(Units.secPerMiToDisplaySecPerUnit(def.pace));
     return { dist: String(round(Units.miToDisplay(def.dist), 1)), min: String(Math.floor(s / 60)), sec: String(s % 60) };
   };
-  const newLiftGoal = () => ({ on: true, mode: 'fixed', tier: 'intermediate', text: null });
+  const newLiftGoal = () => ({ on: true, mode: 'fixed', tier: EXPERIENCE_TIER[setupAnswers.experience] || 'intermediate', text: null });
   const newCardioGoal = () => ({ on: true, type: 'distance', dist: null, min: null, sec: null });
 
   // A goal's number in storage units: the typical value when the box was never edited (so kg
@@ -10981,7 +11069,7 @@
           html += `<div class="note-box">${uiIconInfo()}<span>Needs your weight and sex from the About you step. Until then this uses the fixed weight.</span></div>`;
         } else {
           const rows = standardGoalPreviewRows(def.lift, bwLb, a.sex);
-          html += setupSegHtml(`data-lift-tier="${def.id}"`, `${setupMv(def).name} tier`, ['intermediate', 'advanced', 'elite'].map((t) => [t, t[0].toUpperCase() + t.slice(1)]), g.tier);
+          html += setupSegHtml(`data-lift-tier="${def.id}"`, `${setupMv(def).name} tier`, GOAL_TIERS.map((t) => [t, t[0].toUpperCase() + t.slice(1)]), g.tier);
           html += `<div class="standards-preview">${rows.map((r) => `<div class="standards-preview-row${r.tierKey === g.tier ? ' is-selected' : ''}"><span>${r.label}</span><span>${fmtWeight(r.goalLb)}</span></div>`).join('')}</div>`;
           return html;
         }
@@ -11005,6 +11093,11 @@
     document.getElementById('setupContent').innerHTML = `
       <span class="lbl">Your experience</span>
       ${setupSegHtml('data-lift-level', 'Lifting experience', LIFT_LEVELS, LIFT_LEVELS[liftLevel()][0])}
+      <div class="card pad setup-card">
+        <div class="setup-card-head"><span class="setup-card-title"><span class="item-icon item-icon-sm" aria-hidden="true">${STATIC_ICONS.calendar}</span><span class="lbl">Days a week</span></span></div>
+        ${setupSegHtml('data-lift-days', 'Workout days a week', ['2', '3', '4', '5'].map((n) => [n, n]), a.workoutDays)}
+        <div class="why">${uiIconInfo()}<span>${a.experience === 'new' ? 'Most new lifters do best on 2 or 3 days a week, with a rest day between. ' : ''}This becomes your weekly Workout goal. You can change it in Settings.</span></div>
+      </div>
       <span class="lbl">Barbell lifts</span>
       <div class="card pick-wrap">${SETUP_LIFTS.filter(isWeightGoal).map(rowFor).join('')}</div>
       <span class="lbl">Bodyweight, per day</span>
@@ -11027,7 +11120,12 @@
       renderSetupStepLifting();
     }));
     document.querySelectorAll('#setupContent [data-lift-level] button').forEach((b) => b.addEventListener('click', () => {
-      captureSetupStep(); a.experience = b.dataset.choice; renderSetupStepLifting();
+      captureSetupStep(); a.experience = b.dataset.choice;
+      Object.values(a.liftGoals).forEach((g) => { g.tier = EXPERIENCE_TIER[a.experience]; });
+      renderSetupStepLifting();
+    }));
+    document.querySelectorAll('#setupContent [data-lift-days] button').forEach((b) => b.addEventListener('click', () => {
+      captureSetupStep(); a.workoutDays = b.dataset.choice; renderSetupStepLifting();
     }));
     document.querySelectorAll('#setupContent [data-lift-mode] button').forEach((b) => b.addEventListener('click', () => {
       captureSetupStep(); a.liftGoals[b.parentElement.dataset.liftMode].mode = b.dataset.choice; renderSetupStepLifting();
@@ -11276,6 +11374,7 @@
   function goSetupNext() {
     captureSetupStep();
     commitOpenSetupForms();
+    if (setupStepIndex === 0 && !Object.values(setupAnswers.interests).some(Boolean)) { toast('Pick at least one thing to track.'); return; }
     const seq = setupStepSequence();
     if (seq[setupStepIndex] === 'about') {
       const err = setupAboutError();
@@ -11376,13 +11475,14 @@
     // An interest that is off archives its tracker (as Manage does) rather than
     // omitting it, so turning it on later is an un-archive.
     if (!i.bodyweight) trackers.find((tr) => tr.id === 'trk_weight').archived = true;
-    if (!i.sleep) trackers.find((tr) => tr.id === 'trk_sleep').archived = true;
+    if (!i.bodyweight) trackers.find((tr) => tr.id === 'trk_sleep').archived = true;
 
     const measurements = [];
     if (weightLb != null) {
       // Seeded even if the Body weight interest is off: BMI and strength standards
       // read state.measurements regardless of the tracker's archived flag.
-      measurements.push({ id: genId('meas'), trackerId: 'trk_weight', date: todayISO(), value: weightLb, note: null });
+      // fromSetup: a starting point, not a check-in, so it does not start a streak.
+      measurements.push({ id: genId('meas'), trackerId: 'trk_weight', date: todayISO(), value: weightLb, note: null, fromSetup: true });
       if (i.bodyweight && parseFloat(setupAnswers.weightGoalValue) > 0) {
         const targetLb = Units.displayToLb(parseFloat(setupAnswers.weightGoalValue));
         if (!Number.isNaN(targetLb)) {
@@ -11398,6 +11498,8 @@
     // already treats as off, rather than a separate flag.
     const water = i.water ? defaultWater() : { goalMl: null, cups: [] };
     if (i.water) water.goalMl = Math.round(setupWaterMl());
+    // An 8 fl oz glass for US units, not 240 mL shown as 8.1 fl oz.
+    if (i.water && state.settings.volumeUnit === 'flOz') water.cups[0].amountMl = Units.displayToMl(8);
 
     const rawAge = parseInt(setupAnswers.age, 10);
     state.profile.age = (!Number.isNaN(rawAge) && rawAge >= MIN_AGE && rawAge <= MAX_AGE) ? rawAge : null;
@@ -11425,9 +11527,14 @@
     // Starting domain switches come from the interests: Lifting, Running and Habits
     // each have their own, Body covers Body weight and Sleep, Water and Food map 1:1.
     state.settings.trackWorkout = i.lifting;
+    if (i.lifting) {
+      state.settings.weekTarget = Number(a.workoutDays);
+      state.settings.workoutGoalWeekly = true;
+      state.settings.simpleLiftForm = a.experience === 'new';
+    }
     state.settings.trackCardio = i.running;
     state.settings.trackHabits = i.habits;
-    state.settings.trackMeasurements = i.bodyweight || i.sleep;
+    state.settings.trackMeasurements = i.bodyweight;
     state.settings.trackWater = i.water;
     state.settings.trackFood = i.food;
     if (i.food) {
@@ -11866,10 +11973,12 @@
     document.getElementById('aboutNumbersBtn').addEventListener('click', openReferencesModal);
     document.getElementById('exportBtn').addEventListener('click', exportBackup);
     document.getElementById('eraseAllBtn').addEventListener('click', eraseAllData);
-    document.getElementById('importBtn').addEventListener('click', () => document.getElementById('importFile').click());
+    let importFromSetup = false;
+    document.getElementById('importBtn').addEventListener('click', () => { importFromSetup = false; document.getElementById('importFile').click(); });
+    document.getElementById('setupRestoreBtn').addEventListener('click', () => { importFromSetup = true; document.getElementById('importFile').click(); });
     document.getElementById('importFile').addEventListener('change', (ev) => {
       const file = ev.target.files[0];
-      if (file) importBackup(file);
+      if (file) importBackup(file, importFromSetup && needsSetup);
       ev.target.value = '';
     });
 

@@ -54,7 +54,7 @@
       const weight = Math.max(...fives.map((s) => s.weight));
       return target(reduce(weight, 0.85, step) || weight, [5, 5], 'Start easy. Leave four reps in reserve and adjust the weight if needed.');
     }
-    return target(null, [5, 5], 'Choose a weight you could lift for nine clean reps. Stop at five.');
+    return target(null, [5, 5], 'Find your weight: do five reps with the empty bar, then add a little each set until the bar slows down. Do two sets of five there.');
   }
 
   function advance(plan, entry, step, options) {
