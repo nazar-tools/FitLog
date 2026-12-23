@@ -394,7 +394,17 @@
     return '';
   }
 
-  // Suffix for the Manage exercise list: one clause per goal, or "no goal set".
+  // The Manage list's second line: the kind unless it's a plain lift (most of the list), then
+  // the goal if one is set. Nothing at all for a lift without a goal, so the list doesn't
+  // repeat "Lift · no goal set" on every row.
+  function manageRowSub(ex) {
+    const kind = kindBadge(ex);
+    const goal = exerciseGoalSummary(ex).replace(' · no goal set', '');
+    const text = (kind === 'Lift' ? goal.replace(/^ · /, '') : kind + goal).trim();
+    return text ? `<div class="entry-row-sub">${escapeHtml(text)}</div>` : '';
+  }
+
+  // Suffix for an exercise's goals: one clause per goal, or "no goal set".
   function exerciseGoalSummary(exercise) {
     if (exercise.kind === 'habit') {
       const repeat = HABIT_REPEATS.find((r) => r[0] === exercise.repeat);
@@ -3144,9 +3154,7 @@
         </div>
         ${goal ? `
           <div class="meter"><div class="meter-fill ${achieved ? 'is-complete' : ''}" style="--fill:${fillPct}%"></div></div>
-          <div class="ex-card-foot">
-            <span class="ex-card-pct ${achieved ? 'is-complete' : ''}">${achieved ? '✓ Goal reached' : `${Math.round(pct)}%`}</span>
-          </div>` : ''}
+          ${achieved ? '<div class="ex-card-foot"><span class="ex-card-pct is-complete">✓ Goal reached</span></div>' : ''}` : ''}
       </div>`;
   }
 
@@ -4803,7 +4811,7 @@
     };
   }
 
-  function trackerChartCard(t, { withEstimate = false, open } = {}) {
+  function trackerChartCard(t, { withEstimate = false, open, goalText = true } = {}) {
     const base = { id: `trk-${t.id}`, name: escapeHtml(t.name), open };
     const [one, many] = trackerNoun(t);
     const all = trackerPoints(t);
@@ -4828,7 +4836,7 @@
           ? `since ${chartDay(tr.avg[0].date)}`
           : `in ${rangeInfo()[3]}`;
     const subs = [Math.abs(change) < 0.05 ? `Steady ${span}` : `${change < 0 ? 'Down' : 'Up'} ${round(Math.abs(change), 1)}${unit ? ` ${unit}` : ''} ${span}`];
-    if (tr.goal != null) subs.push(tr.reached ? 'goal reached' : `${round(Math.abs(tr.goal - tr.last), 1)}${unit ? ` ${unit}` : ''} to goal${goalOn ? '' : ` (${tr.goal > tr.last ? 'above' : 'below'})`}`);
+    if (tr.goal != null && goalText) subs.push(tr.reached ? 'goal reached' : `${round(Math.abs(tr.goal - tr.last), 1)}${unit ? ` ${unit}` : ''} to goal${goalOn ? '' : ` (${tr.goal > tr.last ? 'above' : 'below'})`}`);
     let estimate = null;
     if (withEstimate && !(tape&&tr.pts.length<=5) && tr.weeksToGoal != null && goalOn) {
       const lastDate = tr.avg[tr.avg.length - 1].date;
@@ -5092,32 +5100,6 @@
 
   /* Overview and sheets */
 
-  function overviewTiles(quiet = {}) {
-    const from = rangeFrom();
-    const tiles = [];
-    if (domainTracked('workout') && !quiet.workout) {
-      const days = new Set(state.entries.filter((e) => !isDailyEntry(e) && e.date >= from && e.date <= todayISO()).map((e) => e.date)).size;
-      if (state.entries.some((e) => !isDailyEntry(e))) tiles.push({ value: String(days), label: 'Workout days' });
-    }
-    const wt = trackerById(BODY_WEIGHT_TRACKER_ID);
-    if (domainTracked('measurements') && wt && !wt.archived && !quiet.body) {
-      const tr = trackerTrend(wt);
-      if (tr.avg.length >= 2) tiles.push({ value: signed(tr.avg[tr.avg.length - 1].value - tr.avg[0].value), unit: Units.weightUnitLabel(), label: 'Weight change' });
-    }
-    if (domainTracked('food') && !quiet.food) {
-      const st = foodRangeStats();
-      if (st.avg != null) tiles.push({ value: fmtInt(st.avg), label: 'Avg kcal, full days' });
-    }
-    if (domainTracked('water') && !quiet.water && state.waterEntries.length && tiles.length < 3) {
-      const avg = waterRangeAverage(waterByDate());
-      if (avg != null) {
-        const [value, ...unit] = fmtVolume(avg).split(' ');
-        tiles.push({ value, unit: unit.join(' '), label: 'Avg water, full days' });
-      }
-    }
-    return tiles.slice(0, 3);
-  }
-
   // A card's inner width inside `el`, or inside the page when `el` is not laid out yet.
   function chartWidthIn(el) {
     const outer = el && el.clientWidth ? el.clientWidth : document.getElementById('main').clientWidth - 40;
@@ -5215,7 +5197,7 @@
       return `<div class="card bmi-card"><div class="bmi-title">BMI</div><p class="muted-text">${state.profile.heightCm ? 'Log your weight to see your BMI.' : 'Set your height in Settings to see your BMI.'}</p></div>`;
     const since = history ? new Date(history.startDate + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : '';
     return `<div class="card bmi-card">
-      <div class="bmi-head"><div><div class="bmi-title">BMI</div><div class="cc-sub">From ${fmtWeight(weightInsights().current)} at ${heightText()}</div></div>
+      <div class="bmi-head"><div><div class="bmi-title">BMI</div><div class="cc-sub">At ${heightText()}</div></div>
         <div class="bmi-now"><b>${bmi.value}</b>${adult ? `<span class="${BMI_CATEGORY_CLASS[bmi.category]}">${bmi.category}</span>` : ''}</div></div>
       ${bmiBarHtml(bmi.value, adult, history)}
       <div class="bmi-key"><span><i class="bmi-key-now"></i>Today</span>${history && history.max - history.min >= 0.1 ? `<span><i class="bmi-key-range"></i>Your range ${round(history.min, 1)}–${round(history.max, 1)} since ${since}</span>` : ''}</div>
@@ -5225,10 +5207,22 @@
 
 
   function inlineWeight(t, card) {
-    const tiles = trackerTiles(t);
+    // The headline already gives the latest weight and the distance to goal, so the tiles
+    // keep only what it doesn't: the 7-day average, the weekly pace and the time to goal.
+    const tiles = trackerTiles(t).filter((x) => x.label !== 'Latest' && x.label !== 'to goal' && x.label !== 'Goal reached');
+    // The weekly pace says the same as "moving toward it / away", so it replaces those words.
+    const pace = tiles.find((x) => x.label === 'a week, last 4 weeks');
+    let headline = trackerHeadlineHtml(t);
+    if (pace) {
+      const said = headline.replace(/, moving (toward it|away)(?=<)/, `, ${pace.value} ${pace.unit || ''} a week`.replace(/\s+a week/, ' a week'));
+      if (said !== headline) {
+        headline = said;
+        tiles.splice(tiles.indexOf(pace), 1);
+      }
+    }
     const records = trackerRecords(t).map((r) => ({ value: r.value, label: r.label + ' · ' + r.sub }));
     return `<div class="weight-summary">
-        ${trackerHeadlineHtml(t)}
+        ${headline}
         ${kpiRowHtml(tiles)}
       </div>${chartCardHtml(card)}${bmiCardHtml()}
       <div class="weight-summary">
@@ -5254,17 +5248,8 @@
       (g) => goalTypes[current].includes(g.type) && g.tracker?.id !== BODY_WEIGHT_TRACKER_ID && g.tracker?.unitKind !== 'length',
     );
     const allowed = { workout: ['workout', 'muscles', 'recovery'], daily: ['daily'], measurements: [], water: ['water'], food: ['food'] }[current];
-    // Each tab's summary tiles sit right under the tabs and only cover that tab's area. Body
-    // has none here: its weight group carries its own.
-    const others = { workout: true, body: true, food: true, water: true };
-    const tiles = {
-      workout: () => overviewTiles({ ...others, workout: quiet.workout }),
-      daily: () => [],
-      measurements: () => [],
-      water: () => overviewTiles({ ...others, water: false }),
-      food: () => overviewTiles({ ...others, food: false }),
-    }[current]();
-    let content = `<div class="domain-tabs progress-tabs" role="radiogroup" aria-label="Chart area">${domainTabsHtml(available, current)}</div>${kpiRowHtml(tiles)}`;
+    // No summary tiles here: each repeated the headline of the card under it.
+    let content = `<div class="domain-tabs progress-tabs" role="radiogroup" aria-label="Chart area">${domainTabsHtml(available, current)}</div>`;
     if (current === 'water' || current === 'food') content += todayHtml(current);
     const goalList = () =>
       '<div class="card group-goals">' + cardGoalsHtml(goals).replace('<span>Goals</span>', '<span>' + DOMAIN_LABELS[current] + ' goals</span>') + '</div>';
@@ -5390,8 +5375,10 @@
                     : 'No entries') + (last ? ' · ' + chartDay(last.date) : '');
           let body = '';
           if (open && selected) {
+            // Weight states its goal once, in the headline above the chart.
             const card = trackerChartCard(selected, {
               withEstimate: true,
+              goalText: key !== 'weight',
               open: key === 'weight' ? null : () => openTrackerDetail(selected.id),
             });
             cards.push(card);
@@ -6778,7 +6765,7 @@
         ${exerciseIconHtml(ex, true)}
         <div class="entry-row-main">
           <div class="entry-row-title">${exerciseLabelHtml(ex)}</div>
-          <div class="entry-row-sub">${kindBadge(ex)}${exerciseGoalSummary(ex)}</div>
+          ${manageRowSub(ex)}
         </div>
         <div class="entry-row-actions">
           ${ex.archived ? `<button class="btn btn-secondary btn-sm" data-action="unarchive-exercise" data-id="${ex.id}">Unarchive</button>` : ''}
