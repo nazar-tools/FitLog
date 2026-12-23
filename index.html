@@ -42,11 +42,13 @@
         <p class="setup-lead" id="setupLead"></p>
       </div>
       <div id="setupContent"></div>
+      <div id="setupHomePreview" hidden></div>
       <div class="setup-actions">
         <button type="button" class="btn btn-primary btn-block" id="setupNextBtn">Continue</button>
         <div class="setup-actions-row">
           <button type="button" class="btn btn-ghost" id="setupBackBtn" hidden>Back</button>
           <button type="button" class="btn btn-ghost" id="setupSkipBtn" hidden>Skip</button>
+          <button type="button" class="btn btn-ghost" id="setupRestoreBtn" hidden>Restore from a backup</button>
         </div>
       </div>
     </section>
@@ -560,6 +562,10 @@
           <span class="setting-row-label"><span class="setting-icon" data-icon="gauge"></span><span>RPE <span class="muted-text">Effort from 1 to 10</span></span></span>
           <button type="button" class="switch" id="showRpeSwitch" role="switch" aria-checked="false" aria-label="RPE"><span class="switch-track"><span class="switch-thumb"></span></span></button>
         </div>
+        <div class="setting-row is-sub" data-sub-of="trackWorkout" data-needs="simpleLift">
+          <span class="setting-row-label"><span class="setting-icon" data-icon="leaf"></span><span>Simple lift form <span class="muted-text">Easy, Good or Hard for your first three workouts</span></span></span>
+          <button type="button" class="switch" id="simpleLiftFormSwitch" role="switch" aria-checked="false" aria-label="Simple lift form"><span class="switch-track"><span class="switch-thumb"></span></span></button>
+        </div>
         <div class="setting-row">
           <span class="setting-row-label"><span class="setting-icon" data-icon="footprints"></span><span>Running and cardio</span></span>
           <button type="button" class="switch" id="trackCardioSwitch" role="switch" aria-checked="false" aria-label="Track running and cardio"><span class="switch-track"><span class="switch-thumb"></span></span></button>
@@ -579,6 +585,10 @@
         <div class="setting-row is-sub" data-sub-of="trackHabits">
           <span class="setting-row-label"><span class="setting-icon" data-icon="flag"></span><span>Workout goal <span class="muted-text">Lift, run or finish a Daily goal</span></span></span>
           <button type="button" class="switch" id="dailyWorkoutGoalSwitch" role="switch" aria-checked="false" aria-label="Workout goal"><span class="switch-track"><span class="switch-thumb"></span></span></button>
+        </div>
+        <div class="setting-row is-sub" data-sub-of="trackHabits" data-needs="workoutGoal">
+          <span class="setting-row-label"><span class="setting-icon" data-icon="calendar"></span><span>Count by week <span class="muted-text">Days from Workout streak</span></span></span>
+          <button type="button" class="switch" id="workoutGoalWeeklySwitch" role="switch" aria-checked="false" aria-label="Count the Workout goal by week"><span class="switch-track"><span class="switch-thumb"></span></span></button>
         </div>
         <div class="setting-row">
           <span class="setting-row-label"><span class="setting-icon" data-icon="measurements"></span><span>Body</span></span>
