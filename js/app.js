@@ -2082,6 +2082,94 @@
     }, 200);
   }
 
+  // Dropdowns open the app's own picker instead of the phone's: a small sheet above
+  // everything (other sheets included) listing the options, the current one checked.
+  // The <select> stays the source of truth, so forms, labels and keyboards work as before.
+  function wireSelectPicker() {
+    let root = null,
+      lastFocus = null;
+    const close = () => {
+      if (!root) return;
+      root.remove();
+      root = null;
+      lastFocus?.focus?.({ preventScroll: true });
+    };
+    const label = (sel) =>
+      sel.getAttribute('aria-label') ||
+      (sel.labels && sel.labels[0] && sel.labels[0].textContent.trim()) ||
+      sel.closest('label')?.querySelector('.field-label')?.textContent.trim() ||
+      'Choose';
+    function openPicker(sel) {
+      close();
+      lastFocus = sel;
+      const rows = [];
+      for (const node of sel.children) {
+        if (node.tagName === 'OPTGROUP') {
+          rows.push(`<div class="pick-group">${escapeHtml(node.label)}</div>`);
+          for (const o of node.children) rows.push(optionRow(o, sel));
+        } else rows.push(optionRow(node, sel));
+      }
+      root = document.createElement('div');
+      root.className = 'pick-root';
+      root.innerHTML = `<div class="pick-backdrop"></div><div class="pick-sheet" role="listbox" aria-label="${escapeHtml(label(sel))}">
+        <div class="pick-title">${escapeHtml(label(sel))}</div>${rows.join('')}</div>`;
+      document.body.append(root);
+      root.querySelector('.pick-backdrop').onclick = close;
+      root.querySelectorAll('[data-pick-value]').forEach(
+        (b) =>
+          (b.onclick = () => {
+            const changed = sel.value !== b.dataset.pickValue;
+            sel.value = b.dataset.pickValue;
+            close();
+            if (changed) {
+              sel.dispatchEvent(new Event('input', { bubbles: true }));
+              sel.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+          }),
+      );
+      (root.querySelector('[aria-selected="true"]') || root.querySelector('[data-pick-value]'))?.focus({ preventScroll: true });
+      root.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'center' });
+    }
+    function optionRow(o, sel) {
+      if (o.hidden) return '';
+      const on = o.value === sel.value;
+      return `<button type="button" class="pick-option" role="option" aria-selected="${on}" data-pick-value="${escapeHtml(o.value)}"${o.disabled ? ' disabled' : ''}><span>${escapeHtml(o.textContent.trim())}</span>${on ? CHECK_ICON_SVG : ''}</button>`;
+    }
+    const target = (e) => {
+      const sel = e.target.closest && e.target.closest('select');
+      return sel && !sel.multiple && !sel.disabled && !sel.hidden && sel.offsetParent ? sel : null;
+    };
+    // Stop the phone's own list from opening: pointerdown for Chrome and desktop, touchstart for iOS.
+    document.addEventListener(
+      'pointerdown',
+      (e) => {
+        const sel = target(e);
+        if (!sel) return;
+        e.preventDefault();
+        openPicker(sel);
+      },
+      true,
+    );
+    document.addEventListener('touchstart', (e) => target(e) && e.preventDefault(), { capture: true, passive: false });
+    document.addEventListener('mousedown', (e) => target(e) && e.preventDefault(), true);
+    document.addEventListener(
+      'keydown',
+      (e) => {
+        if (root && e.key === 'Escape') {
+          e.stopPropagation();
+          close();
+          return;
+        }
+        const sel = !root && document.activeElement?.matches?.('select') && document.activeElement;
+        if (sel && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          openPicker(sel);
+        }
+      },
+      true,
+    );
+  }
+
   function wireGestures() {
     document.addEventListener('focusin', (ev) => {
       if (ev.target.matches('input, textarea')) fieldsOnFocus.set(ev.target, ev.target.value);
@@ -3195,8 +3283,7 @@
     return `<div class="standards-preview bmi-table">
         <div class="standards-preview-row bmi-table-head"><span>Category</span><span>BMI</span><span>At ${h ? heightText() : 'your height'}</span></div>
         ${rows.map((r) => `<div class="standards-preview-row${r.isCurrent ? ' is-selected' : ''}"><span><span class="category-dot ${r.className}"></span>${r.label}</span><span>${r.bmi}</span><span>${r.weight}</span></div>`).join('')}
-      </div>
-      <p class="muted-text field-hint">CDC adult categories (age 20 and over). BMI doesn't account for muscle, so it can read high if you lift.</p>`;
+      </div>`;
   }
 
 
@@ -5145,7 +5232,6 @@
         ${kpiRowHtml(tiles)}
       </div>${chartCardHtml(card)}${bmiCardHtml()}
       <div class="weight-summary">
-        ${card.empty ? '' : bodyNoteHtml(t)}
         ${kpiRowHtml(records)}
       </div>`;
   }
@@ -11546,6 +11632,7 @@
     byId('manageAreasBtn').onclick = () => { openSettings(); showSettingsPage('areas'); };
     document.addEventListener('change', (ev) => { if (ev.target.matches && ev.target.matches('[data-range-menu]')) onRangeChange(ev.target.value); });
     wireGestures();
+    wireSelectPicker();
     // The X empties a search field and lists everything again; a tap anywhere else in the
     // field puts the cursor in it. Holding focus on the input keeps the keyboard up.
     document.addEventListener('mousedown', (ev) => { if (ev.target.closest && ev.target.closest('.search-clear')) ev.preventDefault(); });
