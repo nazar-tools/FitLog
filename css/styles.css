@@ -252,6 +252,7 @@ button { font-family: inherit; }
 .section-head .head-actions .btn { white-space: nowrap; }
 /* Home: "Today" and the date sit just under the title, on the left; the streak card follows with more room. */
 .section-head.home-head { justify-content: flex-start; gap: var(--sp-8); margin-bottom: 0; }
+.section-head .head-title { display: flex; align-items: baseline; gap: var(--sp-8); min-width: 0; }
 
 /* Domain tabs (Workout / Daily / Body / Water / Food)
    Full-width row under the title so it cannot overflow. Flex, because Log and
@@ -643,6 +644,8 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; marg
 .lift-plan { display: flex; flex-direction: column; gap: var(--sp-8); margin-bottom: var(--sp-12); }
 .lift-target { background: var(--surface-2); padding: var(--sp-12); border-radius: var(--radius-sm); }
 .lift-target .btn { flex: none; }
+.lift-feel { display: flex; flex-direction: column; gap: var(--sp-8); margin-top: var(--sp-8); }
+.lift-feel .field-hint { margin: 0; }
 .warmup-sets:empty { display: none; }
 
 .sets-wrap { display: flex; flex-direction: column; gap: var(--sp-8); }
@@ -2299,3 +2302,5 @@ button.pref-link, .drag-home { cursor: pointer; }
 .pick-option:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .weight-summary > .kpi-row { margin-top: var(--sp-12); }
 .bmi-table .standards-preview-row:not(.bmi-table-head) { padding-block: var(--sp-10); }
+/* Four-way choices in setup (goal tiers) and "Experienced" fit a 320 px screen. */
+@media (max-width: 359px) { .setup-view .segmented-fill button { flex: 1 1 auto; font-size: var(--fs-sm); padding-left: var(--sp-4); padding-right: var(--sp-4); } }
