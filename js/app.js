@@ -6441,7 +6441,7 @@
         return `${head}
           <div class="entry-row cat-row" data-cat-mv="${m.id}" role="button" tabindex="0" aria-expanded="${open}">
             ${catCheck(picked > 0, false)}
-            ${itemIconHtml(ITEM_ICONS[m.icon] ? m.icon : 'dumbbell', true)}
+            ${exerciseArtSvg({ catalogId: m.id, kind: m.kind }) ? exerciseIconHtml({ catalogId: m.id, kind: m.kind }, true) : itemIconHtml(ITEM_ICONS[m.icon] ? m.icon : 'dumbbell', true)}
             <div class="entry-row-main"><div class="entry-row-title">${escapeHtml(m.name)}</div>
               <div class="entry-row-sub">${EXERCISE_GROUP_LABELS[m.group]} · ${escapeHtml(sub)}</div></div>
             ${added ? `<span class="chip">${added === eqs.length && eqs.length === 1 ? 'Added' : `${added} added`}</span>` : ''}
@@ -6665,7 +6665,7 @@
         return `<option value="${eq}"${eq === ex.equipment ? ' selected' : ''}>${known ? '' : '+ '}${escapeHtml(equipmentLabel(eq))}</option>`;
       }).join('')}</select>${uiIcon('chevron-down')}</label>` : '';
     head.innerHTML = `
-      ${exerciseIconHtml(ex)}
+      ${exerciseIconHtml(ex, 'lg')}
       <div class="log-head-main">
         ${compact ? '' : '<div class="log-head-label">Logging</div>'}
         <div class="log-head-name">${variants ? escapeHtml(ex.name) : exerciseLabelHtml(ex)}</div>
@@ -7078,7 +7078,21 @@
   function trackerIconKey(t) { return t && ITEM_ICONS[t.icon] ? t.icon : trackerDefaultIcon(t); }
   function cupIconKey(cup) { return cup && ITEM_ICONS[cup.icon] ? cup.icon : 'droplets'; }
   function savedFoodIconKey(food) { return food && ITEM_ICONS[food.icon] ? food.icon : 'utensils'; }
-  const exerciseIconHtml = (ex, small) => itemIconHtml(exerciseIconKey(ex), small);
+  // A catalog lift shows its drawing (js/exercise-art.js) for its movement and equipment, unless
+  // its owner picked another icon. The icon the catalog copied in when the lift was added counts
+  // as no pick, so older lifts get their drawing too. Without a drawing, the Lucide icon stays.
+  function exerciseArtSvg(ex) {
+    if (!ex || !ex.catalogId || !window.FitExerciseArt) return '';
+    const mv = MOVEMENTS[ex.catalogId];
+    if (ex.icon && (!mv || ex.icon !== mv.icon)) return '';
+    return window.FitExerciseArt.svg({ catalogId: ex.catalogId, equipment: ex.equipment || (mv && mv.defaultEquipment), kind: ex.kind });
+  }
+  // `size`: true for the small list size, 'lg' for the lift screen and the exercise page.
+  function exerciseIconHtml(ex, size) {
+    const art = exerciseArtSvg(ex);
+    if (!art) return itemIconHtml(exerciseIconKey(ex), size === true);
+    return `<span class="item-icon has-art${size === true ? ' item-icon-sm' : size === 'lg' ? ' item-icon-lg' : ''}" aria-hidden="true">${art}</span>`;
+  }
   const trackerIconHtml = (t, small) => itemIconHtml(trackerIconKey(t), small);
   const cupIconHtml = (cup, small) => itemIconHtml(cupIconKey(cup), small);
   const savedFoodIconHtml = (food, small) => itemIconHtml(savedFoodIconKey(food), small);
@@ -7109,7 +7123,8 @@
         </div>
       </div>`;
   }
-  function wireIconField(id, getDefault, initial) {
+  // `getArt(chosen)`, when given, returns the drawing shown while `chosen` leaves the default in place.
+  function wireIconField(id, getDefault, initial, getArt) {
     let chosen = initial && ITEM_ICONS[initial] ? initial : null;
     let category = 'common';
     const row = document.getElementById(id);
@@ -7117,9 +7132,11 @@
     const search = document.getElementById(`${id}Search`);
     const grid = picker.querySelector('.icon-grid');
     const current = () => chosen || getDefault();
+    const art = () => (getArt ? getArt(chosen) : '');
     function paintRow() {
-      row.innerHTML = `<span class="itile-ico">${itemIconSvg(current())}</span><span class="itile-badge">${PENCIL_ICON_SVG}</span>`;
-      row.title = `${ITEM_ICONS[current()][0]}${chosen ? '' : ' (default)'}. Tap to change.`;
+      const drawing = art();
+      row.innerHTML = `<span class="itile-ico${drawing ? ' has-art' : ''}">${drawing || itemIconSvg(current())}</span><span class="itile-badge">${PENCIL_ICON_SVG}</span>`;
+      row.title = drawing ? 'Exercise drawing (default). Tap to change.' : `${ITEM_ICONS[current()][0]}${chosen ? '' : ' (default)'}. Tap to change.`;
     }
     function paintGrid() {
       const q = search.value.trim().toLowerCase();
@@ -7127,7 +7144,7 @@
       const keys = q ? Object.keys(ITEM_ICONS).filter((k) => ITEM_ICONS[k][0].toLowerCase().includes(q))
         : category === 'common' ? COMMON_ICONS : Object.keys(ITEM_ICONS).filter((k) => ITEM_ICONS[k][1] === category);
       grid.innerHTML = keys
-        .map((key) => `<button type="button" class="icon-cell" data-icon-key="${key}" role="radio" aria-checked="${key === current()}" aria-label="${ITEM_ICONS[key][0]}">${itemIconSvg(key)}</button>`).join('')
+        .map((key) => `<button type="button" class="icon-cell" data-icon-key="${key}" role="radio" aria-checked="${key === current() && !art()}" aria-label="${ITEM_ICONS[key][0]}">${itemIconSvg(key)}</button>`).join('')
         || '<p class="muted-text">No icons match.</p>';
     }
     function choose(key) {
@@ -8964,7 +8981,7 @@
     const ex = exerciseById(exId);
     if (!ex) return;
     const habit = ex.kind === 'habit';
-    openItemSheet(exerciseIconHtml(ex), exerciseLabelHtml(ex), habit ? 'Edit habit' : 'Edit exercise', (body, repaint) => {
+    openItemSheet(exerciseIconHtml(ex, 'lg'), exerciseLabelHtml(ex), habit ? 'Edit habit' : 'Edit exercise', (body, repaint) => {
       const entries = entriesFor(exId).slice().sort((a, b) => (b.date + b.id).localeCompare(a.date + a.id));
       const cards = [];
       if (!habit) {
@@ -9257,7 +9274,8 @@
     let selectedGoalTier = (ex && ex.goalTier) || 'intermediate';
     let selectedTimes = (ex && ex.kind === 'habit' && ex.goal) || 1;
     let selectedRepeat = (ex && ex.repeat) || 'daily';
-    const iconField = wireIconField('exIcon', () => EXERCISE_DEFAULT_ICON[selectedKind] || 'dumbbell', ex && ex.icon);
+    const iconField = wireIconField('exIcon', () => EXERCISE_DEFAULT_ICON[selectedKind] || 'dumbbell', ex && ex.icon,
+      (chosen) => (ex ? exerciseArtSvg({ ...ex, kind: selectedKind, icon: chosen }) : ''));
 
     const SECTION_HINTS = {
       goal: 'In Charts under goals. Home highlights the closest unfinished goal.',
@@ -11042,9 +11060,10 @@
 
   // One tappable row of a pick list: icon, name, detail and a tick box. The caller supplies the
   // data attribute that identifies it.
+  // `iconKey` is a Lucide key, or ready icon markup (a lift's drawing).
   function pickRowHtml(attr, iconKey, name, desc, on, tag) {
     return `<button type="button" class="pick-row" ${attr} aria-pressed="${!!on}">
-      ${itemIconHtml(iconKey)}
+      ${iconKey.startsWith('<') ? iconKey : itemIconHtml(iconKey)}
       <span class="grow"><span class="pick-name"><span class="t">${escapeHtml(name)}</span>${tag ? `<span class="tag">${tag}</span>` : ''}</span><span class="d">${desc}</span></span>
       <span class="pick-cb" aria-hidden="true">${on ? CHECK_ICON_SVG : ''}</span>
     </button>`;
@@ -11081,7 +11100,8 @@
       const on = !!(g && g.on);
       const std = on && def.lift && g.mode === 'standard' && canUseStandards;
       const desc = on ? `Goal ${escapeHtml(setupLiftTypicalText(Object.assign({}, def, { typical: std ? computeStandardGoal(def.lift, g.tier, bwLb, a.sex) : setupLiftValue(def, g) })))}` : `Typical ${escapeHtml(setupLiftTypicalText(def))}, ${def.note}`;
-      return pickRowHtml(`data-lift-pick="${def.id}"`, setupMv(def).icon, setupMv(def).name, desc, on) + (on ? `<div class="pick-panel">${panelFor(def, g)}</div>` : '');
+      const mv = setupMv(def);
+      return pickRowHtml(`data-lift-pick="${def.id}"`, exerciseArtSvg({ catalogId: mv.id, kind: mv.kind }) ? exerciseIconHtml({ catalogId: mv.id, kind: mv.kind }) : mv.icon, mv.name, desc, on) + (on ? `<div class="pick-panel">${panelFor(def, g)}</div>` : '');
     };
     const customRows = a.customGoals.map((c) => `
       ${pickRowHtml(`data-custom-pick="${c.id}"`, c.kind === 'weight' ? 'dumbbell' : 'activity', c.name, c.kind === 'weight' ? 'Your own · weight goal' : 'Your own · reps in a day', true, 'Yours')}
