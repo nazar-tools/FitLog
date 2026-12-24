@@ -1,7 +1,7 @@
 'use strict';
 /* Laboratory views belong to Body. Observations never enter workout goals,
    daily streaks, automatic targets or the public app shell. */
-window.FitLabViews = function ({ read, write, today, esc, open, close, closeIcon, arrow, icon, notify, download, charts, batch, tracker }) {
+window.FitLabViews = function ({ read, write, today, esc, open, close, closeIcon, arrow, icon, notify, download, charts, tracker }) {
   const L = window.FitLabs;
   const $ = (id) => document.getElementById(id);
   const labIcon =
@@ -314,17 +314,17 @@ window.FitLabViews = function ({ read, write, today, esc, open, close, closeIcon
     };
     paint();
   }
+  // Add tracker: lab markers are offered only to someone who already keeps lab results.
   function entry() {
+    if (!read().length) return tracker();
     open(
       header('Add tracker') +
         `<div class="card card-list">
       <button id="ordinaryTracker" class="pref-link">${icon('ruler')}<span>Body measurement<small>Weight, waist, sleep or a custom value</small></span>${arrow}</button>
-      <button id="newLab" class="pref-link">${icon('droplets')}<span>Lab marker<small>Result, units and reference range</small></span>${arrow}</button>
-      <button id="fileLab" class="pref-link">${icon('scale')}<span>Import Body data<small>Measurements or a lab results file</small></span>${arrow}</button></div>`,
+      <button id="newLab" class="pref-link">${icon('droplets')}<span>Lab marker<small>Result, units and reference range</small></span>${arrow}</button></div>`,
     );
     $('ordinaryTracker').onclick = tracker;
     $('newLab').onclick = () => edit();
-    $('fileLab').onclick = () => batch(true);
   }
   function choose() {
     const groups = L.group(read()).sort((a, b) => a[0].marker.localeCompare(b[0].marker));
@@ -332,7 +332,7 @@ window.FitLabViews = function ({ read, write, today, esc, open, close, closeIcon
     open(
       header('Log a lab result') +
         `<input type="search" placeholder="Find a marker" aria-label="Find a marker" id="labFind">
-      <div class="btn-row"><button type="button" class="btn btn-secondary" id="addMarker">New marker</button><button type="button" class="btn btn-secondary" id="importLabs">Import a report</button></div><div class="card card-list" id="labChoices"></div>`,
+      <div class="btn-row"><button type="button" class="btn btn-secondary" id="addMarker">New marker</button></div><div class="card card-list" id="labChoices"></div>`,
     );
     function update() {
       const q = $('labFind').value.trim().toLowerCase();
@@ -350,10 +350,6 @@ window.FitLabViews = function ({ read, write, today, esc, open, close, closeIcon
     }
     $('labFind').oninput = update;
     $('addMarker').onclick = () => edit();
-    $('importLabs').onclick = () => {
-      close();
-      batch(true);
-    };
     update();
   }
   function edit(seed = null, editing = false) {
@@ -427,23 +423,6 @@ window.FitLabViews = function ({ read, write, today, esc, open, close, closeIcon
       }
     };
   }
-  function preview(next) {
-    const { additions, skipped } = next;
-    const conflicts = skipped.filter((s) => s.conflict).length;
-    const details = (arr) => arr.map((r) => `<li>${esc(r.marker)} · ${value(r)} · ${esc(r.reference || 'No range')}</li>`).join('');
-    return `<div class="lab-preview"><b>${qty(additions.length, 'result')} to add</b>
-      ${additions.length ? '<p>' + summary(additions) + '</p>' : ''}
-      <p>${skipped.length} skipped · ${conflicts} conflicting. Existing readings stay unchanged.</p>
-      <p class="field-hint">Results stay in this browser and are included in full backups. Keep exported files private.</p>
-      ${skipped.length ? '<details class="compact-fold"><summary>Skipped readings ' + arrow + '</summary><ul>' + skipped.map((s) => '<li>' + esc(s.row.marker) + ' · ' + date(s.row.date) + ' · ' + (s.conflict ? 'Conflict, kept ' + valuePlain(s.old) + ' instead of ' + valuePlain(s.row) : 'Duplicate') + '</li>').join('') + '</ul></details>' : ''}
-      ${dates(additions)
-        .map((d) => {
-          const day = additions.filter((r) => r.date === d);
-          return `<details class="compact-fold"><summary>${date(d)} · ${qty(day.length, 'result')} ${arrow}</summary><ul>${details(day)}</ul></details>`;
-        })
-        .join('')}
-      </div>`;
-  }
   function manage(el) {
     const rows = read();
     el.hidden = !rows.length;
@@ -468,5 +447,10 @@ window.FitLabViews = function ({ read, write, today, esc, open, close, closeIcon
     );
     el.querySelectorAll('[data-lab-day]').forEach((b) => (b.onclick = () => visit(b.dataset.labDay)));
   }
-  return { render, manage, entry, preview, choose, visit, reset, history };
+  // A new marker, its name filled in when it came from a search or a tracker name.
+  function start(name = '') {
+    edit();
+    if (name) $('labForm').elements.marker.value = name;
+  }
+  return { render, manage, entry, choose, start, visit, reset, history };
 };

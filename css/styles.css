@@ -288,9 +288,8 @@ button { font-family: inherit; }
 .item-icon-sm { width: 28px; height: 28px; }
 .item-icon-sm .icon { width: 16px; height: 16px; }
 .item-icon-lg { width: 56px; height: 56px; }
-/* Exercise drawings (js/exercise-art.js): solid figures in the accent colour, larger than the
-   18 px line icons so the pose and equipment read at list size. */
-.item-icon.has-art { color: var(--accent-strong); background: var(--accent-soft); }
+/* Exercise drawings (js/exercise-art.js): solid figures in the same grey as the line icons,
+   larger than those so the pose and equipment read at list size. */
 .item-icon.has-art svg { width: 32px; height: 32px; fill: currentColor; }
 .item-icon-sm.has-art svg { width: 24px; height: 24px; }
 .item-icon-lg.has-art svg { width: 50px; height: 50px; }
@@ -530,10 +529,13 @@ button { font-family: inherit; }
       A small colored dot before a .standards-preview-row label that names the zone the row
    stands for, so the table needs no legend. */
 .category-dot { width: 8px; height: 8px; border-radius: 999px; display: inline-block; margin-right: var(--sp-6); }
-.category-dot.is-underweight { background: var(--accent); }
-.category-dot.is-normal { background: var(--good); }
-.category-dot.is-overweight { background: var(--warning); }
-.category-dot.is-obese { background: var(--critical); }
+/* BMI categories: each keeps its hue, mixed well toward grey so the bar sits quietly with the
+   rest of the page. The band you are in is the strongest. */
+.is-underweight { --bmi: var(--accent); }
+.is-normal { --bmi: var(--good); }
+.is-overweight { --bmi: var(--warning); }
+.is-obese { --bmi: var(--critical); }
+.category-dot.is-underweight, .category-dot.is-normal, .category-dot.is-overweight, .category-dot.is-obese { background: color-mix(in srgb, var(--bmi) 55%, var(--surface-2)); }
 
 /* Link back to the previous modal screen, for a modal that drills one level deeper.
    The close button still closes the whole modal. */
@@ -745,6 +747,10 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; marg
 .segmented-grid button:last-child:nth-child(3n+2) { grid-column: span 2; }
 /* In a form, a segmented control fills the row and splits it evenly, so long labels wrap instead of clipping. */
 .form-card > .segmented, .field > .segmented { display: flex; }
+/* Four choices with a long word among them (the strength tiers): two rows of two, so
+   "Intermediate" never runs into its neighbour on a narrow phone. */
+.segmented.seg-2x2, .field > .segmented.seg-2x2 { display: grid; grid-template-columns: repeat(2, 1fr); }
+#trkScaleMax { margin-top: var(--sp-6); }
 .field > #exGoalTierSegmented button { font-size: var(--fs-sm); }
 .form-card > .segmented button, .field > .segmented button { flex: 1 1 0; min-width: 0; padding: var(--sp-6) var(--sp-8); white-space: normal; line-height: 1.2; }
 
@@ -1831,26 +1837,20 @@ button.row-switch { width: 100%; border: 0; background: none; font: inherit; col
 .mm .mm-m.l3, .sw.mm-l3 { fill: var(--accent); background: var(--accent); }
 
 /* Motion
-   Short and quiet: a view or sheet eases in once when it appears, meters and bars grow to
-   their value, and a control answers a press. The reduced-motion rule above turns it all off. */
-@keyframes rise-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+   Short and quiet: a page or sheet eases in once when it appears, and a control answers a
+   press. Charts and meters appear already drawn. The reduced-motion rule above turns it all
+   off. */
 @keyframes sheet-in { from { opacity: .4; transform: translateY(32px); } to { opacity: 1; transform: none; } }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
-@keyframes grow-x { from { transform: scaleX(0); } to { transform: none; } }
-@keyframes grow-y { from { transform: scaleY(0); } to { transform: none; } }
 @keyframes pop-in { 0% { transform: scale(.5); } 60% { transform: scale(1.2); } 100% { transform: none; } }
 @keyframes toast-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
-.view.is-entering { animation: rise-in .2s ease-out; }
-/* A page or category reached by a swipe comes in from the side the finger pulled it from. */
-@keyframes slide-from-right { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
-@keyframes slide-from-left { from { opacity: 0; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
-.view.is-entering[data-from="right"] { animation-name: slide-from-right; }
-.view.is-entering[data-from="left"] { animation-name: slide-from-left; }
+/* A page reached from the bottom bar fades in quickly and does not move. Switching areas
+   inside a page animates only what changed (glideArea in app.js). */
+.view.is-entering { animation: fade-in .12s ease-out; }
+.domain-glide { position: fixed; z-index: 5; pointer-events: none; border: 1px solid var(--accent); border-radius: var(--radius-md); background: color-mix(in srgb, var(--accent-track) 40%, transparent); }
+.domain-tabs.is-gliding .domain-tab[aria-checked="true"] { background: var(--surface-1); border-color: var(--border); }
 .modal-sheet.is-entering { animation: sheet-in .24s cubic-bezier(.2, .8, .2, 1); }
 .modal-root:not([hidden]) > .modal-backdrop { animation: fade-in .2s ease-out; }
-.is-entering .meter-fill { transform-origin: left center; animation: grow-x .5s cubic-bezier(.2, .7, .2, 1) both; }
-.is-entering .chart-svg .cbar { transform-box: fill-box; transform-origin: center bottom; animation: grow-y .45s cubic-bezier(.2, .7, .2, 1) both; }
-.is-entering .chart-svg .cline, .is-entering .chart-svg .cpt, .is-entering .chart-svg .cend, .is-entering .chart-svg .cdot, .is-entering .mm .mm-m { animation: fade-in .45s ease-out both; }
 .toast:not([hidden]) { animation: toast-in .2s ease-out; }
 .item-fold[open] > :not(summary) { animation: fade-in .2s ease-out; }
 .glance-row.just-done .glance-value > svg { animation: pop-in .35s ease-out; }
@@ -2222,17 +2222,16 @@ button.pref-link, .drag-home { cursor: pointer; }
 .bmi-now { display: grid; justify-items: end; gap: var(--sp-6); }
 .bmi-now b { font-size: var(--fs-2xl); font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
 .bmi-now span { font-size: var(--fs-sm); font-weight: 600; }
-.bmi-now .is-underweight { color: var(--accent-strong); }
-.bmi-now .is-normal { color: var(--good); }
-.bmi-now .is-overweight { color: var(--warning-ink); }
-.bmi-now .is-obese { color: var(--critical); }
+.bmi-now span { color: color-mix(in srgb, var(--bmi, var(--text-secondary)) 55%, var(--text-secondary)); }
 .bmi-bar { position: relative; padding-top: var(--sp-12); margin-top: var(--sp-4); }
+.bmi-bar { touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; cursor: crosshair; border-radius: var(--radius-sm); }
+.bmi-bar:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.bmi-hair { position: absolute; top: var(--sp-6); height: 26px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--text-primary); pointer-events: none; }
+.bmi-bar .chart-tip { top: 0; }
 .bmi-bands { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--surface-2); }
 .bmi-bands i { display: block; height: 100%; }
-.bmi-bands .is-underweight { background: var(--accent); }
-.bmi-bands .is-normal { background: var(--good); }
-.bmi-bands .is-overweight { background: var(--warning); }
-.bmi-bands .is-obese { background: var(--critical); }
+.bmi-bands i { background: color-mix(in srgb, var(--bmi, var(--text-secondary)) 24%, var(--surface-2)); }
+.bmi-bands i.is-here { background: color-mix(in srgb, var(--bmi, var(--text-secondary)) 60%, var(--surface-2)); }
 .bmi-bands i + i { border-left: 2px solid var(--surface-1); }
 .bmi-pointer { position: absolute; top: 0; width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-top: 8px solid var(--text-primary); transform: translateX(-50%); }
 .bmi-range { position: absolute; top: calc(var(--sp-12) + 14px); height: 3px; border-radius: 2px; background: var(--text-secondary); }
@@ -2249,7 +2248,7 @@ button.pref-link, .drag-home { cursor: pointer; }
 .bmi-table .standards-preview-row { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 0.9fr) minmax(0, 1.2fr); white-space: nowrap; gap: var(--sp-8); font-variant-numeric: tabular-nums; }
 .bmi-table .standards-preview-row > span:not(:first-child) { text-align: right; }
 .bmi-table .bmi-table-head { font-size: var(--fs-xs); color: var(--muted); font-weight: 600; padding-block: var(--sp-6); }
-.bmi-table .standards-preview-row.is-selected { background: color-mix(in srgb, var(--good) 14%, var(--surface-1)); font-weight: 600; }
+.bmi-table .standards-preview-row.is-selected { background: var(--surface-2); font-weight: 600; }
 
 /* Lift goals on their strength levels (Charts > Workout goals). */
 .ladder { position: relative; display: flex; height: 10px; margin-top: var(--sp-8); border-radius: 5px; }

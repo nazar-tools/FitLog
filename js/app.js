@@ -1744,6 +1744,43 @@
       .filter((el) => el.getClientRects().length);
   }
 
+  /* Switching areas (Workout, Daily, Body...) inside a page: the outline of the chosen area
+     glides to the new one and only the content under the tabs fades in, shifted a little
+     from the side it came from. The title, the tabs and the bottom bar stay put, for a tap
+     and a swipe alike. */
+  let areaFrom = null;
+  const calm = () => !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function noteAreaSwitch(ev) {
+    const btn = ev.target.closest && ev.target.closest('.domain-tabs [data-domain-cat]');
+    if (!btn || btn.getAttribute('aria-checked') === 'true' || !calm()) return;
+    const tabs = [...btn.closest('.domain-tabs').querySelectorAll('[data-domain-cat]')];
+    const cur = tabs.find((t) => t.getAttribute('aria-checked') === 'true');
+    if (!cur) return;
+    areaFrom = { rect: cur.getBoundingClientRect(), dir: tabs.indexOf(btn) > tabs.indexOf(cur) ? 1 : -1, id: btn.dataset.domainCat };
+    requestAnimationFrame(glideArea);
+  }
+  function glideArea() {
+    const from = areaFrom;
+    areaFrom = null;
+    const view = document.querySelector('.view:not([hidden])');
+    const tab = from && view && view.querySelector(`.domain-tabs:not([hidden]) [data-domain-cat="${from.id}"]`);
+    if (!tab) return;
+    const tabs = tab.closest('.domain-tabs');
+    const to = tab.getBoundingClientRect();
+    const glide = document.createElement('span');
+    glide.className = 'domain-glide';
+    glide.style.cssText = `left:${from.rect.left}px;top:${to.top}px;width:${from.rect.width}px;height:${to.height}px`;
+    document.body.append(glide);
+    tabs.classList.add('is-gliding');
+    const done = () => { glide.remove(); tabs.classList.remove('is-gliding'); };
+    glide.animate([{ transform: 'none' }, { transform: `translateX(${to.left - from.rect.left}px)`, width: `${to.width}px` }], { duration: 180, easing: 'cubic-bezier(.2, 0, 0, 1)', fill: 'forwards' }).finished.then(done, done);
+    for (let n = tabs; n && n !== view; n = n.parentElement) {
+      for (let el = n.nextElementSibling; el; el = el.nextElementSibling) {
+        if (!el.hidden) el.animate([{ opacity: 0, transform: `translateX(${12 * from.dir}px)` }, { opacity: 1, transform: 'none' }], { duration: 160, easing: 'cubic-bezier(0, 0, .2, 1)' });
+      }
+    }
+  }
+
   /* Back-button / swipe-back step navigation
    * One history entry per level below Dashboard makes Back close the modal, then return to
    * Dashboard, then ask for a second press to exit. Only navPushModal()/navPopModal() and
@@ -2002,8 +2039,8 @@
   }
 
   /* Gestures (touch)
-     Sideways on a page moves along one strip: Home, Progress, then each category of Log,
-     History and Manage in turn. Down on a sheet, from anywhere while its content is at the
+     Sideways on a page moves to the next or previous area of that page (Workout, Daily,
+     Body...) and stops at its ends; the bottom bar changes pages. Down on a sheet, from anywhere while its content is at the
      top, drags it away to close. Right on a sheet with a Back link goes back, and right on
      Settings closes it. A swipe that starts on something that scrolls sideways, on a chart or
      in a field belongs to that element. The outer edges of the screen are left to the
@@ -2011,8 +2048,6 @@
   const PAGE_ORDER = ['dashboard', 'progress', 'log', 'history', 'manage'];
   const SWIPE_MIN = 56;
   const SWIPE_EDGE = 24;
-  // Set for the one tab switch a swipe makes, so the page slides in from the side it came from.
-  let slideFrom = null;
 
   function scrollsSideways(el, root) {
     for (let n = el; n && n !== root; n = n.parentElement) {
@@ -2042,9 +2077,8 @@
     const typing = document.activeElement && document.activeElement.matches('input, textarea');
     if (!view || typing || document.body.classList.contains('training')) return;
     if (hasUnsavedTyping(view)) { toast('Save or clear what you typed before swiping away'); return; }
-    const from = step > 0 ? 'right' : 'left';
     if (view.dataset.view === 'settings') {
-      if (step < 0) { slideFrom = from; closeSettings(); }
+      if (step < 0) closeSettings();
       return;
     }
     const at = PAGE_ORDER.indexOf(view.dataset.view);
@@ -2053,19 +2087,8 @@
     const cat = tabs.findIndex((t) => t.getAttribute('aria-checked') === 'true');
     if (cat >= 0 && tabs[cat + step]) {
       tabs[cat + step].click();
-      view.dataset.from = from;
-      markEntering(view);
       window.scrollTo(0, 0);
-      return;
     }
-    const next = PAGE_ORDER[at + step];
-    if (!next) return;
-    slideFrom = from;
-    switchTab(next);
-    // A page entered from the left starts at its first category, from the right at its last.
-    const arrived = categoryTabs(document.querySelector(`.view[data-view="${next}"]`));
-    const want = arrived[step > 0 ? 0 : arrived.length - 1];
-    if (want && want.getAttribute('aria-checked') !== 'true') want.click();
   }
 
   // The touch in progress, from finger down to finger up.
@@ -2191,6 +2214,7 @@
   }
 
   function wireGestures() {
+    document.addEventListener('click', noteAreaSwitch, true);
     document.addEventListener('focusin', (ev) => {
       if (ev.target.matches('input, textarea')) fieldsOnFocus.set(ev.target, ev.target.value);
     });
@@ -2224,7 +2248,7 @@
       if (s.lift) return;
       const sideways = Math.abs(dx) >= SWIPE_MIN && Math.abs(dx) > Math.abs(dy) * 1.5 && ms < 700;
       if (!sideways || s.x < SWIPE_EDGE || s.x > window.innerWidth - SWIPE_EDGE) return;
-      if (s.el.closest('.chart-box') || scrollsSideways(s.el, s.sheet || document.body)) return;
+      if (s.el.closest('.chart-box, .bmi-bar') || scrollsSideways(s.el, s.sheet || document.body)) return;
       if (s.sheet) {
         const back = dx > 0 && s.sheet.querySelector('.modal-back-link');
         if (back) back.click();
@@ -2305,6 +2329,13 @@
     if (!window.FitBackup.validDate(v, todayISO())) { toast('Pick a valid date, no more than a day or two ahead.'); return null; }
     return v;
   }
+  // A rating tracker's scale. Trackers saved before the scale could be edited start at 1,
+  // unless a 0 was logged under an older version.
+  function ratingRange(tracker) {
+    const max = Number(tracker.ratingMax) || 5;
+    if (tracker.ratingMin === 0 || tracker.ratingMin === 1) return { min: tracker.ratingMin, max };
+    return { min: state.measurements.some((m) => m.trackerId === tracker.id && m.value === 0) ? 0 : 1, max };
+  }
   // A tracker value in storage units (lb, cm, hours) that makes no sense, or null when fine.
   function measurementError(tracker, canon) {
     if (!tracker || Number.isNaN(canon)) return null;
@@ -2312,8 +2343,8 @@
     if (tracker.unitKind === 'weight' && (canon <= 0 || canon > LIMITS.weightLb)) return 'That weight is out of range. Check the number and unit.';
     if (tracker.unitKind === 'length' && (canon <= 0 || canon > 1000)) return 'That length is out of range. Check the number and unit.';
     if (tracker.unitKind === 'rating') {
-      const max = Number(tracker.ratingMax) || 5;
-      if (canon < 1 || canon > max) return `Pick a rating from 1 to ${max}.`;
+      const { min, max } = ratingRange(tracker);
+      if (canon < min || canon > max || canon !== Math.round(canon)) return `Pick a rating from ${min} to ${max}.`;
     }
     if (tracker.unitKind === 'percent' && (canon < 0 || canon > 100)) return 'A percentage must be between 0 and 100.';
     if (tracker.unitKind === 'hours' && (canon < 0 || canon > 24)) return 'Hours must be between 0 and 24.';
@@ -5209,7 +5240,8 @@
       ? BMI_CATEGORIES.map((c, i) => {
           const lo = i ? BMI_CATEGORIES[i - 1].max : BMI_SCALE.min,
             hi = Math.min(c.max, BMI_SCALE.max);
-          return `<i class="${BMI_CATEGORY_CLASS[c.label]}" style="width:${round(at(hi) - at(lo), 2)}%"></i>`;
+          const here = (!i || value >= BMI_CATEGORIES[i - 1].max) && value < c.max;
+          return `<i class="${BMI_CATEGORY_CLASS[c.label]}${here ? ' is-here' : ''}" style="width:${round(at(hi) - at(lo), 2)}%"></i>`;
         }).join('')
       : '<i style="width:100%"></i>';
     const ticks = adult ? BMI_CATEGORIES.slice(0, -1).map((c) => `<span style="left:${at(c.max)}%">${c.max}</span>`).join('') : '';
@@ -5217,7 +5249,80 @@
       history && history.max - history.min >= 0.1
         ? `<span class="bmi-range" style="left:${at(history.min)}%;width:${round(at(history.max) - at(history.min), 2)}%"></span>`
         : '';
-    return `<div class="bmi-bar" aria-hidden="true"><span class="bmi-pointer" style="left:${at(value)}%"></span><span class="bmi-bands">${bands}</span>${range}<span class="bmi-ticks">${ticks}</span></div>`;
+    return `<div class="bmi-bar" tabindex="0" role="img" aria-label="BMI ${value}. Press and slide along the bar, or use the arrow keys, to read any point."><span class="bmi-pointer" style="left:${at(value)}%"></span><span class="bmi-bands">${bands}</span>${range}<span class="bmi-ticks">${ticks}</span><span class="bmi-hair" hidden></span><div class="chart-tip" aria-live="polite" hidden></div></div>`;
+  }
+
+  // Press and slide on a BMI bar, or focus it and use the arrow keys: the BMI under the finger,
+  // its range and the weight it means at your height. It snaps to today's mark, your lowest
+  // and highest, and the edges between ranges.
+  const bmiRead = { bar: null, bmi: null };
+  function bmiReadout(bar, raw, snap = true) {
+    const latest = latestMeasurement(BODY_WEIGHT_TRACKER_ID);
+    const h = state.profile.heightCm / 100;
+    if (!latest || !h) return;
+    const today = (latest.value * LB_PER_KG) / (h * h);
+    const hist = bmiHistory();
+    const marks = [[today, 'Today']];
+    if (hist) marks.push([hist.min, `Your lowest, ${fmtDateShort(hist.minDate)}`], [hist.max, `Your highest, ${fmtDateShort(hist.maxDate)}`]);
+    BMI_CATEGORIES.slice(0, -1).forEach((c, i) => marks.push([c.max, `${BMI_CATEGORIES[i + 1].label} starts`]));
+    const near = marks.filter(([v]) => Math.abs(v - raw) <= (snap ? 0.3 : 0.05)).sort((a, b) => Math.abs(a[0] - raw) - Math.abs(b[0] - raw))[0];
+    const bmi = Math.min(BMI_SCALE.max, Math.max(BMI_SCALE.min, near ? near[0] : Math.round(raw * 10) / 10));
+    bmiRead.bar = bar;
+    bmiRead.bmi = bmi;
+    const lb = bmi * h * h / LB_PER_KG;
+    const diff = Math.round(lb - latest.value);
+    const adult = !(state.profile.age != null && state.profile.age < 20);
+    const title = `BMI ${round(bmi, 1).toFixed(1)} · ${near ? near[1] : adult ? bmiCategory(bmi) : 'At your height'}`;
+    const rows = [[fmtWeight(Math.round(lb)), 'at your height']];
+    if (!near || near[1] !== 'Today') rows.push([diff ? `${diff > 0 ? '+' : '−'}${fmtWeight(Math.abs(diff))}` : 'Same', 'as today']);
+    const tip = bar.querySelector('.chart-tip');
+    tip.innerHTML = `<b>${escapeHtml(title)}</b>${rows.map(([v, n]) => `<span class="tip-row"><span class="tip-v">${v}</span> <span class="tip-n">${n}</span></span>`).join('')}`;
+    tip.hidden = false;
+    const x = ((bmi - BMI_SCALE.min) / (BMI_SCALE.max - BMI_SCALE.min)) * bar.clientWidth;
+    const hair = bar.querySelector('.bmi-hair');
+    hair.hidden = false;
+    hair.style.left = `${x}px`;
+    tip.style.left = `${Math.max(0, Math.min(bar.clientWidth - tip.offsetWidth, x - tip.offsetWidth / 2))}px`;
+  }
+  function bmiHide() {
+    if (!bmiRead.bar) return;
+    bmiRead.bar.querySelector('.chart-tip').hidden = true;
+    bmiRead.bar.querySelector('.bmi-hair').hidden = true;
+    bmiRead.bar = null;
+  }
+  function wireBmiBars() {
+    const bmiAt = (bar, clientX) => {
+      const r = bar.querySelector('.bmi-bands').getBoundingClientRect();
+      return BMI_SCALE.min + ((clientX - r.left) / r.width) * (BMI_SCALE.max - BMI_SCALE.min);
+    };
+    let down = false;
+    document.addEventListener('pointerdown', (e) => {
+      const bar = e.target.closest('.bmi-bar');
+      if (!bar) return;
+      down = true;
+      bmiReadout(bar, bmiAt(bar, e.clientX));
+    });
+    document.addEventListener('pointermove', (e) => {
+      const bar = e.target.closest('.bmi-bar');
+      if (bar && (down || e.pointerType === 'mouse')) bmiReadout(bar, bmiAt(bar, e.clientX));
+      else if (!bar && e.pointerType === 'mouse' && !down) bmiHide();
+    });
+    const up = (e) => { down = false; if (e.pointerType !== 'mouse') bmiHide(); };
+    document.addEventListener('pointerup', up);
+    document.addEventListener('pointercancel', up);
+    document.addEventListener('focusout', (e) => { if (e.target.closest && e.target.closest('.bmi-bar')) bmiHide(); });
+    document.addEventListener('keydown', (e) => {
+      const bar = e.target.closest && e.target.closest('.bmi-bar');
+      if (!bar) return;
+      if (e.key === 'Escape' && bmiRead.bar) { e.stopPropagation(); bmiHide(); return; }
+      const step = { ArrowLeft: -0.1, ArrowRight: 0.1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      const latest = latestMeasurement(BODY_WEIGHT_TRACKER_ID);
+      const h = state.profile.heightCm / 100;
+      const from = bmiRead.bar === bar ? bmiRead.bmi : latest && h ? (latest.value * LB_PER_KG) / (h * h) : 22;
+      bmiReadout(bar, Math.round((from + step) * 10) / 10, false);
+    });
   }
   // Height as it is entered in Profile: feet and inches with pounds, centimetres with kilograms.
   function heightText() {
@@ -5235,7 +5340,8 @@
     if (!h || list.length < 2) return null;
     const bmi = (m) => S.bmiFromKgCm(m.value * LB_PER_KG, h);
     const values = list.map(bmi);
-    return { start: values[0], startDate: list[0].date, min: Math.min(...values), max: Math.max(...values) };
+    const lo = values.indexOf(Math.min(...values)), hi = values.indexOf(Math.max(...values));
+    return { start: values[0], startDate: list[0].date, min: values[lo], minDate: list[lo].date, max: values[hi], maxDate: list[hi].date };
   }
   function bmiCardHtml() {
     if (!state.settings.showWeightInsights) return '';
@@ -5360,7 +5466,7 @@
           redraw(key);
         }),
     );
-    wrap.querySelectorAll('[data-body-batch]').forEach((b) => (b.onclick = () => openBatch(false)));
+    wrap.querySelectorAll('[data-body-batch]').forEach((b) => (b.onclick = () => openBatch()));
     wrap.querySelectorAll('[data-measure-range]').forEach(
       (b) =>
         (b.onclick = () => {
@@ -5487,7 +5593,7 @@
     }
     return true;
   }
-  function openBatch(importing) {
+  function openBatch() {
     const B = window.FitBody;
     const unit = Units.lengthUnitLabel();
     const length = activeTrackers().filter((t) => t.unitKind === 'length');
@@ -5496,22 +5602,15 @@
       (name, i) =>
         `<label class="field"><span class="field-label">${escapeHtml(name)}</span><input type="number" min="0.01" step="any" inputmode="decimal" data-measure="${i}" placeholder="—"></label>`,
     );
-    openModal(`<div class="modal-title-row"><h2>${importing ? 'Import Body data' : 'Log measurements'}</h2><button class="modal-close" data-action="close-modal">${CLOSE_ICON_SVG}</button></div>
+    openModal(`<div class="modal-title-row"><h2>Log measurements</h2><button class="modal-close" data-action="close-modal">${CLOSE_ICON_SVG}</button></div>
       <form class="form-card body-batch">
-      ${
-        importing
-          ? `<p class="field-hint">Choose a Body measurement or FitLog lab results JSON file. Review additions before saving. Existing results stay intact.</p>
-        <input type="file" accept=".json,application/json" id="measureFile" required>
-        <details class="compact-fold"><summary>Measurement format ${CHEVRON_RIGHT_SVG}</summary><p class="field-hint">Use a JSON list with tracker, date, value, unit and optional note. New length trackers can use in or cm. Other trackers must already exist.</p>
-        <pre>[{"tracker":"Waist","date":"2026-01-05","value":32,"unit":"in"}]</pre><button type="button" id="sampleBody" class="link-btn">Download example</button></details>`
-          : `<label class="field"><span class="field-label">Date</span><input id="measureDay" required type="date" value="${todayISO()}" max="${todayISO()}"></label>
+        <label class="field"><span class="field-label">Date</span><input id="measureDay" required type="date" value="${todayISO()}" max="${todayISO()}"></label>
         <p class="field-hint">Enter ${unit}. Blank fields stay empty. New measurements become Body trackers.</p>
         <div class="measure-grid">${fields.slice(0, 8).join('')}</div>
         <details class="compact-fold"><summary>More measurements ${CHEVRON_RIGHT_SVG}</summary><div class="measure-grid">${fields.slice(8).join('')}</div>
         <label class="field">Custom name<input id="extraMeasure" maxlength="60"></label>
         <label class="field">Value (${unit})<input id="extraValue" type="number" min="0.01" step="any" inputmode="decimal"></label></details>
-        <label class="field">Notes<input id="measureNote" maxlength="200" placeholder="Morning · relaxed"></label>`
-      }
+        <label class="field">Notes<input id="measureNote" maxlength="200" placeholder="Morning · relaxed"></label>
         <div id="batchPreview" aria-live="polite"></div><button class="btn btn-primary" id="applyBatch" type="submit">Review measurements</button></form>`);
     const form = modalSheet().querySelector('.body-batch');
     const preview = byId('batchPreview'),
@@ -5519,21 +5618,14 @@
     let stage = null,
       revision = 0,
       source = null;
-    if (importing) button.textContent = 'Review file';
     form.oninput = () => {
       revision++;
       form.dataset.dirty = '1';
       stage = null;
       preview.replaceChildren();
       button.disabled = false;
-      button.textContent = importing ? 'Review file' : 'Review measurements';
+      button.textContent = 'Review measurements';
     };
-    if (importing)
-      byId('sampleBody').onclick = () =>
-        downloadJson(
-          'body-example.json',
-          JSON.stringify([{ tracker: 'Waist', date: todayISO(), value: unit === 'cm' ? 81 : 32, unit }], null, 2),
-        );
     function manualRows() {
       const date = byId('measureDay').value,
         note = byId('measureNote').value;
@@ -5552,24 +5644,8 @@
       if (!stage) {
         const token = revision;
         try {
-          if (importing && byId('measureFile').files[0].size > MAX_IMPORT_BYTES) throw Error('Use a Body file under 25 MB.');
-          const rows = importing ? JSON.parse(await byId('measureFile').files[0].text()) : manualRows();
+          const rows = manualRows();
           if (token !== revision || !form.isConnected) return;
-          if (importing && rows?.format === window.FitLabs.format) {
-            const next = window.FitLabs.stage(rows, labRows(), todayISO());
-            preview.innerHTML = labUI.preview(next);
-            if (next.additions.length) {
-              stage = { labs: true, additions: next.additions };
-              source = state;
-              button.textContent = 'Save ' + plural(next.additions.length, 'lab result');
-            } else {
-              delete form.dataset.dirty;
-              button.disabled = true;
-              button.textContent = 'No new results';
-            }
-            modalSheet().scrollTop = 0;
-            return;
-          }
           const next = B.stage(rows, state, {
             id: genId,
             validDate: (d) => FitBackup.validDate(d, todayISO()) && d <= todayISO(),
@@ -5592,21 +5668,13 @@
           }
           button.scrollIntoView({ block: 'nearest' });
         } catch (err) {
-          preview.textContent = err instanceof SyntaxError ? 'Check the JSON file format.' : err.message;
+          preview.textContent = err.message;
         }
         return;
       }
       if (source !== state) {
         form.oninput();
         preview.textContent = 'Your data changed. Review these measurements again.';
-        return;
-      }
-      if (stage.labs) {
-        if (!writeLabs([...labRows(), ...stage.additions])) return;
-        delete form.dataset.dirty;
-        closeModal();
-        labUI.visit();
-        toast('Saved ' + plural(stage.additions.length, 'lab result'));
         return;
       }
       const previous = state;
@@ -7355,15 +7423,22 @@
     let html = shown.map(row).join('');
     if (!q && parts.length)
       html += `<button type="button" class="pref-link" data-log-parts><span class="setting-icon">${itemIconSvg('ruler')}</span><span>Body measurements<small>${plural(parts.length, 'part')}${lastPart ? ' · last ' + fmtDateShort(lastPart) : ''}</small></span>${CHEVRON_RIGHT_SVG}</button>`;
-    if (!q || 'lab results'.includes(q))
-      html += `<button type="button" class="pref-link" data-log-lab><span class="setting-icon">${itemIconSvg('flask-conical')}</span><span>Lab result<small>Type in or import a report</small></span>${CHEVRON_RIGHT_SVG}</button>`;
+    // Lab results stay out of sight until one is saved; a search for lab words or a marker
+    // name still finds the form.
+    const L = window.FitLabs;
+    const labIcon = `<span class="setting-icon">${itemIconSvg('flask-conical')}</span>`;
+    if (labRows().length ? !q || 'lab results'.includes(q) || L.wants(q) || L.matches(q).length : L.wants(q))
+      html += `<button type="button" class="pref-link" data-log-lab>${labIcon}<span>Lab result<small>Type in a result from a blood test</small></span>${CHEVRON_RIGHT_SVG}</button>`;
+    else if (q && !labRows().length)
+      html += L.matches(q).slice(0, 4).map((m) => `<button type="button" class="pref-link" data-log-marker="${escapeHtml(m)}">${labIcon}<span>${escapeHtml(m)}<small>Lab result</small></span>${CHEVRON_RIGHT_SVG}</button>`).join('');
     list.innerHTML = html || '<p class="muted-text log-body-empty">No tracker by that name.</p>';
     list.querySelectorAll('[data-tracker-pick]').forEach((b) => (b.onclick = () => {
       select.value = b.dataset.trackerPick;
       select.dispatchEvent(new Event('change'));
     }));
-    list.querySelector('[data-log-parts]')?.addEventListener('click', () => openBatch(false));
-    list.querySelector('[data-log-lab]')?.addEventListener('click', () => (labRows().length ? labUI.choose() : labUI.entry()));
+    list.querySelector('[data-log-parts]')?.addEventListener('click', () => openBatch());
+    list.querySelector('[data-log-lab]')?.addEventListener('click', () => (labRows().length ? labUI.choose() : labUI.start()));
+    list.querySelectorAll('[data-log-marker]').forEach((b) => b.addEventListener('click', () => labUI.start(b.dataset.logMarker)));
   }
 
   function syncMeasurementDateBtn() {
@@ -7379,7 +7454,7 @@
     const step = MEAS_STEP[tracker.unitKind] || 1;
     const cur = parseFloat(input.value);
     let next = round((Number.isNaN(cur) ? 0 : cur) + dir * step, 2);
-    if (tracker.unitKind === 'rating') next = Math.min(Number(tracker.ratingMax) || 5, Math.max(1, next));
+    if (tracker.unitKind === 'rating') { const { min, max } = ratingRange(tracker); next = Math.min(max, Math.max(min, next)); }
     input.value = Math.max(0, next);
   }
 
@@ -9366,7 +9441,7 @@
         ${selectedGoalMode === 'standard' && canUseStandards ? `
           <div class="field">
             <span class="field-label">Tier</span>
-            <div class="segmented" id="exGoalTierSegmented" role="radiogroup" aria-label="Goal tier">
+            <div class="segmented seg-2x2" id="exGoalTierSegmented" role="radiogroup" aria-label="Goal tier">
               ${GOAL_TIERS.map((t) => `<button type="button" data-tier-choice="${t}" role="radio" aria-checked="${selectedGoalTier === t}">${t[0].toUpperCase()}${t.slice(1)}</button>`).join('')}
             </div>
           </div>
@@ -9764,7 +9839,7 @@
     renderTrackerDetail(trackerId);
   }
 
-  const UNIT_KIND_LABELS = { weight: 'Weight', length: 'Length', percent: 'Percent', hours: 'Hours', rating: 'Rating (1–5)', count: 'Custom number' };
+  const UNIT_KIND_LABELS = { weight: 'Weight', length: 'Length', percent: 'Percent', hours: 'Hours', rating: 'Rating', count: 'Custom number' };
 
   function unitLabelForKind(unitKind, ratingMax) {
     switch (unitKind) {
@@ -9792,6 +9867,7 @@
       <div class="modal-title-row"><h2>${editing ? 'Edit tracker' : 'Add tracker'}</h2><button class="modal-close" data-action="close-modal" aria-label="Close">${CLOSE_ICON_SVG}</button></div>
       <div class="form-card">
         ${nameIconHtml({ iconId: 'trkIcon', inputId: 'trkName', value: tracker && tracker.name, placeholder: 'e.g. Waist, Protein, Resting Heart Rate', maxlength: 60 })}
+        ${editing ? '' : '<p class="field-hint" id="trkLabHint" hidden></p>'}
 
         ${typeLocked ? '' : `<div class="field">
           <span class="field-label">Value type</span>
@@ -9799,6 +9875,13 @@
             ${['weight', 'length', 'percent', 'hours', 'rating', 'count'].map((k) => `<button type="button" data-unit-kind="${k}" role="radio">${UNIT_KIND_LABELS[k]}</button>`).join('')}
           </div>
         </div>`}
+
+        <div class="field" id="trkScaleField" hidden>
+          <span class="field-label">Scale</span>
+          <div class="segmented" id="trkScaleMin" role="radiogroup" aria-label="Lowest rating">${[0, 1].map((n) => `<button type="button" role="radio" data-min="${n}">${n === 0 ? 'From 0 (none)' : 'From 1'}</button>`).join('')}</div>
+          <div class="segmented" id="trkScaleMax" role="radiogroup" aria-label="Highest rating">${[...new Set([3, 5, 7, 10, Number(tracker && tracker.ratingMax) || 5])].sort((a, b) => a - b).map((n) => `<button type="button" role="radio" data-max="${n}">To ${n}</button>`).join('')}</div>
+          ${hasEntries && unitKind === 'rating' ? '<span class="muted-text field-hint">Ratings already logged stay as they are, so the scale must still include them.</span>' : ''}
+        </div>
 
         <div class="field" id="trkUnitLabelField" hidden>
           <span class="field-label">Unit label <span class="muted-text">(optional, e.g. "kcal", "g", "steps")</span></span>
@@ -9837,6 +9920,22 @@
     const iconField = wireIconField('trkIcon', () => trackerDefaultIcon({ kind: tracker && tracker.kind, unitKind: selectedUnitKind }), tracker && tracker.icon);
     let selectedDirection = direction;
     let selectedRatingMax = tracker && tracker.ratingMax ? tracker.ratingMax : 5;
+    // New rating trackers start at 0, so "none" can be logged.
+    let selectedRatingMin = tracker && tracker.unitKind === 'rating' ? ratingRange(tracker).min : 0;
+    const logged = editing ? measurementsFor(trackerId).map((m) => m.value) : [];
+    function paintScale() {
+      document.getElementById('trkScaleField').hidden = selectedUnitKind !== 'rating';
+      document.querySelectorAll('#trkScaleMin [data-min]').forEach((b) => {
+        const n = Number(b.dataset.min);
+        b.setAttribute('aria-checked', String(n === selectedRatingMin));
+        b.disabled = logged.some((v) => v < n);
+      });
+      document.querySelectorAll('#trkScaleMax [data-max]').forEach((b) => {
+        const n = Number(b.dataset.max);
+        b.setAttribute('aria-checked', String(n === selectedRatingMax));
+        b.disabled = logged.some((v) => v > n);
+      });
+    }
     let selectedShowOnDashboard = tracker ? tracker.showOnDashboard !== false : true;
 
     function renderGoalField() {
@@ -9862,6 +9961,7 @@
     function setUnitKindUI(k) {
       selectedUnitKind = k;
       iconField.refresh();
+      paintScale();
       document.querySelectorAll('#trkUnitKindSegmented button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.unitKind === k)));
       renderGoalField();
     }
@@ -9875,6 +9975,18 @@
     }
 
     document.querySelectorAll('#trkUnitKindSegmented button').forEach((b) => b.addEventListener('click', () => setUnitKindUI(b.dataset.unitKind)));
+    // A new tracker named like a blood test marker is offered the lab result form instead,
+    // which keeps units and the report's reference range.
+    if (!editing) byId('trkName').addEventListener('input', () => {
+      const marker = window.FitLabs.markerNamed(byId('trkName').value.trim());
+      const hint = byId('trkLabHint');
+      hint.hidden = !marker;
+      if (!marker) return;
+      hint.innerHTML = `${escapeHtml(marker)} is usually a lab result. <button type="button" class="link-btn">Log it as a lab result</button>`;
+      hint.querySelector('button').onclick = () => labUI.start(marker);
+    });
+    document.querySelectorAll('#trkScaleMin [data-min]').forEach((b) => b.addEventListener('click', () => { selectedRatingMin = Number(b.dataset.min); paintScale(); }));
+    document.querySelectorAll('#trkScaleMax [data-max]').forEach((b) => b.addEventListener('click', () => { selectedRatingMax = Number(b.dataset.max); paintScale(); renderGoalField(); }));
     document.querySelectorAll('#trkDirectionSegmented button').forEach((b) => b.addEventListener('click', () => setDirectionUI(b.dataset.direction)));
     document.getElementById('trkShowOnDashboardSwitch').addEventListener('click', () => setShowOnDashboardUI(!selectedShowOnDashboard));
     document.getElementById('trkUnitLabelField').querySelector('input').addEventListener('input', renderGoalField);
@@ -9888,7 +10000,7 @@
       const unitLabel = selectedUnitKind === 'count' ? (document.getElementById('trkUnitLabelInput').value.trim() || null) : null;
       const rawGoal = parseFloat(document.getElementById('trkGoalInput').value);
       const hasGoal = !Number.isNaN(rawGoal) && document.getElementById('trkGoalInput').value !== '';
-      const fields = { unitKind: selectedUnitKind, unitLabel, ratingMax: selectedUnitKind === 'rating' ? selectedRatingMax : null, direction: selectedDirection, showOnDashboard: selectedShowOnDashboard, ...(iconField.value() && { icon: iconField.value() }) };
+      const fields = { unitKind: selectedUnitKind, unitLabel, ratingMax: selectedUnitKind === 'rating' ? selectedRatingMax : null, ratingMin: selectedUnitKind === 'rating' ? selectedRatingMin : null, direction: selectedDirection, showOnDashboard: selectedShowOnDashboard, ...(iconField.value() && { icon: iconField.value() }) };
       const canonicalGoal = hasGoal ? fieldCanon(document.getElementById('trkGoalInput'), (v) => trackerCanonicalFromDisplay(Object.assign({}, tracker, fields), v)) : null;
       if (editing) {
         // A baseline is where progress toward this goal starts. A new goal number or
@@ -11070,7 +11182,7 @@
   }
   const goalInputHtml = (attr, label, unit, value, aria) => `<label class="field"><span class="field-label">${label}</span>
     <div class="input-unit"><input type="number" step="any" min="0" inputmode="decimal" ${attr} value="${escapeHtml(value)}" aria-label="${escapeHtml(aria)}" /><span class="u">${unit}</span></div></label>`;
-  const setupSegHtml = (attr, label, options, current) => `<div class="segmented segmented-fill" ${attr} role="radiogroup" aria-label="${label}">
+  const setupSegHtml = (attr, label, options, current, extra = '') => `<div class="segmented segmented-fill${extra}" ${attr} role="radiogroup" aria-label="${label}">
     ${options.map(([v, l]) => `<button type="button" data-choice="${v}" role="radio" aria-checked="${current === v}">${l}</button>`).join('')}</div>`;
 
   // Shown only when the Interests step turned Lifting on.
@@ -11088,7 +11200,7 @@
           html += `<div class="note-box">${uiIconInfo()}<span>Needs your weight and sex from the About you step. Until then this uses the fixed weight.</span></div>`;
         } else {
           const rows = standardGoalPreviewRows(def.lift, bwLb, a.sex);
-          html += setupSegHtml(`data-lift-tier="${def.id}"`, `${setupMv(def).name} tier`, GOAL_TIERS.map((t) => [t, t[0].toUpperCase() + t.slice(1)]), g.tier);
+          html += setupSegHtml(`data-lift-tier="${def.id}"`, `${setupMv(def).name} tier`, GOAL_TIERS.map((t) => [t, t[0].toUpperCase() + t.slice(1)]), g.tier, ' seg-2x2');
           html += `<div class="standards-preview">${rows.map((r) => `<div class="standards-preview-row${r.tierKey === g.tier ? ' is-selected' : ''}"><span>${r.label}</span><span>${fmtWeight(r.goalLb)}</span></div>`).join('')}</div>`;
           return html;
         }
@@ -11588,11 +11700,7 @@
   function switchTab(tab) {
     navOnSwitchTab(tab);
     const shown = document.querySelector('.view:not([hidden])');
-    document.querySelectorAll('.view').forEach((v) => {
-      v.hidden = v.dataset.view !== tab;
-      if (slideFrom && !v.hidden) v.dataset.from = slideFrom; else delete v.dataset.from;
-    });
-    slideFrom = null;
+    document.querySelectorAll('.view').forEach((v) => { v.hidden = v.dataset.view !== tab; });
     if (!shown || shown.dataset.view !== tab) markEntering(document.querySelector(`.view[data-view="${tab}"]`));
     document.querySelectorAll('.tab').forEach((t) => {
       if (t.dataset.tab === tab) t.setAttribute('aria-current', 'page');
@@ -11671,16 +11779,15 @@
     icon: itemIconHtml,
     notify: toast,
     download: downloadJson,
-    batch: openBatch,
     tracker: () => openTrackerForm(null),
     charts: () => goCharts('measurements', '#bodyLabs'),
   });
   function wireEvents() {
     arrangeLists();
+    wireBmiBars();
     buildSettings();
-    byId('multiMeasure').onclick = () => openBatch(false);
+    byId('multiMeasure').onclick = () => openBatch();
     byId('logTrackerSearch').addEventListener('input', renderLogTrackerList);
-    byId('bodyImport').onclick = () => openBatch(true);
     wireSessions();
     document.getElementById('setupNextBtn').addEventListener('click', goSetupNext);
     document.getElementById('setupBackBtn').addEventListener('click', goSetupBack);
