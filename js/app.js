@@ -229,7 +229,7 @@
   const {
     LB_PER_KG, MIN_AGE, MAX_AGE, MIN_HEIGHT_CM, MAX_HEIGHT_CM,
     Units, round, cmToFtIn, fmtWeight, isTimed, fmtHold, fmtCount, fmtDistance,
-    fmtPace, fmtLength, fmtVolume, fmtDuration, localDateISO, todayISO, fmtDateShort,
+    fmtPace, fmtSecShort, fmtLength, fmtVolume, fmtDuration, localDateISO, todayISO, fmtDateShort,
   } = window.FitUnits.create(() => state.settings);
 
   // Habits and daily-rep targets follow the Habits switch, cardio follows
@@ -381,11 +381,32 @@
     return { pct: Math.max(0, pct), achieved: pct >= 100, best: b };
   }
 
+  /* Each sport's own measure of speed (stored values stay seconds per mile): pace for running,
+     walking and hiking, speed for cycling, time per 100 for swimming and per 500 m for rowing. */
+  function paceStyle(ex) {
+    if (!ex || ex.kind !== 'cardio') return 'pace';
+    const n = `${ex.catalogId || ''} ${ex.name || ''}`.toLowerCase();
+    if (/cycl|bike|ride|spin/.test(n)) return 'speed';
+    if (/swim/.test(n)) return 'swim';
+    if (/rowing|_rowing|\brow\b|erg/.test(n)) return 'row';
+    return 'pace';
+  }
+  function fmtPaceFor(ex, secPerMi) {
+    if (secPerMi == null || !Number.isFinite(secPerMi) || secPerMi <= 0) return '—';
+    const style = paceStyle(ex);
+    const metric = Units.distanceUnitLabel() === 'km';
+    if (style === 'speed') return `${round(3600 / Units.secPerMiToDisplaySecPerUnit(secPerMi), 1)} ${metric ? 'km/h' : 'mph'}`;
+    if (style === 'swim') return `${fmtSecShort(Math.round(secPerMi / (metric ? 16.09344 : 17.6)))} /100 ${metric ? 'm' : 'yd'}`;
+    if (style === 'row') return `${fmtSecShort(Math.round(secPerMi / 3.218688))} /500 m`;
+    return fmtPace(secPerMi);
+  }
+  const paceGoalOffered = (ex) => paceStyle(ex) === 'pace';
+
   function formatValueForExercise(exercise, v, metric) {
     if (v == null) return '—';
     if (exercise.kind === 'weight') return fmtWeight(v);
     if (exercise.kind === 'reps') return fmtCount(exercise, v);
-    if (exercise.kind === 'cardio') return (metric || defaultCardioMetric(exercise)) === 'pace' ? fmtPace(v) : fmtDistance(v);
+    if (exercise.kind === 'cardio') return (metric || defaultCardioMetric(exercise)) === 'pace' ? fmtPaceFor(exercise, v) : fmtDistance(v);
     return String(v);
   }
 
@@ -395,7 +416,7 @@
     if (exercise.kind === 'cardio') {
       const m = metric || defaultCardioMetric(exercise);
       const goal = cardioGoalFor(exercise, m);
-      return m === 'pace' ? `Goal ${fmtPace(goal)}` : `Goal ${fmtDistance(goal)}`;
+      return m === 'pace' ? `Goal ${fmtPaceFor(exercise, goal)}` : `Goal ${fmtDistance(goal)}`;
     }
     return '';
   }
@@ -810,6 +831,7 @@
       window.scrollTo(0,0);
     };
     document.addEventListener('click', e => { if (e.target.closest('[data-close-lift]')) closeLift(); });
+    document.addEventListener('click', (e) => { if (e.target.closest('[data-open-profile]')) { closeModal(); openSettings(); showSettingsPage('profile'); } });
     form.addEventListener('click', e => {
       if (!host.querySelector('.lift-plan')) return;
       const b = e.target.closest('button');
@@ -845,7 +867,15 @@
     syncLogWorkoutUI();
     renderRecentEntries(); renderDashboard(); renderHistory();
   }
+  // A set with weight and reps typed in counts as done when saving; the Done tick is for marking
+  // sets during the workout, not a second step before saving.
+  function setRowFilled(row) {
+    const reps = row.querySelector('.set-reps');
+    const load = row.querySelector('.set-weight');
+    return !!reps && reps.value.trim() !== '' && (!load || load.value.trim() !== '');
+  }
   function reviewSession(ex,host) {
+    [...host.querySelectorAll('.set-row')].filter((r) => !r.classList.contains('finished') && setRowFilled(r)).forEach((r) => r.querySelector('.set-done')?.click());
     const rows = [...host.querySelectorAll('.set-row')];
     const count = rows.filter(r => r.classList.contains('finished')).length;
     const planned = rows.length-count;
@@ -910,7 +940,11 @@
       commit.disabled = true;
       closeModal();
       resetSession(ex,host);
-      toast(remaining.length ? 'Sets saved. Resume here or finish the session.' : 'Session saved');
+      if (remaining.length) { toast('Sets saved. Resume here or finish the session.'); return; }
+      // A finished session goes back to the list, with what was saved and what comes next.
+      const next = showPlan(ex) ? liftTip(ex, todayISO(), 'main') : null;
+      closeLift();
+      toast(`Saved ${exerciseLabel(ex)}: ${plural(fields.sets.filter((x) => !x.warmup).length || fields.sets.length, 'set')}.${next && next.headline ? ` Next time: ${next.headline}.` : ''}`);
     };
   }
 
@@ -931,6 +965,25 @@
     box.querySelector('.suggestion-headline').textContent = headline;
     const reason = box.querySelector('.suggestion-detail');
     reason.textContent = detail;
+    // With no history and no starting weight the plan works up from the empty bar. Someone who
+    // already lifts can give a weight instead.
+    const tips = state.settings.liftTips && state.settings.liftTips[exStandardKey(exercise)];
+    const askStart = !!tips && plan.weight == null && !logged && session === 'main' && !entriesFor(exercise.id).length;
+    let start = box.querySelector('.start-weight');
+    if (askStart && !start) {
+      box.insertAdjacentHTML('beforeend', `<div class="start-weight"><label class="field-label" for="startWeightInput">Already lift? A weight you can do 8 to 10 times</label>
+        <div class="inline-time-fields"><input type="number" step="any" min="0" inputmode="decimal" id="startWeightInput" placeholder="${Units.weightUnitLabel()}" />
+        <button type="button" class="btn btn-secondary btn-sm" data-action="use-start">Start there</button></div></div>`);
+      start = box.querySelector('.start-weight');
+      start.querySelector('[data-action="use-start"]').onclick = () => {
+        const v = parseFloat(start.querySelector('input').value);
+        if (!(v > 0)) { toast('Enter a weight first.'); return; }
+        tips.start = Units.displayToLb(v);
+        if (!save()) return;
+        renderLiftTip(container, exercise);
+      };
+    }
+    if (start) start.hidden = !askStart;
     reason.hidden = !!plan.weight && state.settings.showRpe && !logged && session === 'main';
     container.querySelector('[data-action="lift-info"]').onclick = () => openLiftReport(exercise, tip);
     const use = box.querySelector('[data-action="use-target"]');
@@ -1668,7 +1721,7 @@
   function macroSummaryText(values) {
     const parts = trackedMacroKeys()
       .filter((k) => values[k] != null)
-      .map((k) => k === 'calories' ? `${Math.round(values[k])} kcal` : `${fmtMacroValue(k, values[k])} ${MACRO_LABELS[k].toLowerCase()}`);
+      .map((k) => k === 'calories' ? `${Math.round(values[k])} cal` : `${fmtMacroValue(k, values[k])} ${MACRO_LABELS[k].toLowerCase()}`);
     return parts.length ? parts.join(', ') : 'No macros logged';
   }
 
@@ -2402,8 +2455,11 @@
   const rpeHidden = (simple) => (state.settings.showRpe && !simple ? '' : ' hidden');
   // The plain lift form lasts until three days with a lift are logged.
   const LIFT_FEELS = [['6', 'Easy'], ['7', 'Good'], ['9', 'Hard']];
+  // Easy, Good or Hard instead of RPE numbers. Turned on in setup or Settings it stays until
+  // switched off; installs from before v123 keep their old rule of the first three workout days.
   function simpleLiftForm() {
     if (!state.settings.simpleLiftForm || !state.settings.showRpe) return false;
+    if (state.settings.simpleLiftFormKeep) return true;
     const days = new Set(state.entries.filter((e) => { const ex = exerciseById(e.exerciseId); return ex && ex.kind === 'weight' && !isDailyEx(ex); }).map((e) => e.date));
     return days.size < 3;
   }
@@ -2473,21 +2529,23 @@
     entry = entry || {};
     const dist = entry.distance != null ? round(Units.miToDisplay(entry.distance), 2) : '';
     const dur = entry.duration || 0;
-    const mins = entry.duration != null ? Math.floor(dur / 60) : '';
+    const hrs = entry.duration != null && dur >= 3600 ? Math.floor(dur / 3600) : '';
+    const mins = entry.duration != null ? Math.floor((dur % 3600) / 60) : '';
     const secs = entry.duration != null ? dur % 60 : '';
     return `
       <div class="set-row" data-cardio="1">
         <label class="field"><span class="field-label">Distance (${Units.distanceUnitLabel()})</span>
-          <input type="number" step="any" inputmode="decimal" id="cardioDistance" value="${dist}"${canonAttr(entry.distance)} placeholder="0" /></label>
+          <input type="number" step="any" inputmode="decimal" id="cardioDistance" value="${dist}"${canonAttr(entry.distance)} placeholder="e.g. 3" /></label>
         <div class="field"><span class="field-label">Time</span>
           <div class="inline-time-fields">
-            <input type="number" step="1" min="0" inputmode="numeric" id="cardioMin" value="${mins}" placeholder="min" />
+            <input type="number" step="1" min="0" inputmode="numeric" id="cardioHr" value="${hrs}" placeholder="h" aria-label="Hours" />
+            <input type="number" step="1" min="0" inputmode="numeric" id="cardioMin" value="${mins}" placeholder="min" aria-label="Minutes" />
             <input type="number" step="1" min="0" max="59" inputmode="numeric" id="cardioSec" value="${secs}" placeholder="sec" />
           </div>
         </div>
       </div>
-      <label class="field"${rpeHidden()}><span class="field-label">Effort / RPE (optional, 1–10)</span>
-        <input type="number" step="0.5" min="1" max="10" inputmode="decimal" id="cardioRpe" value="${entry.rpe ?? ''}" placeholder="How hard did that feel?" /></label>`;
+      <label class="field"${rpeHidden()}><span class="field-label">How hard was it? <span class="muted-text">(optional, 1 easy to 10 all-out)</span></span>
+        <input type="number" step="0.5" min="1" max="10" inputmode="decimal" id="cardioRpe" value="${entry.rpe ?? ''}" placeholder="1 to 10" /></label>`;
   }
 
   /* Plate calculator
@@ -2880,13 +2938,16 @@
     if (exercise.kind === 'habit') return {};
     if (exercise.kind === 'cardio') {
       const distV = parseFloat(container.querySelector('#cardioDistance').value);
-      const minV = parseFloat(container.querySelector('#cardioMin').value);
+      const hrV = parseFloat(container.querySelector('#cardioHr')?.value);
+      const minOnly = parseFloat(container.querySelector('#cardioMin').value);
+      // Hours fold into minutes, so the rest of the checks see one number.
+      const minV = Number.isNaN(hrV) ? minOnly : hrV * 60 + (Number.isNaN(minOnly) ? 0 : minOnly);
       const secV = parseFloat(container.querySelector('#cardioSec').value);
       const rpeV = parseFloat(container.querySelector('#cardioRpe').value);
       if (!Number.isNaN(distV) && distV < 0) return { error: "Distance can't be negative." };
       if (!Number.isNaN(distV) && Units.displayToMi(distV) > LIMITS.distanceMi) return { error: 'That distance is too large to be right. Check the number and unit.' };
       if (!Number.isNaN(minV) && minV * 60 > LIMITS.durationSec) return { error: 'That time is too long to be right.' };
-      if ((!Number.isNaN(minV) && minV < 0) || (!Number.isNaN(secV) && secV < 0)) return { error: "Time can't be negative." };
+      if ((!Number.isNaN(minV) && minV < 0) || (!Number.isNaN(secV) && secV < 0) || hrV < 0) return { error: "Time can't be negative." };
       if (!Number.isNaN(secV) && secV >= 60) return { error: 'Seconds must be less than 60. Carry the rest over into minutes.' };
       if (invalidRpe(rpeV)) return { error: `RPE must be between ${RPE_MIN} and ${RPE_MAX}.` };
       const hasDist = !Number.isNaN(distV) && distV > 0;
@@ -2955,10 +3016,10 @@
   // The streak card at the top of Home: the current streak over a dot for each of
   // the last 7 days. The card opens a breakdown with a link to History.
   const homeBlocks = {
-    checklist:['Daily','dailyTargetsHead','dailyTargetsWrap'],
-    training:['Next lifts','trainingHead','trainingWrap'],
-    nutrition:['Nutrition','homeFoodTile'],
-    mini:['Water & trackers','miniGrid'],
+    checklist:['Routine','dailyTargetsHead','dailyTargetsWrap'],
+    training:['Workout','trainingHead','trainingWrap'],
+    nutrition:['Food','homeFoodTile'],
+    mini:['Water and body','miniGrid'],
     goals:['Goals','goalsHead','goalsWrap']
   };
   function homeOrder() {
@@ -3010,11 +3071,11 @@
   }
   function weeklyPreferences(back) {
     const w = workoutWeeks();
-    openModal(`<div class="modal-title-row"><h2>Workout streak</h2><button class="modal-close" data-action="close-modal">${CLOSE_ICON_SVG}</button></div>
+    openModal(`<div class="modal-title-row"><h2>Workout days</h2><button class="modal-close" data-action="close-modal">${CLOSE_ICON_SVG}</button></div>
       <div class="form-card">
         <label class="field"><span class="field-label">Workout days per week</span>
         <select id="weekTarget">${Array.from({ length: 7 }, (_, i) => `<option value="${i + 1}" ${w.goal === i + 1 ? 'selected' : ''}>${plural(i + 1, 'day')}</option>`).join('')}</select></label>
-        <label class="field"><span class="field-label">Count toward this streak</span>
+        <label class="field"><span class="field-label">What counts as a workout day</span>
         <select id="weekSource">${Object.entries(weekSources)
           .map(([v, name]) => `<option value="${v}" ${workoutSource() === v ? 'selected' : ''}>${name}</option>`)
           .join('')}</select></label>
@@ -3027,7 +3088,7 @@
     const preview = () => {
       const w = workoutWeeks(Number(days.value), source.value);
       modalSheet().querySelector('.week-preview').textContent =
-        'This week · ' + w.days + ' of ' + w.goal + ' days — ' + plural(w.current, 'week') + ' in a row';
+        'This week · ' + w.days + ' of ' + w.goal + ' days · ' + plural(w.current, 'week') + ' in a row';
     };
     days.onchange = source.onchange = preview;
     preview();
@@ -3474,6 +3535,14 @@
   // A Routine row on Home. A habit logs in one tap ("Done", then "+1" once its count
   // is met); others open Log. The button stays after the target is met.
   function dailyTargetRowHtml(ex, repLabel) {
+    if (awaitsStretches(ex)) return `
+      <div class="glance-row" data-exercise-id="${ex.id}">
+        <div class="glance-open">
+          ${exerciseIconHtml(ex)}
+          <div class="glance-main"><div class="glance-line"><span class="glance-name">${exerciseLabelHtml(ex)}</span><span class="glance-value muted-text">No stretches yet</span></div></div>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm glance-btn" data-action="open-routine">Pick</button>
+      </div>`;
     const prog = todayProgressOf(ex);
     const complete = prog.pct != null && prog.pct >= 100;
     const isHabit = ex.kind === 'habit';
@@ -3627,7 +3696,7 @@
         ${setupBoolRowHtml('review_trackFood', 'Food', s.trackFood)}
       </div>
       ${s.trackFood ? `<div class="card form-card">
-        <div class="section-head"><h2>Nutrition extras</h2></div>
+        <div class="section-head"><h2>Food extras</h2></div>
         ${macroRowHtml('sugar')}
         ${macroRowHtml('sodium')}
         ${macroRowHtml('caffeine')}
@@ -3688,6 +3757,9 @@
     const daily = homeSectionOn('checklist') ? all.filter((e) => isDailyEx(e) && (e.kind === 'habit' ? habitDueToday(e) : !goal || started(e))) : [];
     const show = homeSectionOn('checklist') && (daily.length > 0 || goal);
     document.getElementById('dailyTargetsHead').hidden = !show;
+    // With nothing in the routine yet, the section holds only the weekly workout target, so it
+    // is named for that.
+    document.querySelector('#dailyTargetsHead h2').textContent = daily.length || activeExercises().some(isDailyEx) ? 'Routine' : 'Workout';
     const tally = dailyTally();
     document.getElementById('checklistCount').textContent = tally.total ? `${tally.done} of ${tally.total} done` : '';
     const wrap = document.getElementById('dailyTargetsWrap');
@@ -3782,7 +3854,7 @@
       body +
       '<div class="home-card-foot"><button type="button" class="btn btn-primary btn-block" id="homeLogSetBtn">' +
       uiIcon('plus') +
-      (planned.length ? 'Log another exercise' : 'Log a set') +
+      (doneToday.length ? 'Log another exercise' : favs.length && favs.every((e) => e.kind === 'cardio') ? 'Log a run or ride' : 'Log a workout') +
       '</button></div>';
     wrap.querySelectorAll('[data-exercise-id]').forEach((row) => wireOpenable(row, () => openExerciseDetail(row.dataset.exerciseId)));
     wrap.querySelectorAll('[data-quick-ex]').forEach((row) => wireOpenable(row, () => openLogFor(row.dataset.quickEx)));
@@ -4100,9 +4172,44 @@
     renderProgress();
   }
 
+  /* Getting started
+     After setup, Home opens with a few first steps picked from what is tracked. Each ticks
+     itself off once done; the card leaves when all are done, after 7 days, or when closed.
+     Installs set up before v123 never see it. */
+  function gettingStartedSteps() {
+    const s = state.settings;
+    const logged = (kind) => state.entries.some((e) => { const ex = exerciseById(e.exerciseId); return ex && !isDailyEx(ex) && (kind === 'cardio' ? ex.kind === 'cardio' : ex.kind !== 'cardio'); });
+    const days = new Set([...state.entries, ...state.measurements, ...state.waterEntries, ...state.food.entries].map((e) => e.date)).size;
+    const go = (cat) => () => { if (cat === 'workout') logEx.pickerOpen = true; openLogCategory(cat); };
+    const steps = [
+      s.trackWorkout && { text: 'Log your first workout', done: logged('lift'), run: go('workout') },
+      !s.trackWorkout && cardioTracked() && { text: 'Log your first run or ride', done: logged('cardio'), run: go('workout') },
+      domainTracked('daily') && { text: 'Add a habit, stretches or a daily target', done: activeExercises().some(isDailyEx), run: () => openExerciseForm(null, { section: 'daily' }) },
+      domainTracked('measurements') && { text: "Log today's weight", done: state.measurements.length > 0, run: go('measurements') },
+      domainTracked('water') && { text: 'Log a glass of water', done: state.waterEntries.length > 0, run: go('water') },
+      domainTracked('food') && { text: 'Log something you ate', done: state.food.entries.length > 0, run: go('food') },
+    ].filter(Boolean).slice(0, 4);
+    if (days >= 3) steps.push({ text: 'Make your first backup', done: !!s.lastBackupAt, run: exportBackup });
+    return steps;
+  }
+  function renderGettingStarted() {
+    const host = byId('gettingStarted');
+    const from = state.settings.gettingStartedFrom;
+    const steps = from && !state.settings.gettingStartedDone && dayGap(from, todayISO()) < 7 ? gettingStartedSteps() : [];
+    host.hidden = !steps.length || steps.every((x) => x.done);
+    if (host.hidden) { host.innerHTML = ''; return; }
+    host.innerHTML = `<div class="gs-head"><h3>Getting started</h3><span class="muted-text">${steps.filter((x) => x.done).length} of ${steps.length}</span>
+        <button type="button" class="icon-btn-sm" data-gs-close aria-label="Close Getting started">${CLOSE_ICON_SVG}</button></div>
+      ${steps.map((x, i) => `<button type="button" class="gs-step${x.done ? ' is-done' : ''}" data-gs="${i}"${x.done ? ' disabled' : ''}>
+        <span class="daily-cb${x.done ? ' is-on' : ''}" aria-hidden="true">${x.done ? CHECK_ICON_SVG : ''}</span><span class="grow">${x.text}</span>${x.done ? '' : CHEVRON_RIGHT_SVG}</button>`).join('')}`;
+    host.querySelectorAll('[data-gs]').forEach((b) => b.addEventListener('click', () => steps[Number(b.dataset.gs)].run()));
+    host.querySelector('[data-gs-close]').addEventListener('click', () => { state.settings.gettingStartedDone = true; if (save()) renderHome(); });
+  }
+
   function renderHome() {
     renderSetupReviewBanner();
     renderHomeNotice();
+    renderGettingStarted();
     renderSummary();
     renderChecklist(activeExercises());
     renderTraining();
@@ -4250,9 +4357,10 @@
           : c.about && !c.empty ? `<button type="button" class="icon-btn-sm cc-about" data-cc-about aria-label="About ${c.name}">${uiIconInfo()}</button>` : ''}
       </div>`;
     if (c.empty) {
-      const { text, have, need } = c.empty;
+      const { text, have, need, action } = c.empty;
       return `<div class="card chart-card" data-chart-card="${c.id}">${head}${c.extra || ''}
-        <div class="cc-empty"><p>${text}</p>${need ? `<div class="meter meter-sm"><div class="meter-fill" style="--fill:${Math.min(100, (have / need) * 100)}%"></div></div><p class="muted-text">${have} of ${need} logged</p>` : ''}</div>
+        <div class="cc-empty"><p>${text}</p>${need > 1 ? `<div class="meter meter-sm"><div class="meter-fill" style="--fill:${Math.min(100, (have / need) * 100)}%"></div></div><p class="muted-text">${have} of ${need} logged</p>` : ''}
+          ${action ? `<button type="button" class="btn btn-secondary btn-sm" data-cc-action>${action.label}</button>` : ''}</div>
         ${cardGoalsHtml(c.goals)}
       </div>`;
     }
@@ -4271,6 +4379,7 @@
       if (!el) return;
       const more = el.querySelector('[data-cc-open]');
       if (more && c.open) more.addEventListener('click', c.open);
+      el.querySelector('[data-cc-action]')?.addEventListener('click', c.empty.action.run);
       const about = el.querySelector('[data-cc-about]');
       if (about && c.about) about.addEventListener('click', c.about);
       el.querySelectorAll('[data-goal-i]').forEach((b) => b.addEventListener('click', () => c.goals[Number(b.dataset.goalI)].open()));
@@ -4495,7 +4604,7 @@
       const dist = cardioSeries(ex, 'dist');
       const pace = cardioSeries(ex, 'pace');
       if (dist.length) { const b = pick(dist, (x, y) => x.raw > y.raw); out.push({ label: 'Longest', sub: fmtDateShort(b.date), value: fmtDistance(b.raw) }); }
-      if (pace.length) { const b = pick(pace, (x, y) => x.raw < y.raw); out.push({ label: 'Fastest pace', sub: fmtDateShort(b.date), value: fmtPace(b.raw) }); }
+      if (pace.length) { const b = pick(pace, (x, y) => x.raw < y.raw); out.push({ label: paceStyle(ex) === 'speed' ? 'Fastest' : 'Fastest pace', sub: fmtDateShort(b.date), value: fmtPaceFor(ex, b.raw) }); }
       const timed = entriesFor(ex.id).filter((e) => e.duration > 0);
       if (!dist.length && timed.length) { const b = pick(timed, (x, y) => x.duration > y.duration); out.push({ label: 'Longest session', sub: fmtDateShort(b.date), value: fmtDuration(b.duration) }); }
     }
@@ -4549,7 +4658,7 @@
         const p = todayProgressOf(ex);
         return { id: ex.id, icon: exerciseIconHtml(ex, true), name: exerciseLabelHtml(ex), value: p.pct == null ? '' : `${p.curText}<span class="muted-text"> ${p.goalText}</span>` };
       }));
-      wireAreaList(body, (id) => openExerciseDetail(id, { label: 'Daily', run: openDailyCharts }));
+      wireAreaList(body, (id) => openExerciseDetail(id, { label: 'Routine', run: openDailyCharts }));
       wireChartCards(body, [card]);
     });
   }
@@ -4816,8 +4925,8 @@
   function dailyOverviewCard() {
     if (!domainTracked('daily')) return null;
     const items = activeExercises().filter(isDailyEx);
-    if (!items.length) return null;
-    const base = { id: 'daily', icon: `<span class="item-icon" aria-hidden="true">${STATIC_ICONS.daily}</span>`, name: 'Daily', open: openDailyCharts };
+    const base = { id: 'daily', icon: `<span class="item-icon" aria-hidden="true">${STATIC_ICONS.daily}</span>`, name: 'Routine', open: items.length ? openDailyCharts : null };
+    if (!items.length) return { ...base, empty: { text: 'Add a habit, a stretch routine or a daily target like push-ups, and the days you keep it up show here.', action: { label: 'Add to Routine', run: () => openExerciseForm(null, { section: 'daily' }) } } };
     if (!items.some((ex) => entriesFor(ex.id).length)) return { ...base, empty: { text: 'Check off a Routine item and your days show up here.' } };
     const dates = daysBetween(addDays(todayISO(), -13), todayISO());
     const goal = workoutGoalOn();
@@ -5000,7 +5109,8 @@
     }
     const tr = trackerTrend(t);
     if (!tr.pts.length) return [];
-    const tiles = [{ value: round(tr.last, 1), unit, label: tr.daily ? '7-day average' : 'Latest' }];
+    // With under three readings the average is just the reading again, which the headline shows.
+    const tiles = tr.pts.length < 3 ? [] : [{ value: round(tr.last, 1), unit, label: tr.daily ? '7-day average' : 'Latest' }];
     if (tr.trend) tiles.push({ value: signed(tr.trend.slope * 7), unit, label: 'a week, last 4 weeks' });
     if (tr.goal != null) {
       if (tr.reached) tiles.push({ value: fmt(tr.goal), label: 'Goal reached' });
@@ -5117,12 +5227,12 @@
       bars = dates.map((d) => {
         const v = byDate[d] || 0;
         const isToday = d === todayISO();
-        const rows = v ? [['kcal', `${fmtInt(v)}${isToday ? ' so far' : ''}`]] : [['', 'Nothing logged']];
+        const rows = v ? [['cal', `${fmtInt(v)}${isToday ? ' so far' : ''}`]] : [['', 'Nothing logged']];
         if (v && target && !isToday) rows.push(['', onTarget(v, target) ? 'On target' : over(v) ? 'Over by 10%+' : 'Under by 10%+']);
         return { value: v, tone: isToday ? 'open' : over(v) ? 'over' : '', tip: { title: dayTitle(d), rows } };
       });
       first = chartDay(dates[0]);
-      table = { head: target ? ['Date', 'kcal', 'Target'] : ['Date', 'kcal'], rows: dates.filter((d) => byDate[d] != null).map((d) => {
+      table = { head: target ? ['Date', 'cal', 'Target'] : ['Date', 'cal'], rows: dates.filter((d) => byDate[d] != null).map((d) => {
         const row = [dayTitle(d), `${fmtInt(byDate[d])}${d === todayISO() ? ' so far' : ''}`];
         if (target) row.push(d === todayISO() ? '—' : onTarget(byDate[d], target) ? 'On' : over(byDate[d]) ? 'Over' : 'Under');
         return row;
@@ -5130,13 +5240,13 @@
     } else {
       const weeks = rangeWeeks();
       const avgs = weeks.map((w) => mean(full.filter((d) => weekOf(d) === w).map((d) => byDate[d])));
-      bars = weeks.map((w, i) => ({ value: avgs[i] || 0, tone: i === weeks.length - 1 ? 'now' : avgs[i] && over(avgs[i]) ? 'over' : '', tip: { title: i === weeks.length - 1 ? 'This week, so far' : `Week of ${chartDay(w)}`, rows: [['kcal a day', avgs[i] ? fmtInt(avgs[i]) : '—']] } }));
+      bars = weeks.map((w, i) => ({ value: avgs[i] || 0, tone: i === weeks.length - 1 ? 'now' : avgs[i] && over(avgs[i]) ? 'over' : '', tip: { title: i === weeks.length - 1 ? 'This week, so far' : `Week of ${chartDay(w)}`, rows: [['cal a day', avgs[i] ? fmtInt(avgs[i]) : '—']] } }));
       first = chartDay(weeks[0]);
-      table = { head: ['Week of', 'kcal a day'], rows: weeks.map((w, i) => [weekLabel(w), avgs[i] ? fmtInt(avgs[i]) : '—']) };
+      table = { head: ['Week of', 'cal a day'], rows: weeks.map((w, i) => [weekLabel(w), avgs[i] ? fmtInt(avgs[i]) : '—']) };
     }
     return {
       ...base,
-      sub: target ? `On target ${st.onTarget} of the last ${plural(full.length, 'full day')}` : st.avg != null ? `${fmtInt(st.avg)} kcal a day on full days` : 'No full days in this range',
+      sub: target ? `On target ${st.onTarget} of the last ${plural(full.length, 'full day')}` : st.avg != null ? `${fmtInt(st.avg)} cal a day on full days` : 'No full days in this range',
       plot: Charts.columns(bars, { height: 120, goal: target, goalText: target ? fmtInt(target) : '', first, last: rangeIsDaily() ? 'Today' : 'This week', label: `Calories ${rangeIsDaily() ? 'per day' : 'per day, weekly average'} over ${rangeInfo()[3]}${target ? `, target ${fmtInt(target)}, on target ${st.onTarget} of ${full.length} full days` : ''}` }),
       legend: [
         target ? keyItem('ln goal', `Target ${fmtInt(target)}`) : '',
@@ -5207,7 +5317,7 @@
       if (!cal.empty && st.full.length) {
         html += kpiRowHtml([
           st.target ? { value: `${st.onTarget} of ${st.full.length}`, label: 'Days on target (within 10%)' } : null,
-          { value: fmtInt(st.avg), label: 'Average kcal, full days' },
+          { value: fmtInt(st.avg), label: 'Average cal, full days' },
         ].filter(Boolean));
       }
       [proteinCard(), macroSplitCard()].filter(Boolean).forEach((c) => { cards.push(c); html += chartCardHtml(c); });
@@ -5387,7 +5497,7 @@
     const adult = !(state.profile.age != null && state.profile.age < 20);
     const history = bmi ? bmiHistory() : null;
     if (!bmi)
-      return `<div class="card bmi-card"><div class="bmi-title">BMI</div><p class="muted-text">${state.profile.heightCm ? 'Log your weight to see your BMI.' : 'Set your height in Settings to see your BMI.'}</p></div>`;
+      return `<div class="card bmi-card"><div class="bmi-title">BMI</div><p class="muted-text">${state.profile.heightCm ? 'Log your weight to see your BMI.' : 'Your height is needed for BMI. <button type="button" class="link-btn" data-open-profile>Add your height</button>'}</p></div>`;
     const since = history ? new Date(history.startDate + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : '';
     return `<div class="card bmi-card">
       <div class="bmi-head"><div><div class="bmi-title">BMI</div><div class="cc-sub">At ${heightText()}</div></div>
@@ -5447,7 +5557,9 @@
     const goalList = () =>
       '<div class="card group-goals">' + cardGoalsHtml(goals).replace('<span>Goals</span>', '<span>' + DOMAIN_LABELS[current] + ' goals</span>') + '</div>';
     if (goals.length && current !== 'measurements') content += goalList();
-    const visible = cards.filter((c) => allowed.includes(c.id) && !(quiet.workout && ['muscles', 'recovery'].includes(c.id)));
+    // The body maps wait for three workout days; one set on a map of every muscle says little.
+    const liftDays = new Set(state.entries.filter((e) => { const ex = exerciseById(e.exerciseId); return ex && countsForMuscles(ex) && !isDailyEx(ex); }).map((e) => e.date)).size;
+    const visible = cards.filter((c) => allowed.includes(c.id) && !((quiet.workout || liftDays < 3) && ['muscles', 'recovery'].includes(c.id)));
     if (current === 'food' || current === 'water') {
       content += '<div class="section-head"><h2>Trends</h2></div>';
       if (current === 'food')
@@ -5550,7 +5662,8 @@
       groups
         .filter(([key, , , list]) => list.length || key === 'measure')
         .map(([key, title, icon, list]) => {
-          const open = !foldedBody.has(key);
+          // An empty Measurements group stays open, so its one action is in sight.
+          const open = !foldedBody.has(key) || (key === 'measure' && !list.length);
           const selected = list.find((t) => t.id === bodySelection[key]) || list[0];
           const last = list
             .map((t) => latestMeasurement(t.id))
@@ -5562,7 +5675,7 @@
                 ? 'Last logged ' + chartDay(last.date)
                 : 'No entries'
               : (key === 'measure' || key === 'other'
-                  ? plural(list.length, 'tracker')
+                  ? (list.length ? plural(list.length, 'tracker') : 'Waist, arms and more')
                   : last
                     ? fmtTrackerValue(selected, last.value)
                     : 'No entries') + (last ? ' · ' + chartDay(last.date) : '');
@@ -5611,6 +5724,7 @@
             if (key !== 'measure' && key !== 'weight')
               body += `<button type="button" class="btn btn-secondary log-body" data-body-log="${selected.id}">Log ${escapeHtml(selected.name)}</button>`;
           }
+          if (open && key === 'measure' && !list.length) body += '<p class="muted-text">Measure with a tape and log any parts you like; each becomes its own chart.</p>';
           if (open && key === 'measure') body += '<button type="button" class="btn btn-secondary btn-block" data-body-batch>Log measurements</button>';
           const labsHere = key === 'measure' && labRows().length ? '<div id="bodyLabs"></div>' : '';
           return `<div class="card card-list body-group"><button class="pref-link" data-body-group="${key}" aria-expanded="${open}"><span class="setting-icon">${STATIC_ICONS[icon]}</span><span>${title}<small>${subtitle}</small></span>${uiIcon(open ? 'chevron-up' : 'chevron-down')}</button>${body}</div>${labsHere}`;
@@ -5902,7 +6016,7 @@
       calcHtml = `
         <div class="section-head"><h2>Recommendation</h2></div>
         <div class="card">
-          <div class="insight-line">${suggestion.calories} kcal &middot; ${suggestion.protein}g protein</div>
+          <div class="insight-line">${suggestion.calories} cal &middot; ${suggestion.protein}g protein</div>
           <p class="muted-text field-hint">For ${NUTRITION_GOAL_LABELS[calc.goal]}, ${ACTIVITY_LEVELS[calc.activityLevel].label.toLowerCase()}.</p>
         </div>`;
     }
@@ -6186,7 +6300,7 @@
       id: genId('ex'), name: h.name, kind: 'habit', section: 'daily', group: 'other', goal: h.goal || 1, repeat: h.repeat || 'daily',
       goalMode: 'fixed', goalTier: null, archived: false, createdAt: new Date().toISOString(), catalogId: h.id,
       ...(ITEM_ICONS[h.icon] && { icon: h.icon }),
-      ...(h.id === STRETCHING_HABIT && { stretches: DEFAULT_STRETCHES.slice(), hold: 30 }),
+      ...(h.id === STRETCHING_HABIT && { stretches: [], hold: 30 }),
     });
     return 1;
   }
@@ -6205,10 +6319,18 @@
     ['Calves', ['calves']],
   ];
   const STRETCHES = CATALOG.movements.filter((m) => m.group === 'stretch');
-  // A full-body set of everyday stretches, one or two per area.
-  const DEFAULT_STRETCHES = ['cat_mv_neck_side_stretch', 'cat_mv_chest_and_front_of_shoulder_stretch', 'cat_mv_kneeling_lat_stretch',
-    'cat_mv_seated_lower_back_stretch', 'cat_mv_seated_glute_stretch', 'cat_mv_intermediate_hip_flexor_and_quad_stretch',
-    'cat_mv_hamstring_stretch', 'cat_mv_calf_stretch_with_hands_against_wall'];
+  // Quick starts in the picker. Nothing is ticked until the user picks; a set only ticks its
+  // stretches, which can then be changed one by one.
+  const STRETCH_SETS = [
+    ['Full body', ['neck_side_stretch', 'chest_and_front_of_shoulder_stretch', 'kneeling_lat_stretch', 'seated_lower_back_stretch',
+      'seated_glute_stretch', 'intermediate_hip_flexor_and_quad_stretch', 'hamstring_stretch', 'calf_stretch_with_hands_against_wall']],
+    ['Neck and back', ['neck_side_stretch', 'side_push_neck_stretch', 'chest_and_front_of_shoulder_stretch', 'kneeling_lat_stretch',
+      'standing_lateral_stretch', 'seated_lower_back_stretch', 'spine_stretch']],
+    ['Hips and legs', ['seated_glute_stretch', 'seated_piriformis_stretch', 'rocking_frog_stretch', 'intermediate_hip_flexor_and_quad_stretch',
+      'lying_side_quads_stretch', 'hamstring_stretch', 'calf_stretch_with_hands_against_wall']],
+    ['After a run', ['runners_stretch', 'hamstring_stretch', 'lying_side_quads_stretch', 'intermediate_hip_flexor_and_quad_stretch',
+      'seated_glute_stretch', 'calf_stretch_with_hands_against_wall']],
+  ].map(([label, ids]) => [label, ids.map((id) => `cat_mv_${id}`).filter((id) => MOVEMENTS[id])]);
   const HOLD_CHOICES = [15, 30, 45, 60];
   const stretchCount = (n) => `${n} ${n === 1 ? 'stretch' : 'stretches'}`;
   const stretchArea = (m) => Math.max(0, STRETCH_AREAS.findIndex(([, ids]) => ids.includes((m.primary || [])[0])));
@@ -6217,11 +6339,14 @@
   const isRoutine = (ex) => !!ex && ex.kind === 'habit' && Array.isArray(ex.stretches) && ex.stretches.some((id) => MOVEMENTS[id]);
   const routineSteps = (ex) => ex.stretches.filter((id) => MOVEMENTS[id]);
   // Habits that would make sense as a routine get the Stretches field in their form.
-  const stretchyHabit = (ex) => isRoutine(ex) || ex.catalogId === STRETCHING_HABIT || /stretch|mobility|yoga|flexib/i.test(ex.name || '');
-  const doneToday = (ex) => entriesFor(ex.id).filter((e) => e.date === todayISO());
+  const stretchyHabit = (ex) => Array.isArray(ex.stretches) || ex.catalogId === STRETCHING_HABIT || /stretch|mobility|yoga|flexib/i.test(ex.name || '');
+  // A routine added from Suggested habits or setup starts with no stretches: they are picked
+  // the first time it is opened.
+  const awaitsStretches = (ex) => !!ex && ex.kind === 'habit' && Array.isArray(ex.stretches) && !isRoutine(ex);
+  const entriesToday = (ex) => entriesFor(ex.id).filter((e) => e.date === todayISO());
   function routineTicks(ex) {
     const steps = routineSteps(ex);
-    if (doneToday(ex).length) return steps;
+    if (entriesToday(ex).length) return steps;
     return ex.ticks && ex.ticks.date === todayISO() ? steps.filter((id) => ex.ticks.ids.includes(id)) : [];
   }
   function afterRoutineChange(ex) {
@@ -6232,7 +6357,7 @@
   // Unticking a finished routine takes back the day's entry, so the list and the check agree.
   function tickStretch(exId, id) {
     const ex = exerciseById(exId);
-    const done = doneToday(ex);
+    const done = entriesToday(ex);
     let ids = routineTicks(ex);
     if (ids.includes(id)) {
       ids = ids.filter((x) => x !== id);
@@ -6244,9 +6369,19 @@
     afterRoutineChange(ex);
     if (done.length) { renderRecentEntries(); renderHistory(); }
   }
+  function pickRoutineStretches(exId) {
+    const ex = exerciseById(exId);
+    openStretchPicker(isRoutine(ex) ? routineSteps(ex) : [], (ids) => {
+      ex.stretches = ids;
+      if (!ex.hold) ex.hold = 30;
+      if (!save()) return;
+      if (!entriesToday(ex).length && routineTicks(ex).length === routineSteps(ex).length) logHabit(exId);
+      else afterRoutineChange(ex);
+    });
+  }
   function finishRoutine(exId) {
     const ex = exerciseById(exId);
-    if (doneToday(ex).length) return;
+    if (entriesToday(ex).length) return;
     ex.ticks = { date: todayISO(), ids: routineSteps(ex) };
     logHabit(exId);
   }
@@ -6291,9 +6426,12 @@
   }
 
   // Picking stretches: a small sheet over the form or page, grouped head to toe, with a
-  // picture on every row. `done` gets the chosen ids in routine order.
+  // picture on every row and the quick-start sets on top. A set's chip is on while all its
+  // stretches are ticked; tapping it ticks them all, or unticks them all. `done` gets the
+  // chosen ids in routine order, at least one.
   function openStretchPicker(chosen, done) {
     const picked = new Set(chosen);
+    const first = !picked.size;
     const root = document.createElement('div');
     root.className = 'pick-root';
     const rows = STRETCH_AREAS.map(([label], area) => {
@@ -6305,8 +6443,11 @@
     }).join('');
     root.innerHTML = `<div class="pick-backdrop"></div><div class="pick-sheet" role="dialog" aria-modal="true" aria-labelledby="stretchPickTitle">
       <div class="pick-head"><div class="modal-handle" aria-hidden="true"></div>
-        <div class="pick-title-row"><h2 class="pick-title" id="stretchPickTitle">Stretches</h2><button type="button" class="modal-close" aria-label="Close">${CLOSE_ICON_SVG}</button></div></div>
-      <div class="pick-list">${rows}</div>
+        <div class="pick-title-row"><h2 class="pick-title" id="stretchPickTitle">${first ? 'Pick your stretches' : 'Stretches'}</h2><button type="button" class="modal-close" aria-label="Close">${CLOSE_ICON_SVG}</button></div></div>
+      <div class="pick-list">
+        <div class="stretch-sets"><span class="muted-text">${first ? 'Tick your own, or start from a set:' : 'Sets'}</span>
+          <div class="f-chips wrap" role="group" aria-label="Quick-start sets">${STRETCH_SETS.map(([label], i) => `<button type="button" class="f-chip" role="checkbox" aria-checked="false" data-stretch-set="${i}">${label}</button>`).join('')}</div></div>
+        ${rows}</div>
       <div class="pick-foot"><button type="button" class="btn btn-primary btn-block" data-stretch-use></button></div></div>`;
     document.body.append(root);
     const use = root.querySelector('[data-stretch-use]');
@@ -6318,7 +6459,9 @@
         cb.classList.toggle('is-on', on);
         cb.innerHTML = on ? CHECK_ICON_SVG : '';
       });
-      use.textContent = picked.size ? `Use ${stretchCount(picked.size)}` : 'Use none';
+      root.querySelectorAll('[data-stretch-set]').forEach((b) => b.setAttribute('aria-checked', String(STRETCH_SETS[b.dataset.stretchSet][1].every((id) => picked.has(id)))));
+      use.disabled = !picked.size;
+      use.textContent = picked.size ? `Use ${stretchCount(picked.size)}` : 'Pick at least one';
     };
     const close = () => root.remove();
     root.querySelector('.pick-backdrop').onclick = close;
@@ -6326,14 +6469,19 @@
     root.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
     dragToClose(root.querySelector('.pick-head'), root.querySelector('.pick-sheet'), close);
     root.querySelector('.pick-list').addEventListener('click', (e) => {
+      const set = e.target.closest('[data-stretch-set]');
+      if (set) {
+        const ids = STRETCH_SETS[set.dataset.stretchSet][1];
+        const all = ids.every((id) => picked.has(id));
+        ids.forEach((id) => (all ? picked.delete(id) : picked.add(id)));
+      }
       const b = e.target.closest('[data-stretch]');
-      if (!b) return;
-      if (picked.has(b.dataset.stretch)) picked.delete(b.dataset.stretch); else picked.add(b.dataset.stretch);
-      paint();
+      if (b) { if (picked.has(b.dataset.stretch)) picked.delete(b.dataset.stretch); else picked.add(b.dataset.stretch); }
+      if (set || b) paint();
     });
-    use.addEventListener('click', () => { close(); done(stretchOrder([...picked])); });
+    use.addEventListener('click', () => { if (!picked.size) return; close(); done(stretchOrder([...picked])); });
     paint();
-    (root.querySelector('[aria-checked="true"]') || root.querySelector('[data-stretch]')).focus({ preventScroll: true });
+    (root.querySelector('[data-stretch][aria-checked="true"]') || root.querySelector('[data-stretch-set]')).focus({ preventScroll: true });
   }
 
   function addCatalogFood(f) {
@@ -6582,6 +6730,8 @@
   function renderTidyCard() {
     const host = document.getElementById('tidyCard'); if (!host) return;
     const items = state.settings.tidyDismissed ? [] : tidyCandidates();
+    const fold = host.closest('.manage-tools');
+    if (fold) fold.hidden = !items.length;
     if (!items.length) { host.hidden = true; host.innerHTML = ''; return; }
     host.hidden = false;
     host.innerHTML = `
@@ -6730,7 +6880,7 @@
             ${catCheck(on || have, have)}
             ${itemIconHtml(ITEM_ICONS[f.icon] ? f.icon : 'utensils', true)}
             <div class="entry-row-main"><div class="entry-row-title">${escapeHtml(f.name)}</div>
-              <div class="entry-row-sub">${escapeHtml(f.serving)} · ${f.calories} kcal · ${f.protein != null ? `${f.protein} g protein` : ''}</div></div>
+              <div class="entry-row-sub">${escapeHtml(f.serving)} · ${f.calories} cal · ${f.protein != null ? `${f.protein} g protein` : ''}</div></div>
             ${have ? '<span class="chip">Added</span>' : ''}
           </div>`;
       }).join('');
@@ -6820,7 +6970,11 @@
       .map(([m]) => m);
   }
   function libRowHtml(m) {
-    const sub = [m.equipment.map(equipmentLabel).join(' · '), (m.primary || []).map((id) => MUSCLE_LABELS[id]).join(', ')].filter(Boolean).join(' · ');
+    // The main muscles first; equipment is picked on the lift screen, so the row only says how
+    // many kinds there are.
+    const muscles = (m.primary || []).map((id) => MUSCLE_LABELS[id]).join(', ');
+    const gear = m.equipment.length > 1 ? `${m.equipment.length} equipment options` : m.equipment.map(equipmentLabel).join('');
+    const sub = [muscles, gear].filter(Boolean).join(' · ');
     const icon = exerciseArtSvg({ catalogId: m.id, kind: m.kind }) ? exerciseIconHtml({ catalogId: m.id, kind: m.kind }, true) : itemIconHtml(ITEM_ICONS[m.icon] ? m.icon : 'dumbbell', true);
     return `<div class="entry-row" data-lib="${m.id}" role="button" tabindex="0">
       ${icon}
@@ -6898,7 +7052,9 @@
 
     const filtered = logEx.group === 'all' ? base : base.filter((e) => exerciseGroup(e) === logEx.group);
     const lib = logEx.group === 'all' ? libAll : libAll.filter((m) => m.group === logEx.group);
-    const popular = seg === 'mine' && !searching && !recent.length
+    // Popular lifts stay under the user's own until five different exercises have been logged.
+    const loggedKinds = new Set(state.entries.map((e) => exerciseById(e.exerciseId)).filter((ex) => ex && !isDailyEx(ex)).map((ex) => ex.id)).size;
+    const popular = seg === 'mine' && !searching && loggedKinds < 5
       ? STARTER_LIFTS.map((id) => MOVEMENTS[id]).filter((m) => m && !state.exercises.some((e) => e.catalogId === m.id) && F.exerciseTracked(state.settings, { kind: m.kind, section: 'accessory' }))
       : [];
     const limited = !browsing && logEx.group === 'all' && !logEx.showAll && filtered.length > LOG_LIST_LIMIT;
@@ -6914,7 +7070,7 @@
           </div>
           ${starButtonHtml('data-fav', ex.id, isFavoriteExercise(ex))}
         </div>`).join('');
-    const libHtml = popular.length ? `<div class="cat-tier">Popular to start</div>${popular.map(libRowHtml).join('')}` : libSectionHtml(searching ? 'All exercises' : 'More exercises', lib);
+    const libHtml = popular.length ? `<div class="cat-tier">${recent.length ? 'Popular' : 'Popular to start'}</div>${popular.map(libRowHtml).join('')}` : libSectionHtml(searching ? 'All exercises' : 'More exercises', lib);
     if (!shown.length && !libHtml) {
       let msg;
       if (searching) msg = `No exercises match "${escapeHtml(logEx.query.trim())}".`;
@@ -7041,14 +7197,16 @@
     const formShown = on && !!ex && !logEx.pickerOpen;
     document.getElementById('logExercisePicker').hidden = !pickerShown;
     document.getElementById('logForm').hidden = !formShown;
-    document.getElementById('logSwitchCard').hidden = !(on && ex) || (formShown && focusedSets(ex));
+    // From the list, the way back to a lift only shows while it has sets waiting to be saved.
+    const unsaved = !!ex && (!!pendingSession(ex.id) || !!setDrafts.get(ex.id)?.rows?.some((r) => r.edited && (r.reps || r.weight != null || r.addedWeight != null)));
+    document.getElementById('logSwitchCard').hidden = !(on && ex) || (formShown && focusedSets(ex)) || (pickerShown && !unsaved);
     if (on) renderLogGlance();
     if (pickerShown) renderLogExercisePicker();
     if (formShown) renderLogExerciseHead();
     updateSessionUI();
     if (on && ex) {
       document.getElementById('logSwitchBtn').innerHTML = logEx.pickerOpen
-        ? `<span>Back to ${exerciseLabelHtml(ex)}<span class="muted-text">Close the list</span></span>${uiIcon('chevron-up')}`
+        ? `<span>Continue ${exerciseLabelHtml(ex)}<span class="muted-text">Sets not saved yet</span></span>${uiIcon('chevron-up')}`
         : `<span>Switch exercise<span class="muted-text">Search or browse your list</span></span>${uiIcon('chevron-down')}`;
     }
   }
@@ -7173,7 +7331,7 @@
     MANAGE_EX_FILTERS.forEach(([f]) => { fcounts[f] = queried.filter((ex) => manageExMatchesFilter(ex, f)).length; });
     if (!fcounts[manageEx.filter]) manageEx.filter = 'all';
     manageEx.shows = MANAGE_EX_FILTERS.filter(([f]) => f === 'used' || f === 'all' || fcounts[f]).map(([f, label]) => [f, label, fcounts[f]]);
-    syncPickerFilter('exManage', q || manageEx.filter === 'used' ? null : MANAGE_EX_FILTERS.find(([f]) => f === manageEx.filter)[1]);
+    syncPickerFilter('exManage', q || manageEx.filter === 'used' || !state.exercises.some((e) => !isDailyEx(e)) ? null : MANAGE_EX_FILTERS.find(([f]) => f === manageEx.filter)[1]);
 
     const visible = queried.filter((ex) => manageExMatchesFilter(ex, manageEx.filter));
     const active = visible.filter((e) => !e.archived);
@@ -7891,7 +8049,7 @@
           ${itemIconHtml('dumbbell')}
           <div class="glance-main">
             <div class="glance-line">
-              <span class="glance-name">Workout goal</span>
+              <span class="glance-name">${week ? 'Workout days' : 'Workout goal'}</span>
               <span class="glance-value">${value}</span>
             </div>
             <div class="meter meter-sm"><div class="meter-fill${done ? ' is-complete' : ''}" style="--fill:${round(share * 100, 1)}%"></div></div>
@@ -7914,7 +8072,9 @@
     const repeat = (HABIT_REPEATS.find((r) => r[0] === ex.repeat) || HABIT_REPEATS[0])[1];
     const routine = isRoutine(ex);
     const ticked = routine ? routineTicks(ex).length : 0;
-    const sub = routine ? (ticked && !complete ? `${ticked} of ${stretchCount(routineSteps(ex).length)}` : `${stretchCount(routineSteps(ex).length)} · ${repeat}`)
+    const unpicked = awaitsStretches(ex);
+    const sub = unpicked ? 'No stretches yet'
+      : routine ? (ticked && !complete ? `${ticked} of ${stretchCount(routineSteps(ex).length)}` : `${stretchCount(routineSteps(ex).length)} · ${repeat}`)
       : goal > 1 ? `${goal} times · ${Math.min(done, goal)} of ${goal} today` : repeat;
     const pips = goal > 1 ? `<span class="daily-pips" aria-hidden="true">${Array.from({ length: Math.min(goal, 6) }, (_, i) => `<i class="daily-pip${i < done ? ' on' : ''}"></i>`).join('')}</span>` : '';
     return `
@@ -7927,7 +8087,7 @@
           </div>
         </div>
         ${pips}
-        <button type="button" class="daily-cb${complete ? ' is-on' : ''}" data-action="daily-check" aria-label="${complete ? `${escapeHtml(ex.name)} is done today. Open details` : routine ? `Open ${escapeHtml(ex.name)}` : `Mark ${escapeHtml(ex.name)} done`}">${complete ? CHECK_ICON_SVG : ''}</button>
+        ${unpicked ? '<button type="button" class="btn btn-secondary btn-sm" data-action="daily-check">Pick</button>' : `<button type="button" class="daily-cb${complete ? ' is-on' : ''}" data-action="daily-check" aria-label="${complete ? `${escapeHtml(ex.name)} is done today. Open details` : routine ? `Open ${escapeHtml(ex.name)}` : `Mark ${escapeHtml(ex.name)} done`}">${complete ? CHECK_ICON_SVG : ''}</button>`}
       </div>`;
   }
 
@@ -7941,19 +8101,22 @@
       <div class="section-head daily-head"><h2>${title}</h2><span class="muted-text">${note || `${items.filter(dailyComplete).length} of ${items.length}`}</span></div>
       <div class="card card-list">${items.map(rowFn).join('')}</div>` : '';
     panel.innerHTML = `
-      ${all.length ? '' : '<p class="muted-text">Nothing is due today. Add a habit or a daily rep target to get started.</p>'}
+      ${all.length ? '' : activeExercises().some(isDailyEx) ? '<p class="muted-text">Nothing is due today.</p>'
+        : '<p class="muted-text">Your routine is empty. Add a habit like vitamins, a stretch routine, or a daily target like push-ups.</p>'}
       ${section('Habits', habits, dailyHabitRowHtml)}
       ${section('Daily reps', reps, (ex) => dailyTargetRowHtml(ex, 'Log'), goal ? (workoutShareToday() >= 1 ? 'Workout done today' : 'One full target finishes today\'s workout') : '')}
-      <button type="button" class="card daily-add" data-action="add-daily">${uiIcon('plus')}<span>Add to Routine</span></button>`;
+      <button type="button" class="card daily-add" data-action="add-daily">${uiIcon('plus')}<span>Add to Routine</span></button>
+      ${activeExercises().some(isDailyEx) ? '' : '<button type="button" class="btn btn-secondary btn-block" data-action="daily-suggested">Suggested habits</button>'}`;
     panel.querySelectorAll('.glance-row').forEach((row) => {
       const exId = row.getAttribute('data-exercise-id');
       const ex = exerciseById(exId);
       wireOpenable(row.querySelector('.glance-open'), () => openExerciseDetail(exId));
       const check = row.querySelector('[data-action="daily-check"]');
-      if (check) { check.addEventListener('click', () => { if (dailyComplete(ex) || isRoutine(ex)) openExerciseDetail(exId); else logHabit(exId); }); return; }
+      if (check) { check.addEventListener('click', () => { if (dailyComplete(ex) || isRoutine(ex) || awaitsStretches(ex)) openExerciseDetail(exId); else logHabit(exId); }); return; }
       row.querySelector('.glance-btn').addEventListener('click', () => openLogFor(exId));
     });
     panel.querySelector('[data-action="add-daily"]').addEventListener('click', () => openExerciseForm(null, { section: 'daily' }));
+    panel.querySelector('[data-action="daily-suggested"]')?.addEventListener('click', () => openCatalogSheet('habits'));
   }
 
   // Redraw the selected Log form and the shared "Recent entries" list.
@@ -8043,7 +8206,7 @@
     const bits = [];
     if (entry.distance != null) bits.push(fmtDistance(entry.distance));
     if (entry.duration != null) bits.push(fmtDuration(entry.duration));
-    if (entry.distance && entry.duration) bits.push(fmtPace(entry.duration / entry.distance));
+    if (entry.distance && entry.duration) bits.push(fmtPaceFor(exercise, entry.duration / entry.distance));
     if (entry.rpe != null) bits.push(`RPE ${entry.rpe}`);
     return bits.join(' · ');
   }
@@ -8338,12 +8501,12 @@
   const FOOD_LIST_LIMIT = 5;
   let savedFoodDate = null;
 
-  // Compact food line: serving, kcal, tracked macros (P/C/F) and caffeine.
+  // Compact food line: serving, calories, tracked macros (P/C/F) and caffeine.
   function compactFoodLine(food) {
     const tracked = trackedMacroKeys();
     const parts = [];
     if (food.serving) parts.push(escapeHtml(food.serving));
-    if (food.calories != null) parts.push(`${Math.round(food.calories)} kcal`);
+    if (food.calories != null) parts.push(`${Math.round(food.calories)} cal`);
     [['protein', 'P'], ['carbs', 'C'], ['fat', 'F']].forEach(([k, l]) => { if (tracked.includes(k) && food[k] != null) parts.push(`${l} ${Math.round(food[k])}`); });
     if (tracked.includes('caffeine') && food.caffeine) parts.push(`${Math.round(food.caffeine)} mg caffeine`);
     return parts.join(' · ');
@@ -8401,7 +8564,7 @@
     const fmt = (n) => Math.round(n).toLocaleString();
     const status = goal == null ? 'No calorie target' : eaten > goal ? `${fmt(eaten - goal)} over ${fmt(goal)}` : `${fmt(goal - eaten)} left of ${fmt(goal)}`;
     return {
-      html: glanceHtml({ eyebrow: 'Today', value: fmt(eaten), unit: 'kcal',
+      html: glanceHtml({ eyebrow: 'Today', value: fmt(eaten), unit: 'cal',
         row2: `${goal != null ? glanceMeter((eaten / goal) * 100, eaten > goal ? ' is-over' : '') : ''}<span class="lg-tx">${status}</span>`, action: 'Details' }),
       link: () => openFoodDetail(),
     };
@@ -8459,7 +8622,11 @@
         : seg === 'recent' ? 'Nothing logged from a saved food yet.' : 'No saved foods in this category.'}</p>`;
       return;
     }
-    list.innerHTML = shown.map((food) => {
+    // Until the first food is logged, a key for the short macro letters in each row.
+    const tracked = trackedMacroKeys().filter((k) => ['protein', 'carbs', 'fat'].includes(k));
+    const key = !state.food.entries.length && tracked.length
+      ? `<p class="muted-text food-key">${tracked.map((k) => `${k[0].toUpperCase()} ${k}`).join(' · ')}, in grams. Tap Log for one serving.</p>` : '';
+    list.innerHTML = key + shown.map((food) => {
       const expanded = expandedSavedFoodId === food.id;
       return `
         <div class="entry-row saved-food-log-row" data-saved-food-id="${food.id}" role="button" tabindex="0">
@@ -8974,7 +9141,7 @@
     const dates = weekDays(week).filter((d) => d <= todayISO());
     const days = dates.map((d) => foodTotalsForDate(d)).filter((t) => t.calories != null);
     if (!days.length) return weekNone('No food logged this week.');
-    const tiles = [{ value: fmtInt(mean(days.map((t) => t.calories))), label: 'Average kcal' }];
+    const tiles = [{ value: fmtInt(mean(days.map((t) => t.calories))), label: 'Average cal' }];
     if (macroTracked('protein')) {
       const p = days.map((t) => t.protein).filter((v) => v != null);
       if (p.length) tiles.push({ value: String(Math.round(mean(p))), unit: 'g', label: 'Average protein' });
@@ -9300,6 +9467,7 @@
       let hit = 0;
       for (let i = 0; i < 30; i++) if ((perDay[addDays(todayISO(), -i)] || 0) >= goal) hit++;
       const every = habitRepeatDays(ex);
+      if (awaitsStretches(ex)) return `${badge(escapeHtml(exerciseGoalSummary(ex)))}<p class="routine-empty">No stretches yet. Pick the ones you want: each has a picture and is ticked off one by one.</p>`;
       return `${badge(escapeHtml(exerciseGoalSummary(ex)))}
         ${isRoutine(ex) ? routinePanelHtml(ex) : habitPanelHtml(ex)}
         <p class="muted-text">${every === 1 ? `Target met on ${hit} of the last 30 days.` : `Done ${plural(hit, 'time')} in the last 30 days, about ${Math.floor(30 / every)} due.`}</p>`;
@@ -9323,7 +9491,8 @@
     const habit = ex.kind === 'habit';
     openItemSheet(exerciseIconHtml(ex, 'lg'), exerciseLabelHtml(ex), habit ? 'Edit habit' : 'Edit exercise', (body, repaint) => {
       const routine = isRoutine(ex);
-      const finished = routine && doneToday(ex).length > 0;
+      const unpicked = awaitsStretches(ex);
+      const finished = routine && entriesToday(ex).length > 0;
       const entries = entriesFor(exId).slice().sort((a, b) => (b.date + b.id).localeCompare(a.date + a.id));
       const cards = [];
       if (!habit) {
@@ -9338,10 +9507,11 @@
       body.innerHTML = `
         <div class="card">${exerciseHeadlineHtml(ex)}</div>
         ${routine ? routineListHtml(ex) : ''}
+        ${unpicked ? `<button type="button" class="btn btn-primary btn-block" id="itemPickBtn">Pick stretches</button>` : `
         <div class="btn-row detail-actions">
           <button type="button" class="btn btn-primary" id="itemLogBtn"${finished ? ' disabled' : ''}>${finished ? 'Done today' : routine ? 'All done' : habit ? 'Done' : 'Log'}</button>
           <button type="button" class="btn btn-secondary" id="itemGoalBtn">${routine ? 'Stretches' : 'Edit goal'}</button>
-        </div>
+        </div>`}
         ${suggestions.map((sugg, i) => `
           <div class="card suggestion-card" data-sugg-idx="${i}">
             <div class="suggestion-label">Next session${sugg.metric ? ` · ${sugg.metric === 'pace' ? 'Pace' : 'Distance'}` : ''}</div>
@@ -9361,18 +9531,12 @@
         if (sugg && (sugg.detail || sugg.method)) wireOpenable(card, () => openSuggestionInfoModal(exId, sugg));
       });
       if (routine) wireRoutineList(body, exId);
+      if (unpicked) { body.querySelector('#itemPickBtn').addEventListener('click', () => pickRoutineStretches(exId)); return; }
       body.querySelector('#itemLogBtn').addEventListener('click', () => (routine ? finishRoutine(exId) : habit ? logHabit(exId) : logExerciseFromDetail(exId)));
-      body.querySelector('#itemGoalBtn').addEventListener('click', () => {
-        if (!routine) { openExerciseForm(exId, null, { goalOnly: true }); return; }
-        openStretchPicker(ex.stretches, (ids) => {
-          if (ids.length) ex.stretches = ids; else { delete ex.stretches; delete ex.hold; delete ex.ticks; }
-          if (!save()) return;
-          if (isRoutine(ex) && !doneToday(ex).length && routineTicks(ex).length === routineSteps(ex).length) logHabit(exId);
-          else afterRoutineChange(ex);
-        });
-      });
+      body.querySelector('#itemGoalBtn').addEventListener('click', () => (routine ? pickRoutineStretches(exId) : openExerciseForm(exId, null, { goalOnly: true })));
     });
     document.getElementById('itemEditBtn').addEventListener('click', () => openExerciseForm(exId));
+    if (awaitsStretches(ex)) pickRoutineStretches(exId);
   }
 
   function openExerciseDetail(exId, back) {
@@ -9468,9 +9632,11 @@
     const section = ex ? sectionOf(ex) : (preset.section || 'goal');
     const bodyRegion = ex ? (ex.bodyRegion || 'upper') : 'upper';
     const offerStretches = ex ? stretchyHabit(ex) : !!preset.routine;
-    let selectedStretches = ex ? (isRoutine(ex) ? routineSteps(ex) : []) : preset.routine ? DEFAULT_STRETCHES.slice() : [];
+    let selectedStretches = ex && isRoutine(ex) ? routineSteps(ex) : [];
     let selectedHold = (ex && ex.hold) || 30;
-    const nounOf = (k) => (k !== 'habit' ? 'exercise' : offerStretches && selectedStretches.length ? 'routine' : 'habit');
+    const startedAsRoutine = ex ? Array.isArray(ex.stretches) : !!preset.routine;
+    const routineForm = () => offerStretches && (startedAsRoutine || selectedStretches.length > 0);
+    const nounOf = (k) => (k !== 'habit' ? 'exercise' : routineForm() ? 'routine' : 'habit');
     const capital = (w) => w[0].toUpperCase() + w.slice(1);
 
     openModal(`
@@ -9797,11 +9963,12 @@
         wireWeightGoalField();
       } else if (selectedKind === 'habit') {
         // A routine is checked off by its last stretch, once a day, so it has no Times per day.
-        const routine = offerStretches && selectedStretches.length > 0;
+        const routine = routineForm();
+        const n = selectedStretches.length;
         wrap.innerHTML = `
           ${offerStretches ? `<div class="field"><span class="field-label">Stretches</span>
-            <div class="value-line"><span>${routine ? escapeHtml(stretchCount(selectedStretches.length)) : 'None'}</span><button type="button" class="link-btn" id="exStretchEdit">${routine ? 'Change' : 'Add'}</button></div>
-            <span class="muted-text field-hint">${routine ? 'Ticked off one by one. The last one checks the habit off for the day.' : 'Add stretches to tick them off one by one, each with a picture.'}</span></div>` : ''}
+            <div class="value-line"><span>${n ? escapeHtml(stretchCount(n)) : routine ? 'None yet' : 'None'}</span><button type="button" class="link-btn" id="exStretchEdit">${n ? 'Change' : routine ? 'Pick' : 'Add'}</button></div>
+            <span class="muted-text field-hint">${n ? 'Ticked off one by one. The last one checks the habit off for the day.' : routine ? 'Pick the stretches you want, each with a picture.' : 'Add stretches to tick them off one by one, each with a picture.'}</span></div>` : ''}
           ${routine ? `<div class="field"><span class="field-label">Hold each</span>
             <div class="segmented" id="exHoldSegmented" role="radiogroup" aria-label="Hold each">${HOLD_CHOICES.map((n) => `<button type="button" data-hold="${n}" role="radio">${n} s</button>`).join('')}</div>
             <span class="muted-text field-hint">ACSM: 10 to 30 s suits most adults; 30 to 60 s may help more in later life.</span></div>`
@@ -9845,9 +10012,9 @@
         wrap.innerHTML = `
           <label class="field"><span class="field-label">Distance goal (${Units.distanceUnitLabel()}) <span class="muted-text">(optional)</span></span>
             <input type="number" step="any" id="goalDistanceInput" value="${distVal}"${canonAttr(ex && ex.distanceGoal)} placeholder="e.g. 5" /></label>
-          <div class="field"><span class="field-label">Pace goal (min:sec per ${Units.distanceUnitLabel()}) <span class="muted-text">(optional)</span></span>
+          ${paceGoalOffered(ex || { kind: 'cardio', name: document.getElementById('exName').value }) ? `<div class="field"><span class="field-label">Pace goal (min:sec per ${Units.distanceUnitLabel()}) <span class="muted-text">(optional)</span></span>
             <div class="inline-time-fields"><input type="number" step="1" min="0" id="goalPaceMin" value="${mins}"${canonAttr(ex && ex.paceGoal)} placeholder="min" /><input type="number" step="1" min="0" max="59" id="goalPaceSec" value="${secs}" placeholder="sec" /></div></div>
-          <p class="field-hint muted-text">Leave either blank to skip that goal. One logged run counts toward both.</p>`;
+          <p class="field-hint muted-text">Leave either blank to skip that goal. One logged session counts toward both.</p>` : ''}`;
       }
     }
 
@@ -9856,6 +10023,8 @@
       selectedKind = k;
       const noun = nounOf(k);
       document.getElementById('exSectionField').hidden = k === 'habit';
+      // A habit has nothing to convert to, so its form does not offer the type.
+      document.getElementById('exKindField').hidden = k === 'habit';
       if (!opts.goalOnly) modalSheet().querySelector('h2').textContent = `${editing ? 'Edit' : 'Add'} ${noun}`;
       if (editing) {
         document.getElementById('archiveToggleBtn').textContent = `${ex.archived ? 'Unarchive' : 'Archive'} ${noun}`;
@@ -9874,6 +10043,14 @@
     paintGroup();
     setKindUI(selectedKind);
     if (opts.goalOnly) showGoalOnly();
+    if (!editing && preset.routine) byId('exStretchEdit')?.click();
+    // A daily target added from Routine asks only what it needs: name, the daily number and how it
+    // is measured. Muscles follow the name; the rest is in Edit later.
+    if (!editing && preset.section === 'daily' && preset.kind === 'reps') {
+      modalSheet().querySelector('.form-card').classList.add('slim-form');
+      modalSheet().querySelector('h2').textContent = 'Add daily target';
+      document.getElementById('saveExerciseBtn').textContent = 'Add daily target';
+    }
 
     byId('exLinkBtn')?.addEventListener('click', () => openLinkPicker(exId));
     document.getElementById('saveExerciseBtn').addEventListener('click', () => {
@@ -9891,7 +10068,7 @@
         // (recomputeStandardGoals) once both exist. Refusing to save left the user stuck.
         standardPending = goal == null;
       } else if (selectedKind === 'habit') {
-        goal = selectedStretches.length ? 1 : selectedTimes;
+        goal = routineForm() ? 1 : selectedTimes;
       } else if (selectedKind === 'weight' || selectedKind === 'reps') {
         const raw = parseFloat(document.getElementById('goalInput').value);
         if (!Number.isNaN(raw) && raw > 0) {
@@ -9901,8 +10078,10 @@
         // Cardio: read both optional goals independently; either, neither or both may be set.
         const rawDist = parseFloat(document.getElementById('goalDistanceInput').value);
         if (!Number.isNaN(rawDist) && rawDist > 0) distanceGoal = fieldCanon(document.getElementById('goalDistanceInput'), Units.displayToMi);
-        const m = parseFloat(document.getElementById('goalPaceMin').value) || 0;
-        const s = parseFloat(document.getElementById('goalPaceSec').value) || 0;
+        // Sports without a pace goal field keep whatever pace goal they already had.
+        if (!byId('goalPaceMin') && ex) paceGoal = ex.paceGoal ?? null;
+        const m = parseFloat(byId('goalPaceMin')?.value) || 0;
+        const s = parseFloat(byId('goalPaceSec')?.value) || 0;
         if (m < 0 || s < 0 || s >= 60) { toast('Pace needs whole minutes and 0 to 59 seconds.'); return; }
         if (m > 0 || s > 0) {
           const minEl = document.getElementById('goalPaceMin');
@@ -9934,7 +10113,7 @@
         ex.goal = goal; // meaningful for weight/reps only; left null and unread for cardio
         if (selectedKind === 'reps' && selectedUnit === 'time') ex.unit = 'time'; else delete ex.unit;
         if (selectedKind === 'habit') ex.repeat = selectedRepeat; else delete ex.repeat;
-        if (selectedKind === 'habit' && selectedStretches.length) { ex.stretches = selectedStretches; ex.hold = selectedHold; }
+        if (selectedKind === 'habit' && routineForm()) { ex.stretches = selectedStretches; ex.hold = selectedHold; }
         else { delete ex.stretches; delete ex.hold; delete ex.ticks; }
         if (iconField.value()) ex.icon = iconField.value(); else delete ex.icon;
       } else {
@@ -9949,7 +10128,7 @@
         if (standardMetric()) newEx.liftType = selectedLiftType || null;
         if (selectedKind === 'cardio') { newEx.distanceGoal = distanceGoal; newEx.paceGoal = paceGoal; }
         if (selectedKind === 'habit') newEx.repeat = selectedRepeat;
-        if (selectedKind === 'habit' && selectedStretches.length) { newEx.stretches = selectedStretches; newEx.hold = selectedHold; }
+        if (selectedKind === 'habit' && routineForm()) { newEx.stretches = selectedStretches; newEx.hold = selectedHold; }
         if (selectedKind === 'reps' && selectedUnit === 'time') newEx.unit = 'time';
         if (iconField.value()) newEx.icon = iconField.value();
         state.exercises.push(newEx);
@@ -10200,7 +10379,7 @@
         </div>
 
         <div class="field" id="trkUnitLabelField" hidden>
-          <span class="field-label">Unit label <span class="muted-text">(optional, e.g. "kcal", "g", "steps")</span></span>
+          <span class="field-label">Unit label <span class="muted-text">(optional, e.g. "cal", "g", "steps")</span></span>
           <input type="text" id="trkUnitLabelInput" value="${tracker && tracker.unitLabel ? escapeHtml(tracker.unitLabel) : ''}" maxlength="20" />
         </div>
 
@@ -10549,7 +10728,7 @@
           <span>${MACRO_LABELS[k]} <span class="muted-text" data-macro-hint="${k}"></span></span>
         </div>
         <label class="field" data-macro-goal-field="${k}" hidden>
-          <span class="field-label">Daily goal (${MACRO_UNITS[k] || 'kcal'})</span>
+          <span class="field-label">Daily goal (${MACRO_UNITS[k] || 'cal'})</span>
           <input type="number" step="any" min="0" data-macro-goal-input="${k}" />
         </label>`).join('');
       wrap.dataset.built = '1';
@@ -10581,7 +10760,7 @@
       const hint = wrap.querySelector(`[data-macro-hint="${k}"]`);
       if (hint) {
         hint.textContent = k === 'calories'
-          ? (info.enabled && info.goal != null ? `(goal: ${fmtMacroValue(k, info.goal)} kcal)` : '(type a number)')
+          ? (info.enabled && info.goal != null ? `(goal: ${fmtMacroValue(k, info.goal)} cal)` : '(type a number)')
           : (info.goal != null ? `(goal: ${fmtMacroValue(k, info.goal)})` : '(no goal set)');
       }
     });
@@ -10633,7 +10812,7 @@
     // field above.
     if (document.activeElement !== document.getElementById('waterGoalInput')) {
       const goalInput = document.getElementById('waterGoalInput');
-      goalInput.value = state.water.goalMl ? round(Units.mlToDisplay(state.water.goalMl), 1) : '';
+      goalInput.value = state.water.goalMl ? round(Units.mlToDisplay(state.water.goalMl), 0) : '';
       // See fieldCanon(): saving the untouched field must keep the stored milliliters.
       goalInput.defaultValue = goalInput.value;
       if (state.water.goalMl) goalInput.dataset.canon = state.water.goalMl; else delete goalInput.dataset.canon;
@@ -10677,7 +10856,7 @@
       ['lifting','workout','Lifting & progression',''],
       ['cardio','footprints','Running & cardio','Distance and running level']]],
     ['Personalize',[
-      ['week','calendar','Workout streak',''],
+      ['week','calendar','Workout days',''],
       ['layout','layers','Home screen','Section order and visibility'],
       ['areas','calendar','Tracking areas','Workout, Routine, Body, Water, Food'],
       ['insights','gauge','Charts & insights','Tables, muscle groups and recovery'],
@@ -10919,7 +11098,7 @@
     document.querySelectorAll('.pref-page [data-sub-of]').forEach((row) => {
       row.hidden = !state.settings[row.dataset.subOf] || (row.dataset.needs === 'sleep' && !activeTrackers().some((t) => t.kind === 'sleep'))
         || (row.dataset.needs === 'workoutGoal' && !state.settings.dailyWorkoutGoal)
-        || (row.dataset.needs === 'simpleLift' && !state.settings.simpleLiftForm);
+        || (row.dataset.needs === 'simpleLift' && !state.settings.simpleLiftForm && !state.settings.simpleLiftFormKeep);
     });
 
     document.getElementById('distanceUnitSegmented').closest('.setting-row').hidden = !state.settings.trackCardio;
@@ -11122,8 +11301,8 @@
   const SETUP_STEP_LEADS = {
     interests: 'Free, with no account, and everything stays on this phone. Pick only what you will use; anything left off stays out of sight until you turn it on in Settings.',
     about: 'All optional. Each answer powers one thing, and every one can be skipped.',
-    lifting: 'Every lift is added to your library for you. Tick the ones you want a goal for; each goal can be changed later.',
-    cardio: 'Every cardio activity is added to your library for you. Tick the ones you want a distance or pace goal for.',
+    lifting: 'All 1,142 exercises are ready to log, nothing to add first. Tick a lift only if you want a goal for it; goals can be changed later.',
+    cardio: 'Every cardio activity is ready to log, nothing to add first. Tick one only if you want a distance or pace goal for it.',
     food: 'Set a daily calorie target and choose what to track. All of it can be changed in Manage > Food.',
     water: 'A guide from your height and weight, or type your own number. You can change it in Manage > Water.',
     habits: 'Anything you want to check off and keep consistent. Tap to add, or add your own; you can change how often later.',
@@ -11278,7 +11457,7 @@
     const cm = state.settings.lengthUnit === 'cm';
     // Only questions for modules that use the answer are shown (see the note below).
     const showWeight = i.lifting || i.bodyweight || i.food;
-    const showBody = i.lifting || i.food;
+    const showBody = i.lifting || i.food || i.running;
     const why = (text) => `<div class="why">${uiIconInfo()}<span>${text}</span></div>`;
     const skipLink = (key, skipped) => `<button type="button" class="link-btn" data-skip-card="${key}" aria-pressed="${skipped}">${skipped ? 'Add' : 'Skip'}</button>`;
     const field = (id, value, suffix, label, extra = '', disabled = false) => `<div class="input-unit"><input type="number" ${extra} id="${id}" value="${escapeHtml(value)}" aria-label="${label}" ${disabled ? 'disabled' : ''} /><span class="u">${suffix}</span></div>`;
@@ -11298,6 +11477,7 @@
         ${field('setupWeightGoal', a.skipWeight ? '' : a.weightGoalValue, Units.weightUnitLabel(), `Target weight in ${Units.weightUnitLabel()}`, 'step="any" min="0" inputmode="decimal"', a.skipWeight)}` : ''}
         ${why("Used for your weight chart's starting point and for strength standards such as bench press relative to body weight.")}
       </div>` : ''}
+      ${i.bodyweight ? `<div class="card setup-card setup-sleep">${setupBoolRowHtml('setupTrackSleep', 'Track sleep too', a.trackSleep !== false)}</div>` : ''}
       ${showBody ? `<div class="card pad setup-card">
         <div class="setup-card-head"><span class="setup-card-title">${itemIconHtml('standing', true)}<span class="lbl">Height, age and sex</span></span>${skipLink('body', a.skipBody)}</div>
         <div class="input-pair${cm ? '' : ' is-wide'}">
@@ -11327,6 +11507,7 @@
         renderSetupStepAbout();
       });
     });
+    wireSetupBoolRow('setupTrackSleep', (v) => { captureSetupStep(); a.trackSleep = v; renderSetupStepAbout(); });
   }
 
   // Wizard last step: the habits catalog, with the five suggested ones up front and the rest
@@ -11339,12 +11520,12 @@
     const nGoals = (i.lifting ? setupLiftGoalCount() : 0) + (i.running ? setupCardioGoalCount() : 0);
     const training = i.lifting || i.running;
     // Until the first workout, Routine's Workout goal row stands in for the Workout card.
-    if (i.habits && (training || nHabits)) chips.push(['Routine', training && 'Workout goal', nHabits && plural(nHabits, 'habit')].filter(Boolean).join(' · '));
+    if (i.habits && (training || nHabits)) chips.push(['Routine', training && 'Workout days', nHabits && plural(nHabits, 'habit')].filter(Boolean).join(' · '));
     else if (training) chips.push('Workout');
     if (nGoals) chips.push(`Goals · ${nGoals}`);
     if (i.food) {
       const kcal = a.calorieMode === 'manual' ? Math.round(parseFloat(a.calorieManual)) : a.calorieMode === 'calc' ? (setupCalcPreview() || {}).calories : null;
-      chips.push(kcal > 0 ? `Nutrition · ${kcal.toLocaleString()} kcal` : 'Nutrition');
+      chips.push(kcal > 0 ? `Food · ${kcal.toLocaleString()} cal` : 'Food');
     }
     if (i.water) chips.push(`Water · ${fmtWaterAmount(setupWaterMl())}`);
     if (i.bodyweight) chips.push(a.weightGoalValue !== '' ? 'Weight · goal set' : 'Weight');
@@ -11421,41 +11602,79 @@
   // Each goal has a typical value for someone new, with some experience, and experienced; the
   // step's Experience switch picks which one shows.
   const LIFT_LEVELS = [['new', 'New'], ['some', 'Some'], ['experienced', 'Experienced']];
+  const LIFT_LEVEL_HINTS = [
+    'Lifting regularly for under 6 months, or starting out. Suggested goals and the first workouts start easy.',
+    'About 6 months to 2 years of regular lifting.',
+    '2 years or more of regular lifting.',
+  ];
   const liftLevel = () => Math.max(0, LIFT_LEVELS.findIndex(([k]) => k === setupAnswers.experience));
   // The typical numbers live in S.SETUP_GOALS, so About the numbers lists the same ones.
   const SETUP_LIFTS = [
-    { id: 'bench', mv: 'cat_mv_bench_press', lift: 'bench', notes: ['the bar and a 25 a side', 'one plate a side', 'two plates a side'] },
-    { id: 'squat', mv: 'cat_mv_squat', lift: 'squat', notes: ['one plate a side', 'a plate and a 25 a side', 'three plates a side'] },
-    { id: 'deadlift', mv: 'cat_mv_deadlift', lift: 'deadlift', notes: ['one plate a side', 'two plates a side', 'four plates a side'] },
-    { id: 'ohp', mv: 'cat_mv_ohp', lift: 'shoulder-press', notes: ['the bar and a 10 a side', 'the bar and a 25 a side', 'one plate a side'] },
+    { id: 'bench', mv: 'cat_mv_bench_press', lift: 'bench' },
+    { id: 'squat', mv: 'cat_mv_squat', lift: 'squat' },
+    { id: 'deadlift', mv: 'cat_mv_deadlift', lift: 'deadlift' },
+    { id: 'ohp', mv: 'cat_mv_ohp', lift: 'shoulder-press' },
     { id: 'pushups', mv: 'cat_mv_pushups', notes: 'in a day' },
     { id: 'pullups', mv: 'cat_mv_pullups', notes: 'in a day' },
     { id: 'bwsquats', mv: 'cat_mv_bw_squats', notes: 'in a day' },
     { id: 'dips', mv: 'cat_mv_dips', notes: 'in a day' },
     { id: 'plank', mv: 'cat_mv_plank', notes: 'held at once' },
   ].map((def) => Object.defineProperties(def, {
-    typical: { get: () => S.SETUP_GOALS[def.id][liftLevel()], enumerable: true },
-    note: { get: () => (Array.isArray(def.notes) ? def.notes[liftLevel()] : def.notes), enumerable: true },
+    typical: { get: () => setupTypical(def), enumerable: true },
+    note: { get: () => (def.lift ? plateNote(setupTypical(def)) : def.notes), enumerable: true },
   }));
+  // Barbell goals for metric setups, on 2.5 kg steps rather than converted pounds.
+  const SETUP_GOALS_KG = { bench: [40, 60, 100], squat: [60, 80, 140], deadlift: [60, 100, 180], ohp: [30, 40, 60] };
+  // The suggested goal in pounds. With body weight and sex it is the strength standard for the
+  // chosen experience; without them, the typical number for the unit system.
+  function setupTypical(def) {
+    const level = liftLevel();
+    if (!def.lift) return S.SETUP_GOALS[def.id][level];
+    const metric = Units.weightUnitLabel() === 'kg';
+    const w = parseFloat(setupAnswers.weight);
+    const fitted = w > 0 && setupAnswers.sex ? computeStandardGoal(def.lift, EXPERIENCE_TIER[setupAnswers.experience], Units.displayToLb(w), setupAnswers.sex) : null;
+    if (fitted) return metric ? Units.displayToLb(Math.round(Units.lbToDisplay(fitted) / 2.5) * 2.5) : fitted;
+    return metric ? Units.displayToLb(SETUP_GOALS_KG[def.id][level]) : S.SETUP_GOALS[def.id][level];
+  }
+  const setupFitted = () => parseFloat(setupAnswers.weight) > 0 && !!setupAnswers.sex;
+  // What a barbell weight looks like on the bar: 45 lb plates on a 45 lb bar, or 20 kg plates
+  // on a 20 kg bar.
+  function plateNote(lb) {
+    const metric = Units.weightUnitLabel() === 'kg';
+    const unit = metric ? 'kg' : 'lb';
+    const total = metric ? Math.round(Units.lbToDisplay(lb) / 2.5) * 2.5 : lb;
+    const bar = metric ? 20 : 45;
+    const side = (total - bar) / 2;
+    if (side <= 0) return 'the empty bar';
+    const n = Math.floor(side / bar + 1e-9);
+    const rest = round(side - n * bar, 2);
+    const plates = n ? `${['one', 'two', 'three', 'four', 'five', 'six'][n - 1] || n} ${metric ? '20 kg ' : ''}plate${n > 1 ? 's' : ''}` : '';
+    if (!n) return `the bar and ${rest} ${unit} a side`;
+    return `${plates}${rest ? ` and ${rest} ${unit}` : ''} a side`;
+  }
   // Distance in miles, pace in seconds per mile.
   const SETUP_CARDIO = [
-    { id: 'running', mv: 'cat_mv_running', dist: 5, pace: 600 },
-    { id: 'walking', mv: 'cat_mv_walking', dist: 3, pace: 900 },
-    { id: 'cycling', mv: 'cat_mv_cycling', dist: 15, pace: 240 },
-    { id: 'hiking', mv: 'cat_mv_hiking', dist: 5, pace: 1200 },
-    { id: 'rowing', mv: 'cat_mv_rowing', dist: 3, pace: 480 },
-    { id: 'swimming', mv: 'cat_mv_swimming', dist: 1, pace: 2400 },
+    { id: 'running', mv: 'cat_mv_running', dist: 3.1, pace: 600, km: 5, perKm: 360 },
+    { id: 'walking', mv: 'cat_mv_walking', dist: 3, pace: 900, km: 5, perKm: 570 },
+    { id: 'cycling', mv: 'cat_mv_cycling', dist: 15, pace: 240, km: 25, perKm: 150 },
+    { id: 'hiking', mv: 'cat_mv_hiking', dist: 5, pace: 1200, km: 8, perKm: 750 },
+    { id: 'rowing', mv: 'cat_mv_rowing', dist: 3, pace: 480, km: 5, perKm: 300 },
+    { id: 'swimming', mv: 'cat_mv_swimming', dist: 1, pace: 2400, km: 1.5, perKm: 1500 },
   ];
   const setupMv = (def) => MOVEMENTS[def.mv];
   const isWeightGoal = (def) => setupMv(def).kind === 'weight';
   const isTimedGoal = (def) => setupMv(def).unit === 'time';
-  const setupLiftDefaultText = (def) => (isWeightGoal(def) ? String(round(Units.lbToDisplay(def.typical), 0)) : String(def.typical));
+  const setupLiftDefaultText = (def) => (isWeightGoal(def) ? String(round(Units.lbToDisplay(def.typical), Units.weightUnitLabel() === 'kg' ? 1 : 0)) : String(def.typical));
   const setupLiftUnit = (def) => (isWeightGoal(def) ? Units.weightUnitLabel() : isTimedGoal(def) ? 'sec' : 'reps');
   const setupLiftLabel = (def) => (isWeightGoal(def) ? 'Goal weight' : isTimedGoal(def) ? 'Hold goal' : 'Reps in a day');
   const setupLiftTypicalText = (def) => (isWeightGoal(def) ? fmtWeight(def.typical) : isTimedGoal(def) ? fmtHold(def.typical) : `${def.typical} reps`);
+  // Typical cardio goals come in round numbers for each unit system: 5 km, not 3.1 mi converted.
+  const metricCardio = () => Units.distanceUnitLabel() === 'km';
+  const typicalDistMi = (def) => (metricCardio() ? def.km / 1.609344 : def.dist);
+  const typicalPaceMi = (def) => (metricCardio() ? def.perKm * 1.609344 : def.pace);
   const cardioDefaults = (def) => {
-    const s = Math.round(Units.secPerMiToDisplaySecPerUnit(def.pace));
-    return { dist: String(round(Units.miToDisplay(def.dist), 1)), min: String(Math.floor(s / 60)), sec: String(s % 60) };
+    const s = metricCardio() ? def.perKm : Math.round(Units.secPerMiToDisplaySecPerUnit(def.pace));
+    return { dist: String(metricCardio() ? def.km : round(Units.miToDisplay(def.dist), 1)), min: String(Math.floor(s / 60)), sec: String(s % 60) };
   };
   const newLiftGoal = () => ({ on: true, mode: 'fixed', tier: EXPERIENCE_TIER[setupAnswers.experience] || 'intermediate', text: null });
   const newCardioGoal = () => ({ on: true, type: 'distance', dist: null, min: null, sec: null });
@@ -11476,10 +11695,10 @@
   function setupCardioValues(def, g) {
     const d = cardioDefaults(def);
     const n = parseFloat(g.dist);
-    const dist = g.dist == null || g.dist === d.dist || !(n > 0) ? def.dist : Units.displayToMi(n);
+    const dist = g.dist == null || g.dist === d.dist || !(n > 0) ? typicalDistMi(def) : Units.displayToMi(n);
     const untouched = (g.min == null || g.min === d.min) && (g.sec == null || g.sec === d.sec);
     const paceSec = (parseInt(g.min == null ? d.min : g.min, 10) || 0) * 60 + (parseInt(g.sec == null ? d.sec : g.sec, 10) || 0);
-    const pace = untouched ? def.pace : (paceSec > 0 ? Units.displaySecPerUnitToSecPerMi(paceSec) : def.pace);
+    const pace = untouched ? typicalPaceMi(def) : (paceSec > 0 ? Units.displaySecPerUnitToSecPerMi(paceSec) : typicalPaceMi(def));
     return { distanceGoal: g.type !== 'pace' ? dist : null, paceGoal: g.type !== 'distance' ? pace : null };
   }
   // Picks the number of ticked goals, for the summary on the last step.
@@ -11527,7 +11746,7 @@
       const g = a.liftGoals[def.id];
       const on = !!(g && g.on);
       const std = on && def.lift && g.mode === 'standard' && canUseStandards;
-      const desc = on ? `Goal ${escapeHtml(setupLiftTypicalText(Object.assign({}, def, { typical: std ? computeStandardGoal(def.lift, g.tier, bwLb, a.sex) : setupLiftValue(def, g) })))}` : `Typical ${escapeHtml(setupLiftTypicalText(def))}, ${def.note}`;
+      const desc = on ? `Goal ${escapeHtml(setupLiftTypicalText(Object.assign({}, def, { typical: std ? computeStandardGoal(def.lift, g.tier, bwLb, a.sex) : setupLiftValue(def, g) })))}` : `${def.lift && setupFitted() ? 'For you' : 'Typical'} ${escapeHtml(setupLiftTypicalText(def))}, ${def.note}`;
       const mv = setupMv(def);
       return pickRowHtml(`data-lift-pick="${def.id}"`, exerciseArtSvg({ catalogId: mv.id, kind: mv.kind }) ? exerciseIconHtml({ catalogId: mv.id, kind: mv.kind }) : mv.icon, mv.name, desc, on) + (on ? `<div class="pick-panel">${panelFor(def, g)}</div>` : '');
     };
@@ -11541,6 +11760,7 @@
     document.getElementById('setupContent').innerHTML = `
       <span class="lbl">Your experience</span>
       ${setupSegHtml('data-lift-level', 'Lifting experience', LIFT_LEVELS, LIFT_LEVELS[liftLevel()][0])}
+      <div class="why">${uiIconInfo()}<span>${LIFT_LEVEL_HINTS[liftLevel()]}</span></div>
       <div class="card pad setup-card">
         <div class="setup-card-head"><span class="setup-card-title"><span class="item-icon item-icon-sm" aria-hidden="true">${STATIC_ICONS.calendar}</span><span class="lbl">Days a week</span></span></div>
         ${setupSegHtml('data-lift-days', 'Workout days a week', ['2', '3', '4', '5'].map((n) => [n, n]), a.workoutDays)}
@@ -11559,7 +11779,7 @@
         ${form.error ? `<p class="setup-error" role="alert">${escapeHtml(form.error)}</p>` : ''}
         <div class="setup-actions-row"><button type="button" class="btn btn-primary" id="goalFormAdd">Add goal</button><button type="button" class="btn btn-ghost" id="goalFormCancel">Cancel</button></div>
       </div>` : `<button type="button" class="btn btn-secondary btn-block" id="setupGoalAdd">${uiIcon('plus')} Add your own goal</button>`}
-      <div class="note-box">${uiIconInfo()}<span>${a.liftGoals && setupLiftGoalCount() ? `${setupLiftGoalCount()} goal${setupLiftGoalCount() === 1 ? '' : 's'} will appear in Charts.` : 'Nothing is ticked, so no goals are set. Your exercises are still all in the Log.'}</span></div>`;
+      <div class="note-box">${uiIconInfo()}<span>${a.liftGoals && setupLiftGoalCount() ? `${setupLiftGoalCount()} goal${setupLiftGoalCount() === 1 ? '' : 's'} will appear in Charts.` : 'Nothing is ticked, so no goals are set. Every exercise can still be logged from Log.'}</span></div>`;
 
     document.querySelectorAll('#setupContent [data-lift-pick]').forEach((b) => b.addEventListener('click', () => {
       captureSetupStep();
@@ -11609,14 +11829,15 @@
       const g = a.cardioGoals[def.id];
       const on = !!(g && g.on);
       const mv = setupMv(def);
-      const typical = `${fmtDistance(def.dist)} · ${fmtPace(def.pace)}`;
+      const typical = `${fmtDistance(typicalDistMi(def))} · ${fmtPaceFor(mv, typicalPaceMi(def))}`;
+      const paceOk = paceGoalOffered(mv);
       let panel = '';
       if (on) {
         const d = cardioDefaults(def);
         panel = `<div class="pick-panel">
-          ${setupSegHtml(`data-cardio-type="${def.id}"`, `${mv.name} goal type`, [['distance', 'Distance'], ['pace', 'Pace'], ['both', 'Both']], g.type)}
-          ${g.type !== 'pace' ? goalInputHtml(`data-cardio-dist="${def.id}"`, 'Distance goal', Units.distanceUnitLabel(), g.dist == null ? d.dist : g.dist, `${mv.name} distance goal`) : ''}
-          ${g.type !== 'distance' ? `<div class="field"><span class="field-label">Pace goal (min:sec per ${Units.distanceUnitLabel()})</span>
+          ${paceOk ? setupSegHtml(`data-cardio-type="${def.id}"`, `${mv.name} goal type`, [['distance', 'Distance'], ['pace', 'Pace'], ['both', 'Both']], g.type) : ''}
+          ${g.type !== 'pace' || !paceOk ? goalInputHtml(`data-cardio-dist="${def.id}"`, 'Distance goal', Units.distanceUnitLabel(), g.dist == null ? d.dist : g.dist, `${mv.name} distance goal`) : ''}
+          ${g.type !== 'distance' && paceOk ? `<div class="field"><span class="field-label">Pace goal (min:sec per ${Units.distanceUnitLabel()})</span>
             <div class="input-pair">
               <div class="input-unit"><input type="number" step="1" min="0" inputmode="numeric" data-cardio-min="${def.id}" value="${escapeHtml(g.min == null ? d.min : g.min)}" aria-label="${mv.name} pace minutes" /><span class="u">min</span></div>
               <div class="input-unit"><input type="number" step="1" min="0" max="59" inputmode="numeric" data-cardio-sec="${def.id}" value="${escapeHtml(g.sec == null ? d.sec : g.sec)}" aria-label="${mv.name} pace seconds" /><span class="u">sec</span></div>
@@ -11624,7 +11845,7 @@
         </div>`;
       }
       const v = on ? setupCardioValues(def, g) : null;
-      const goalText = v ? [v.distanceGoal != null && fmtDistance(v.distanceGoal), v.paceGoal != null && fmtPace(v.paceGoal)].filter(Boolean).join(' · ') : '';
+      const goalText = v ? [v.distanceGoal != null && fmtDistance(v.distanceGoal), v.paceGoal != null && fmtPaceFor(mv, v.paceGoal)].filter(Boolean).join(' · ') : '';
       return pickRowHtml(`data-cardio-pick="${def.id}"`, mv.icon, mv.name, on ? `Goal ${escapeHtml(goalText)}` : `Typical ${typical}`, on) + panel;
     };
     const others = CATALOG.movements.filter((m) => m.kind === 'cardio' && !SETUP_CARDIO.some((d) => d.mv === m.id)).map((m) => m.name);
@@ -11700,6 +11921,31 @@
     return nutritionTargetsFor(Units.displayToLb(w), h, age, sex, state.settings.nutritionCalc.activityLevel, setupAnswers.calorieGoal);
   }
 
+  // The calorie estimate's missing answers, asked right here rather than on the step before.
+  function setupMissingHtml() {
+    const a = setupAnswers;
+    const cm = state.settings.lengthUnit === 'cm';
+    const box = (key, value, unit, label) => `<div class="input-unit"><input type="number" data-setup-fill="${key}" value="${escapeHtml(value)}" aria-label="${label}" /><span class="u">${unit}</span></div>`;
+    const fields = [
+      !(parseFloat(a.weight) > 0) && box('weight', a.weight, Units.weightUnitLabel(), 'Body weight'),
+      !heightCmFromSetup() && (cm ? box('heightCm', a.heightCm, 'cm', 'Height in cm') : box('heightFt', a.heightFt, 'ft', 'Height, feet') + box('heightIn', a.heightIn, 'in', 'Height, inches')),
+      !(parseInt(a.age, 10) > 0) && box('age', a.age, 'age', 'Age'),
+    ].filter(Boolean).join('');
+    return `<div class="setup-fill"><span class="muted-text">The estimate needs a few more answers. They stay on this phone.</span>
+      ${fields ? `<div class="setup-fill-row">${fields}</div>` : ''}
+      ${a.sex ? '' : `<div class="segmented" role="radiogroup" aria-label="Sex">${[['male', 'Male'], ['female', 'Female']].map(([v, l]) => `<button type="button" role="radio" data-setup-sex="${v}" aria-checked="false">${l}</button>`).join('')}</div>`}</div>`;
+  }
+  function wireSetupMissing(rerender) {
+    document.querySelectorAll('#setupContent [data-setup-fill]').forEach((el) => el.addEventListener('change', () => {
+      setupAnswers[el.dataset.setupFill] = el.value;
+      setupAnswers.skipWeight = false; setupAnswers.skipBody = false;
+      rerender();
+    }));
+    document.querySelectorAll('#setupContent [data-setup-sex]').forEach((b) => b.addEventListener('click', () => {
+      setupAnswers.sex = b.dataset.setupSex; setupAnswers.skipBody = false; rerender();
+    }));
+  }
+
   function renderSetupStepFood() {
     const a = setupAnswers; const m = a.calorieMode;
     if (!a.macros) a.macros = { protein: macroGoalInfo('protein').enabled, carbs: macroGoalInfo('carbs').enabled, fat: macroGoalInfo('fat').enabled, sugar: false, sodium: false, caffeine: false };
@@ -11723,10 +11969,10 @@
           <div class="segmented segmented-fill" id="setupCalGoalSeg" role="radiogroup" aria-label="Goal">
             ${[['lose', 'Lose'], ['maintain', 'Maintain'], ['gain', 'Gain']].map(([v, l]) => `<button type="button" role="radio" data-goal="${v}" aria-checked="${a.calorieGoal === v}">${l}</button>`).join('')}
           </div>
-          ${preview && !preview.missing ? `<div class="setup-big"><b>${preview.calories.toLocaleString()}</b><span class="muted-text">kcal a day</span></div>
+          ${preview && !preview.missing ? `<div class="setup-big"><b>${preview.calories.toLocaleString()}</b><span class="muted-text">cal a day</span></div>
             <div class="muted-text">About ${preview.protein} g protein a day.</div>
             <div class="note-box">${uiIconInfo()}<span>Estimated from your height, weight, age and sex, with a moderate activity level. A starting point you can change any time.</span></div>`
-            : `<div class="note-box">${uiIconInfo()}<span>Needs your height, weight, age and sex from the About you step. Without them, Fit Log asks you to enter a number instead.</span></div>`}` : ''}
+            : setupMissingHtml()}` : ''}
         ${m === 'manual' ? `<label class="field"><span class="field-label">Daily calories</span>
           <input type="number" step="any" min="0" id="setupCalories" value="${escapeHtml(a.calorieManual)}" placeholder="e.g. 2300" /></label>` : ''}
         ${m === 'none' ? '<div class="note-box">' + uiIconInfo() + '<span>Home shows your daily total. See the full breakdown in Charts.</span></div>' : ''}
@@ -11747,6 +11993,7 @@
     document.querySelectorAll('#setupMacroChips [data-macro]').forEach((btn) => btn.addEventListener('click', () => {
       captureSetupStep(); a.macros[btn.dataset.macro] = !a.macros[btn.dataset.macro]; renderSetupStepFood();
     }));
+    wireSetupMissing(renderSetupStepFood);
   }
 
   // Text and number inputs are read here, just before the step changes (toggles
@@ -11923,7 +12170,7 @@
     // An interest that is off archives its tracker (as Manage does) rather than
     // omitting it, so turning it on later is an un-archive.
     if (!i.bodyweight) trackers.find((tr) => tr.id === 'trk_weight').archived = true;
-    if (!i.bodyweight) trackers.find((tr) => tr.id === 'trk_sleep').archived = true;
+    if (!i.bodyweight || setupAnswers.trackSleep === false) trackers.find((tr) => tr.id === 'trk_sleep').archived = true;
 
     const measurements = [];
     if (weightLb != null) {
@@ -11975,6 +12222,7 @@
       state.settings.weekTarget = Number(a.workoutDays);
       state.settings.workoutGoalWeekly = true;
       state.settings.simpleLiftForm = a.experience === 'new';
+      state.settings.simpleLiftFormKeep = true;
     }
     state.settings.trackCardio = i.running;
     state.settings.trackHabits = i.habits;
@@ -11996,6 +12244,7 @@
       if (setupAnswers.macros) Object.keys(setupAnswers.macros).forEach((k) => { if (state.settings.macroGoals[k]) state.settings.macroGoals[k].enabled = !!setupAnswers.macros[k]; });
     }
 
+    state.settings.gettingStartedFrom = todayISO();
     // On failure stay on the wizard: save() has said why and the answers are still
     // in setupAnswers/state.
     if (!save()) return;
@@ -12003,7 +12252,7 @@
     showAppChrome();
     switchTab('dashboard');
     renderAll();
-    toast('All set. Welcome to Fit Log!');
+    toast('All set. Start with the first steps on Home.');
   }
 
   // Show only the `.view` whose data-view matches `tab`, highlight its bottom tab
@@ -12262,6 +12511,7 @@
     Object.entries(settingSwitches).forEach(([id, key]) => {
       document.getElementById(id).addEventListener('click', () => {
         state.settings[key] = !state.settings[key];
+        if (key === 'simpleLiftForm') state.settings.simpleLiftFormKeep = true;
         if (!save()) return;
         renderAll();
       });

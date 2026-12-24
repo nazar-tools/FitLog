@@ -89,6 +89,8 @@
         </div>
       </div>
 
+      <div id="gettingStarted" class="card getting-started" hidden></div>
+
       <button type="button" id="streakCard" class="streak-card"></button>
 
       <div class="section-head" id="dailyTargetsHead" hidden><h2>Routine</h2><span class="muted-text" id="checklistCount"></span></div>
@@ -323,7 +325,7 @@
 
         <div id="workoutTrackedFields">
           <details class="compact-fold manage-tools">
-            <summary>Import &amp; organize<span class="fold-arrow" aria-hidden="true">›</span></summary>
+            <summary>Organize<span class="fold-arrow" aria-hidden="true">›</span></summary>
           <div id="tidyCard" class="card tidy-card" hidden></div>
           </details>
           <div class="section-head">
@@ -344,7 +346,7 @@
             <h2>Habits &amp; reps</h2>
             <div class="head-actions"><button class="btn btn-secondary btn-sm" data-action="open-catalog" data-cat-tab-open="habits">Suggested</button><button class="btn btn-secondary btn-sm btn-icon-label" data-action="add-daily"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg><span>Add</span></button></div>
           </div>
-          <p class="muted-text">Things you do every day. A habit is checked off (once or a few times a day); a daily rep target, like push-ups, adds up toward a number.</p>
+          <p class="muted-text">Things you do regularly. A habit is checked off (once or a few times a day); a stretch routine is a list of stretches ticked off one by one; a daily rep target, like push-ups, adds up toward a number.</p>
           <div id="dailyManageList" class="org-list"></div>
         </div>
       </div>
@@ -439,7 +441,7 @@
             </div>
           </div>
 
-          <p class="muted-text">Add a goal to any tracked field to see it in Charts under Nutrition. Your calorie target follows the choice above.</p>
+          <p class="muted-text">Add a goal to any tracked field to see it in Charts under Food. Your calorie target follows the choice above.</p>
           <div class="card card-list" id="macroGoalRows"></div>
         </div>
       </div>
@@ -563,7 +565,7 @@
           <button type="button" class="switch" id="showRpeSwitch" role="switch" aria-checked="false" aria-label="RPE"><span class="switch-track"><span class="switch-thumb"></span></span></button>
         </div>
         <div class="setting-row is-sub" data-sub-of="trackWorkout" data-needs="simpleLift">
-          <span class="setting-row-label"><span class="setting-icon" data-icon="leaf"></span><span>Simple lift form <span class="muted-text">Easy, Good or Hard for your first three workouts</span></span></span>
+          <span class="setting-row-label"><span class="setting-icon" data-icon="leaf"></span><span>Simple lift form <span class="muted-text">Easy, Good or Hard instead of RPE numbers</span></span></span>
           <button type="button" class="switch" id="simpleLiftFormSwitch" role="switch" aria-checked="false" aria-label="Simple lift form"><span class="switch-track"><span class="switch-thumb"></span></span></button>
         </div>
         <div class="setting-row">
@@ -587,7 +589,7 @@
           <button type="button" class="switch" id="dailyWorkoutGoalSwitch" role="switch" aria-checked="false" aria-label="Workout goal"><span class="switch-track"><span class="switch-thumb"></span></span></button>
         </div>
         <div class="setting-row is-sub" data-sub-of="trackHabits" data-needs="workoutGoal">
-          <span class="setting-row-label"><span class="setting-icon" data-icon="calendar"></span><span>Count by week <span class="muted-text">Days from Workout streak</span></span></span>
+          <span class="setting-row-label"><span class="setting-icon" data-icon="calendar"></span><span>Count by week <span class="muted-text">Workout days a week, set in Workout days</span></span></span>
           <button type="button" class="switch" id="workoutGoalWeeklySwitch" role="switch" aria-checked="false" aria-label="Count the Workout goal by week"><span class="switch-track"><span class="switch-thumb"></span></span></button>
         </div>
         <div class="setting-row">

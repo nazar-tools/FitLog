@@ -133,7 +133,17 @@
   function progress(plan, entry, sets, step, options) {
     const { method = 'adaptive', ceiling = 8, increment = 1 } = options;
     const linear = method === 'linear';
-    const hold = (reason) => ({ ...plan, reason });
+    // A first session that cannot move the plan on (no rating, or other reps than planned) still
+    // sets the start: its heaviest work set of five or more reps, a little lighter unless it
+    // went eight or more.
+    const firstStart = () => {
+      const usable = sets.filter((s) => s.reps >= 5 && s.weight > 0);
+      if (!usable.length) return null;
+      const top = usable.reduce((a, b) => (b.weight > a.weight ? b : a));
+      const start = top.reps >= 8 ? top.weight : reduce(top.weight, 0.95, step) || top.weight;
+      return target(start, [5, 5], 'Based on your first session. Two sets of five, a few reps left in reserve.');
+    };
+    const hold = (reason) => (plan.weight == null && entry.training !== 'missed' && firstStart()) || { ...plan, reason };
     const weight = sets[0].weight;
     const reps = sets.map((s) => s.reps);
     const peak = Math.max(...sets.map((s) => s.rpe || 0));
@@ -147,7 +157,7 @@
     const hard = () => plan.misses && scheduled
       ? target(reduce(weight, 0.95, step), linear ? fives() : [4, 4, 4], 'Two tough sessions. Rebuild about 5% lighter.')
       : target(weight, goal, 'Repeat when rested. Stop before form breaks down.', 1);
-    if (sets.length > 3 || reps.some((n) => n > 6)) return hold('Use two introductory sets or three main sets of 4–6.');
+    if (sets.length > 3 || reps.some((n) => n > 6)) return hold('For the plan to adjust, do 2 or 3 work sets of 4 to 6 reps.');
     if (missed) return scheduled ? hard() : hold('Missed a rep away from the target. Keep the original plan.');
     if (sets.length < goal.length) return hold('Finish the planned sets to update your target.');
     if (final.rpe == null) return hold('Rate the last work set to update your target.');

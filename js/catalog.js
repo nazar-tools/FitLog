@@ -1236,7 +1236,7 @@
     {"id":"cat_hb_creatine","name":"Creatine","goal":1,"repeat":"daily","icon":"flask-conical","suggested":true,"note":"One scoop a day. Consistency matters more than timing."},
     {"id":"cat_hb_vitamins","name":"Multivitamin","goal":1,"repeat":"daily","icon":"pill","suggested":true,"note":"A single daily check-off."},
     {"id":"cat_hb_omega3","name":"Fish oil / Omega-3","goal":1,"repeat":"daily","icon":"pill-bottle","suggested":false,"note":"Check off when taken."},
-    {"id":"cat_hb_stretching","name":"Stretching","goal":1,"repeat":"daily","icon":"accessibility","suggested":true,"note":"Eight stretches head to toe with pictures, ticked off one by one."},
+    {"id":"cat_hb_stretching","name":"Stretching","goal":1,"repeat":"daily","icon":"accessibility","suggested":true,"note":"Pick your stretches when you first open it, each with a picture, then tick them off one by one."},
     {"id":"cat_hb_foam_roll","name":"Foam rolling","goal":1,"repeat":"every-other","icon":"cylinder","suggested":false,"note":"Every other day is a realistic default."},
     {"id":"cat_hb_yoga","name":"Yoga / mobility","goal":1,"repeat":"every-other","icon":"standing","suggested":false,"note":"A session, any length."},
     {"id":"cat_hb_meditation","name":"Meditation","goal":1,"repeat":"daily","icon":"flower-2","suggested":true,"note":"Any length counts. The streak is the point."},

@@ -16,7 +16,7 @@
   // `tracked` is { workout, measurements, water, food } booleans.
   function activityDays(data, tracked) {
     const days = new Set();
-    // `workout` may be a per-entry check, so habit check-ins only count while Daily is on.
+    // `workout` may be a per-entry check, so habit check-ins only count while Routine is on.
     const countEntry = typeof tracked.workout === 'function' ? tracked.workout : () => !!tracked.workout;
     data.entries.forEach((e) => { if (countEntry(e)) days.add(e.date); });
     if (tracked.measurements) data.measurements.forEach((m) => { if (!m.fromSetup) days.add(m.date); });
