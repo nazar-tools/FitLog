@@ -1853,6 +1853,7 @@ button.row-switch { width: 100%; border: 0; background: none; font: inherit; col
 .modal-root:not([hidden]) > .modal-backdrop { animation: fade-in .2s ease-out; }
 .toast:not([hidden]) { animation: toast-in .2s ease-out; }
 .item-fold[open] > :not(summary) { animation: fade-in .2s ease-out; }
+.area-switching .item-fold[open] > :not(summary), .area-switching .form-fold[open] > :not(summary) { animation: none; }
 .glance-row.just-done .glance-value > svg { animation: pop-in .35s ease-out; }
 .btn, .quick-chip, .f-chip, .domain-tab, .icon-btn, .tab { transition: transform .08s ease, background-color .15s ease, border-color .15s ease, color .15s ease; }
 .btn:active, .quick-chip:active, .f-chip:active, .domain-tab:active, .icon-btn:active { transform: scale(.97); }
@@ -1963,7 +1964,6 @@ button.row-switch { width: 100%; border: 0; background: none; font: inherit; col
 .metric-row[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-strong); }
 .metric-row span:first-child { text-align: left; overflow-wrap: anywhere; font-weight: 600; }
 .metric-label { font-size: var(--fs-xs); color: var(--muted); min-height: 32px; cursor: default; }
-.measure-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-10); }
 .body-batch pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .body-batch input { max-width: 100%; min-width: 0; }
 .body-batch summary { margin-bottom: var(--sp-8); }
@@ -2298,8 +2298,12 @@ button.pref-link, .drag-home { cursor: pointer; }
 /* The app's own dropdown list (wireSelectPicker): a short sheet above everything. */
 .pick-root { position: fixed; inset: 0; z-index: 80; display: flex; flex-direction: column; justify-content: flex-end; }
 .pick-backdrop { position: absolute; inset: 0; background: var(--overlay); animation: fade-in .15s ease-out; }
-.pick-sheet { position: relative; width: 100%; max-width: 560px; max-height: 70dvh; margin: 0 auto; overflow-y: auto; overscroll-behavior: contain; background: var(--surface-1); border-radius: var(--radius-lg) var(--radius-lg) 0 0; box-shadow: var(--shadow-sheet); padding: var(--sp-8) var(--gutter) calc(var(--sp-16) + env(safe-area-inset-bottom)); animation: sheet-in .2s cubic-bezier(.2, .8, .2, 1); }
-.pick-title { padding: var(--sp-12) 0 var(--sp-8); font-size: var(--fs-sm); font-weight: 600; color: var(--text-secondary); }
+.pick-sheet { position: relative; display: flex; flex-direction: column; width: 100%; max-width: 560px; max-height: 80dvh; margin: 0 auto; background: var(--surface-1); border-radius: var(--radius-lg) var(--radius-lg) 0 0; box-shadow: var(--shadow-sheet); animation: sheet-in .2s cubic-bezier(.2, .8, .2, 1); }
+/* The handle and title stay put while the options scroll; pulling them down closes the list. */
+.pick-head { flex: none; padding: 26px var(--gutter) var(--sp-4); touch-action: none; cursor: grab; }
+.pick-title-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-12); }
+.pick-title { margin: 0; font-size: var(--fs-lg); font-weight: 700; }
+.pick-list { flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; padding: var(--sp-4) var(--gutter) calc(var(--sp-16) + env(safe-area-inset-bottom)); }
 .pick-group { padding: var(--sp-12) 0 var(--sp-4); font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
 .pick-option { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-12); width: 100%; min-height: 48px; padding: 0 var(--sp-12); border: 0; border-radius: var(--radius-md); background: none; color: var(--text-primary); font: inherit; font-size: var(--fs-base); text-align: left; cursor: pointer; }
 .pick-option + .pick-option { margin-top: var(--sp-2); }
@@ -2311,3 +2315,37 @@ button.pref-link, .drag-home { cursor: pointer; }
 .bmi-table .standards-preview-row:not(.bmi-table-head) { padding-block: var(--sp-10); }
 /* Four-way choices in setup (goal tiers) and "Experienced" fit a 320 px screen. */
 @media (max-width: 359px) { .setup-view .segmented-fill button { flex: 1 1 auto; font-size: var(--fs-sm); padding-left: var(--sp-4); padding-right: var(--sp-4); } }
+
+/* Log > Workout: the whole exercise list under the user's own. */
+#logExList .cat-tier { padding: var(--sp-12) var(--sp-4) var(--sp-4); }
+#logExList .lib-more { display: inline-flex; align-items: center; gap: var(--sp-4); margin: var(--sp-8) var(--sp-4); }
+#logExList .lib-create { margin: var(--sp-12) var(--sp-4) var(--sp-4); }
+
+/* Lift screen: the exercise picture above the sets, small beside its muscles or large above them. */
+.lift-pic { display: flex; align-items: center; gap: var(--sp-12); margin: 0 0 var(--sp-12); padding: var(--sp-8); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-1); }
+.lift-pic-art { flex: none; display: grid; place-items: center; width: 64px; height: 64px; padding: 0; border: 0; border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text-secondary); cursor: zoom-in; }
+.lift-pic-art svg { width: 58px; height: 58px; fill: currentColor; }
+.lift-pic-text { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-4); min-width: 0; font-size: var(--fs-sm); }
+.lift-pic-muscles { color: var(--text-secondary); }
+.lift-pic-text .link-btn { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.lift-pic.is-large { flex-direction: column; align-items: stretch; }
+.lift-pic.is-large .lift-pic-art { width: 100%; height: 200px; cursor: zoom-out; }
+.lift-pic.is-large .lift-pic-art svg { width: 190px; height: 190px; }
+.tech-art { display: grid; place-items: center; height: 220px; border-radius: var(--radius-md); background: var(--surface-2); color: var(--text-secondary); }
+.tech-art svg { width: 210px; height: 210px; fill: currentColor; }
+.tech-head { margin: var(--sp-12) 0 var(--sp-4); font-size: var(--fs-md); }
+.tech-list { margin: 0; padding-left: var(--sp-20); color: var(--text-secondary); }
+.tech-list li + li { margin-top: var(--sp-4); }
+.tech-src { margin: var(--sp-8) 0 0; padding-left: var(--sp-20); font-size: var(--fs-xs); color: var(--text-secondary); }
+
+/* Log measurements: one row per body part; L/R splits a part into left and right. */
+.measure-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-8) var(--sp-12); }
+.measure-part.is-sided { grid-column: span 2; }
+.measure-part { display: flex; align-items: flex-end; gap: var(--sp-8); }
+.measure-part.is-sided { flex-wrap: wrap; }
+.measure-part.is-sided > .field-label { flex-basis: 100%; }
+.measure-fields { flex: 1 1 auto; display: flex; gap: var(--sp-8); min-width: 0; }
+.measure-fields .field { flex: 1 1 0; min-width: 0; }
+.side-mark { flex: none; min-width: 52px; min-height: 44px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-1); color: var(--text-secondary); font: inherit; font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }
+.side-mark[aria-pressed="true"] { background: var(--surface-2); color: var(--text-primary); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.measure-chips { display: flex; flex-wrap: wrap; gap: var(--sp-6); margin-top: var(--sp-4); }

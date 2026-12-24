@@ -1774,9 +1774,13 @@
     tabs.classList.add('is-gliding');
     const done = () => { glide.remove(); tabs.classList.remove('is-gliding'); };
     glide.animate([{ transform: 'none' }, { transform: `translateX(${to.left - from.rect.left}px)`, width: `${to.width}px` }], { duration: 180, easing: 'cubic-bezier(.2, 0, 0, 1)', fill: 'forwards' }).finished.then(done, done);
+    // The new content starts most of the way in, so there is never a blank frame, and the
+    // folds inside it skip their own opening fade while this runs.
+    view.classList.add('area-switching');
+    setTimeout(() => view.classList.remove('area-switching'), 200);
     for (let n = tabs; n && n !== view; n = n.parentElement) {
       for (let el = n.nextElementSibling; el; el = el.nextElementSibling) {
-        if (!el.hidden) el.animate([{ opacity: 0, transform: `translateX(${12 * from.dir}px)` }, { opacity: 1, transform: 'none' }], { duration: 160, easing: 'cubic-bezier(0, 0, .2, 1)' });
+        if (!el.hidden) el.animate([{ opacity: 0.4, transform: `translateX(${8 * from.dir}px)` }, { opacity: 1, transform: 'none' }], { duration: 150, easing: 'cubic-bezier(0, 0, .2, 1)' });
       }
     }
   }
@@ -2154,10 +2158,14 @@
       }
       root = document.createElement('div');
       root.className = 'pick-root';
-      root.innerHTML = `<div class="pick-backdrop"></div><div class="pick-sheet" role="listbox" aria-label="${escapeHtml(label(sel))}">
-        <div class="pick-title">${escapeHtml(label(sel))}</div>${rows.join('')}</div>`;
+      root.innerHTML = `<div class="pick-backdrop"></div><div class="pick-sheet">
+        <div class="pick-head"><div class="modal-handle" aria-hidden="true"></div>
+          <div class="pick-title-row"><h2 class="pick-title">${escapeHtml(label(sel))}</h2><button type="button" class="modal-close" aria-label="Close">${CLOSE_ICON_SVG}</button></div></div>
+        <div class="pick-list" role="listbox" aria-label="${escapeHtml(label(sel))}">${rows.join('')}</div></div>`;
       document.body.append(root);
       root.querySelector('.pick-backdrop').onclick = close;
+      root.querySelector('.pick-head .modal-close').onclick = close;
+      dragToClose(root.querySelector('.pick-head'), root.querySelector('.pick-sheet'), close);
       root.querySelectorAll('[data-pick-value]').forEach(
         (b) =>
           (b.onclick = () => {
@@ -2172,6 +2180,23 @@
       );
       (root.querySelector('[aria-selected="true"]') || root.querySelector('[data-pick-value]'))?.focus({ preventScroll: true });
       root.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'center' });
+    }
+    // Pulling the handle or title down moves the list with the finger; far or fast enough, it closes.
+    function dragToClose(head, sheet, done) {
+      head.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('.modal-close')) return;
+        const y0 = e.clientY, t0 = e.timeStamp;
+        let dy = 0;
+        head.setPointerCapture(e.pointerId);
+        sheet.style.transition = 'none';
+        head.onpointermove = (m) => { dy = Math.max(0, m.clientY - y0); sheet.style.transform = `translateY(${dy}px)`; };
+        head.onpointerup = head.onpointercancel = (u) => {
+          head.onpointermove = head.onpointerup = head.onpointercancel = null;
+          sheet.style.transition = 'transform .18s cubic-bezier(.2, 0, 0, 1)';
+          if (dy > 64 || (dy > 24 && dy / Math.max(1, u.timeStamp - t0) > 0.5)) { sheet.style.transform = 'translateY(100%)'; setTimeout(done, 160); }
+          else sheet.style.transform = '';
+        };
+      });
     }
     function optionRow(o, sel) {
       if (o.hidden) return '';
@@ -2221,7 +2246,7 @@
     document.addEventListener('touchstart', (ev) => {
       gesture = null;
       const el = ev.target;
-      if (ev.touches.length !== 1 || !el.closest || el.closest('input, textarea, select, .modal-handle, .drag-home')) return;
+      if (ev.touches.length !== 1 || !el.closest || el.closest('input, textarea, select, .modal-handle, .drag-home, .pick-root')) return;
       // A sheet is the modal sheet or the plate calculator, which opens above everything.
       const modal = el.closest('#modalSheet, dialog[open]');
       if (!modal && !modalRoot().hidden) return;
@@ -3181,9 +3206,9 @@
     title.append(add);
     add.onclick = () => {
       openModal(
-        `<div class="modal-title-row"><h2>Add exercise</h2><button class="modal-close" data-action="close-modal">${CLOSE_ICON_SVG}</button></div><button class="btn btn-primary" id="catalogAdd">From catalog</button><button class="btn btn-secondary" id="customAdd">Custom exercise</button>`,
+        `<div class="modal-title-row"><h2>Add exercise</h2><button class="modal-close" data-action="close-modal">${CLOSE_ICON_SVG}</button></div><button class="btn btn-primary" id="catalogAdd">Find in the exercise list</button><button class="btn btn-secondary" id="customAdd">Create your own</button>`,
       );
-      document.getElementById('catalogAdd').onclick = () => openCatalogSheet('exercises');
+      document.getElementById('catalogAdd').onclick = openLibrarySearch;
       document.getElementById('customAdd').onclick = () => openExerciseForm(null);
     };
   }
@@ -3608,8 +3633,8 @@
     `, { tall: true });
 
     const rerender = () => openSetupReviewModal();
-    wireSetupBoolRow('review_trackWorkout', (v) => { s.trackWorkout = v; if (v) autoImportFor('trackWorkout'); if (!save()) return; renderAll(); rerender(); });
-    wireSetupBoolRow('review_trackCardio', (v) => { s.trackCardio = v; if (v) autoImportFor('trackCardio'); if (!save()) return; renderAll(); rerender(); });
+    wireSetupBoolRow('review_trackWorkout', (v) => { s.trackWorkout = v; if (!save()) return; renderAll(); rerender(); });
+    wireSetupBoolRow('review_trackCardio', (v) => { s.trackCardio = v; if (!save()) return; renderAll(); rerender(); });
     wireSetupBoolRow('review_trackHabits', (v) => { s.trackHabits = v; if (!save()) return; renderAll(); rerender(); });
     wireSetupBoolRow('review_trackMeasurements', (v) => { s.trackMeasurements = v; if (!save()) return; renderAll(); rerender(); });
     wireSetupBoolRow('review_trackWater', (v) => { s.trackWater = v; if (!save()) return; renderAll(); rerender(); });
@@ -5593,23 +5618,47 @@
     }
     return true;
   }
+  // Body parts for Log measurements. Common ones are always listed; arms, thighs, calves and
+  // forearms can be measured once or per side (the L/R mark), and the rarer parts are added
+  // with a tap. Parts already tracked always show, under the names they were saved with.
+  const BODY_PARTS = [
+    { name: 'Waist' }, { name: 'Chest' }, { name: 'Hips' }, { name: 'Shoulders' }, { name: 'Neck' },
+    { name: 'Arms', side: 'Biceps', also: ['arm', 'biceps', 'bicep'] }, { name: 'Thigh', side: 'Thigh', also: ['thighs'] },
+    { name: 'Calf', side: 'Calf', also: ['calves'] }, { name: 'Forearm', side: 'Forearm', also: ['forearms'] },
+    { name: 'Glutes', rare: true }, { name: 'Wrist', rare: true }, { name: 'Ankle', rare: true }, { name: 'Knee', rare: true },
+  ];
   function openBatch() {
     const B = window.FitBody;
     const unit = Units.lengthUnitLabel();
     const length = activeTrackers().filter((t) => t.unitKind === 'length');
-    const names = [...length.map((t) => t.name), ...B.presets.filter((name) => !state.trackers.some((t) => B.key(t.name) === B.key(name)))];
-    const fields = names.map(
-      (name, i) =>
-        `<label class="field"><span class="field-label">${escapeHtml(name)}</span><input type="number" min="0.01" step="any" inputmode="decimal" data-measure="${i}" placeholder="—"></label>`,
-    );
+    const byKey = new Map(length.map((t) => [B.key(t.name), t]));
+    const tracked = (name) => byKey.get(B.key(name));
+    const lastDate = (t) => (t && latestMeasurement(t.id)?.date) || '';
+    const used = new Set();
+    const parts = BODY_PARTS.map((p) => {
+      const single = [p.name, ...(p.also || [])].map(tracked).find(Boolean) || null;
+      const left = p.side && tracked(`${p.side} · L`), right = p.side && tracked(`${p.side} · R`);
+      [single, left, right].forEach((t) => t && used.add(t.id));
+      // Per side when sides were measured more recently than the single number.
+      const sides = !!p.side && !!(left || right) && (lastDate(left) || lastDate(right)) >= lastDate(single);
+      return { ...p, single, left, right, sides, shown: !p.rare || !!single };
+    });
+    length.filter((t) => !used.has(t.id)).forEach((t) => parts.push({ name: t.name, single: t, shown: true }));
+    const input = (name, t, label) => `<label class="field"><span class="field-label">${escapeHtml(label || name)}</span><input type="number" min="0.01" step="any" inputmode="decimal" data-measure="${escapeHtml(name)}"${t ? ` data-trk="${t.id}"` : ''} placeholder="—"></label>`;
+    const partHtml = (p, i) => {
+      const mark = p.side ? `<button type="button" class="side-mark" data-sides="${i}" aria-pressed="${p.sides}" title="Measure each side">L/R</button>` : '';
+      const fields = p.sides
+        ? input(`${p.side} · L`, p.left, 'Left') + input(`${p.side} · R`, p.right, 'Right')
+        : input(p.single ? p.single.name : p.name, p.single, p.single ? p.single.name : p.name);
+      return `<div class="measure-part${p.sides ? ' is-sided' : ''}" data-part="${i}">${p.sides ? `<span class="field-label">${escapeHtml(p.side)}</span>` : ''}<div class="measure-fields">${fields}</div>${mark}</div>`;
+    };
+    const rareChips = () => parts.map((p, i) => (p.shown ? '' : `<button type="button" class="f-chip" data-add-part="${i}">+ ${escapeHtml(p.name)}</button>`)).join('');
     openModal(`<div class="modal-title-row"><h2>Log measurements</h2><button class="modal-close" data-action="close-modal">${CLOSE_ICON_SVG}</button></div>
       <form class="form-card body-batch">
         <label class="field"><span class="field-label">Date</span><input id="measureDay" required type="date" value="${todayISO()}" max="${todayISO()}"></label>
-        <p class="field-hint">Enter ${unit}. Blank fields stay empty. New measurements become Body trackers.</p>
-        <div class="measure-grid">${fields.slice(0, 8).join('')}</div>
-        <details class="compact-fold"><summary>More measurements ${CHEVRON_RIGHT_SVG}</summary><div class="measure-grid">${fields.slice(8).join('')}</div>
-        <label class="field">Custom name<input id="extraMeasure" maxlength="60"></label>
-        <label class="field">Value (${unit})<input id="extraValue" type="number" min="0.01" step="any" inputmode="decimal"></label></details>
+        <p class="field-hint">Enter ${unit}. Blank fields stay empty. L/R measures each side on its own.</p>
+        <div class="measure-list" id="measureList"></div>
+        <div class="measure-add" id="measureAdd"></div>
         <label class="field">Notes<input id="measureNote" maxlength="200" placeholder="Morning · relaxed"></label>
         <div id="batchPreview" aria-live="polite"></div><button class="btn btn-primary" id="applyBatch" type="submit">Review measurements</button></form>`);
     const form = modalSheet().querySelector('.body-batch');
@@ -5618,6 +5667,26 @@
     let stage = null,
       revision = 0,
       source = null;
+    // Typed values survive a redraw (adding a part or switching sides) by their tracker name.
+    function paintParts() {
+      const typed = new Map([...form.querySelectorAll('[data-measure]')].filter((i) => i.value).map((i) => [i.dataset.measure, i.value]));
+      byId('measureList').innerHTML = parts.map((p, i) => (p.shown ? partHtml(p, i) : '')).join('');
+      form.querySelectorAll('[data-measure]').forEach((i) => { if (typed.has(i.dataset.measure)) i.value = typed.get(i.dataset.measure); });
+      const chips = rareChips();
+      byId('measureAdd').innerHTML = `${chips ? `<span class="field-label">Add a part</span><div class="measure-chips">${chips}</div>` : ''}
+        <details class="compact-fold"><summary>Something else ${CHEVRON_RIGHT_SVG}</summary><div class="field-pair">
+        <label class="field">Name<input id="extraMeasure" maxlength="60"></label>
+        <label class="field">Value (${unit})<input id="extraValue" type="number" min="0.01" step="any" inputmode="decimal"></label></div></details>`;
+    }
+    paintParts();
+    form.addEventListener('click', (ev) => {
+      const side = ev.target.closest('[data-sides]');
+      const add = ev.target.closest('[data-add-part]');
+      if (side) parts[Number(side.dataset.sides)].sides = !parts[Number(side.dataset.sides)].sides;
+      else if (add) parts[Number(add.dataset.addPart)].shown = true;
+      else return;
+      paintParts();
+    });
     form.oninput = () => {
       revision++;
       form.dataset.dirty = '1';
@@ -5631,11 +5700,8 @@
         note = byId('measureNote').value;
       const rows = [...form.querySelectorAll('[data-measure]')]
         .filter((i) => i.value)
-        .map((i) => {
-          const k = Number(i.dataset.measure);
-          return { tracker: names[k], trackerId: length[k]?.id, date, note, unit, value: i.valueAsNumber };
-        });
-      if (byId('extraValue').value)
+        .map((i) => ({ tracker: i.dataset.measure, trackerId: i.dataset.trk || undefined, date, note, unit, value: i.valueAsNumber }));
+      if (byId('extraValue')?.value)
         rows.push({ tracker: byId('extraMeasure').value, date, note, unit, value: byId('extraValue').valueAsNumber });
       return rows;
     }
@@ -5911,7 +5977,7 @@
 
   const EXERCISE_GROUPS = [
     ['chest', 'Chest'], ['back', 'Back'], ['legs', 'Legs'], ['shoulders', 'Shoulders'],
-    ['arms', 'Arms'], ['core', 'Core'], ['cardio', 'Cardio'], ['full', 'Full body'], ['other', 'Other'],
+    ['arms', 'Arms'], ['core', 'Core'], ['cardio', 'Cardio'], ['full', 'Full body'], ['stretch', 'Stretching'], ['other', 'Other'],
   ];
   const EXERCISE_GROUP_LABELS = Object.fromEntries(EXERCISE_GROUPS);
 
@@ -6029,9 +6095,10 @@
   }
 
   /* Catalog & equipment variants
-     js/catalog.js is reference data (movements, habits, foods). Nothing reaches the user's data
-     until they tick it in "Add from catalog"; copies are ordinary items. Each equipment variant
-     of a movement is its own exercise (same `catalogId`, different `equipment`). */
+     js/catalog.js is reference data (movements, habits, foods). A movement becomes the user's
+     own exercise when they log, star or set a goal on it (openLibraryMovement); habits and foods
+     when ticked in Suggested habits or Common foods. Copies are ordinary items. Each equipment
+     variant of a movement is its own exercise (same `catalogId`, different `equipment`). */
 
   const CATALOG = window.FitCatalog || { equipment: [], groupIcons: {}, packs: [], movements: [], habits: [], foods: [] };
   const EQUIPMENT = Object.fromEntries(CATALOG.equipment.map((e) => [e.id, e]));
@@ -6107,36 +6174,6 @@
     });
     return 1;
   }
-  // The short list that setup and "Add every catalog exercise" bring in; the rest of the
-  // catalog is added one movement at a time.
-  const STARTER_MOVEMENTS = CATALOG.movements.filter((m) => m.tier === 'starter');
-  // Adds every starter movement matching `filter` that the user does not have yet, on its usual
-  // equipment. Anything already there (archived too) is left exactly as it is. Returns how many
-  // exercises were created.
-  function importMissingMovements(filter) {
-    let n = 0;
-    STARTER_MOVEMENTS.filter(filter).forEach((m) => {
-      const eq = m.defaultEquipment || null;
-      if (variantRecord(m.id, eq) || legacyVariantMatch(m, eq)) return;
-      n += addCatalogMovement(m, eq ? [eq] : []);
-    });
-    return n;
-  }
-  const isCardioMovement = (m) => m.kind === 'cardio';
-  const missingMovementCount = () => STARTER_MOVEMENTS.filter((m) => !(variantRecord(m.id, m.defaultEquipment || null) || legacyVariantMatch(m, m.defaultEquipment || null))).length;
-  // Switching Lifting or Cardio on while that part of the library is empty brings in the whole set,
-  // like setup does, so it is never a blank screen. Returns a short message when it added any.
-  function autoImportFor(key) {
-    if (key === 'trackCardio' && !state.exercises.some((e) => e.kind === 'cardio')) {
-      const n = importMissingMovements(isCardioMovement);
-      return n ? `Added ${n} cardio activities` : '';
-    }
-    if (key === 'trackWorkout' && !state.exercises.some((e) => (e.kind === 'weight' || e.kind === 'reps') && !isDailyEx(e))) {
-      const n = importMissingMovements((m) => !isCardioMovement(m));
-      return n ? `Added ${n} exercises` : '';
-    }
-    return '';
-  }
   function addCatalogFood(f) {
     if (state.food.savedFoods.some((x) => x.catalogId === f.id)) return 0;
     const food = {
@@ -6184,7 +6221,9 @@
       .map((w) => (w.length < 4 || w.endsWith('ss') ? w : w.replace(/s$/, '')))
       .filter((w) => w && !FILLER_WORDS.includes(w));
   }
-  const MOVEMENT_NAMES = CATALOG.movements.filter((m) => m.primary)
+  // Only the hand-picked movements lend their muscles to an exercise by name; the imported ones
+  // ("more") reach an exercise through its catalog id.
+  const MOVEMENT_NAMES = CATALOG.movements.filter((m) => m.primary && m.tier !== 'more')
     .flatMap((m) => [m.name, ...(m.aka || [])].map((n) => ({ words: nameWords(n), mv: m })));
   const MOVEMENT_BY_NAME = Object.fromEntries(MOVEMENT_NAMES.map((n) => [n.words.join(' '), n.mv]));
   Object.setPrototypeOf(MOVEMENT_BY_NAME, null);
@@ -6318,31 +6357,7 @@
     save(); renderAll(); toast('Tidy up undone');
   }
 
-  // Manage > Exercises: one button brings in the whole catalog instead of ticking each movement.
-  // Shown until it is used or dismissed, and only while a meaningful number are missing.
-  function renderImportCard() {
-    const host = document.getElementById('importCard'); if (!host) return;
-    const n = state.settings.importDismissed ? 0 : missingMovementCount();
-    if (n < 5) { host.hidden = true; host.innerHTML = ''; return; }
-    host.hidden = false;
-    host.innerHTML = `
-      <div class="tidy-text"><b>Add the usual exercises</b><span class="muted-text">${n} common lifts, bodyweight moves and cardio activities are not in your list yet. Yours stay exactly as they are.</span></div>
-      <div class="tidy-actions"><button type="button" class="btn btn-primary btn-sm" id="importAllBtn">Import all ${n}</button><button type="button" class="link-btn" id="importDismissBtn">Not now</button></div>`;
-    document.getElementById('importAllBtn').addEventListener('click', () => {
-      const before = state.exercises.length;
-      const added = importMissingMovements(() => true);
-      state.settings.importDismissed = true;
-      if (!save()) return;
-      renderAll();
-      toast(`Added ${added} exercises`, { label: 'Undo', run: () => {
-        const logged = new Set(state.entries.map((e) => e.exerciseId));
-        state.exercises = state.exercises.filter((e, i) => i < before || logged.has(e.id));
-        state.settings.importDismissed = false;
-        save(); renderAll(); toast('Import undone');
-      } });
-    });
-    document.getElementById('importDismissBtn').addEventListener('click', () => { state.settings.importDismissed = true; save(); renderImportCard(); });
-  }
+
 
   function renderTidyCard() {
     const host = document.getElementById('tidyCard'); if (!host) return;
@@ -6393,19 +6408,19 @@
   }
 
   // Transient UI state (never saved). `pick` holds what is ticked per tab.
-  const cat = { scope: ['exercises'], tab: 'exercises', query: '', group: 'all', pack: 'all', cat: 'all', open: null, pick: { exercises: new Set(), habits: new Set(), foods: new Set() } };
+  const cat = { scope: ['habits'], tab: 'habits', query: '', cat: 'all', pick: { habits: new Set(), foods: new Set() } };
 
-  // The sheet only offers what belongs to the screen that opened it: Manage >
-  // Workout gets exercises, Manage > Daily gets habits, Manage > Food gets foods.
+  // Suggested habits (Manage > Daily) or common foods (Manage > Food) to tick and add.
+  // Exercises need no such step: every one can be logged straight from search.
   function openCatalogSheet(tab) {
-    cat.scope = tab === 'foods' ? ['foods'] : tab === 'habits' ? ['habits'] : ['exercises'];
-    cat.tab = cat.scope.includes(tab) ? tab : cat.scope[0]; cat.query = ''; cat.group = 'all'; cat.pack = 'all'; cat.cat = 'all'; cat.open = null;
-    cat.pick = { exercises: new Set(), habits: new Set(), foods: new Set() };
+    cat.scope = tab === 'foods' ? ['foods'] : ['habits'];
+    cat.tab = cat.scope[0]; cat.query = ''; cat.cat = 'all';
+    cat.pick = { habits: new Set(), foods: new Set() };
     openModal(`
       <div class="split-shell">
-        <div class="modal-title-row"><h2>${cat.scope[0] === 'foods' ? 'Add foods' : 'Add from catalog'}</h2><button class="modal-close" data-action="close-modal" aria-label="Close">${CLOSE_ICON_SVG}</button></div>
+        <div class="modal-title-row"><h2>${cat.scope[0] === 'foods' ? 'Common foods' : 'Suggested habits'}</h2><button class="modal-close" data-action="close-modal" aria-label="Close">${CLOSE_ICON_SVG}</button></div>
         ${cat.scope.length > 1 ? `<div class="segmented segmented-fill" id="catTabs" role="radiogroup" aria-label="Catalog">
-          ${cat.scope.map((t) => `<button type="button" role="radio" data-cat-tab="${t}">${{ exercises: 'Exercises', habits: 'Habits', foods: 'Foods' }[t]}</button>`).join('')}
+          ${cat.scope.map((t) => `<button type="button" role="radio" data-cat-tab="${t}">${{ habits: 'Habits', foods: 'Foods' }[t]}</button>`).join('')}
         </div>` : '<div id="catTabs" hidden></div>'}
         <div class="split-controls" id="catControls"></div>
         <div class="split-scroll" id="catScroll"><div id="catList" class="cat-list"></div></div>
@@ -6413,7 +6428,7 @@
       </div>`, { tall: true, split: true });
     document.getElementById('catTabs').addEventListener('click', (ev) => {
       const b = ev.target.closest('[data-cat-tab]'); if (!b) return;
-      cat.tab = b.dataset.catTab; cat.query = ''; cat.open = null; renderCatalogSheet();
+      cat.tab = b.dataset.catTab; cat.query = ''; renderCatalogSheet();
     });
     const controls = document.getElementById('catControls');
     controls.addEventListener('input', (ev) => {
@@ -6428,36 +6443,13 @@
 
   function catPickCount() { return cat.pick[cat.tab].size; }
 
-  // The Exercises tab shows the starter list until a search, muscle group or pack narrows it,
-  // then everything that matches: starter movements first, the rest by name. Search also looks
-  // at other names for a movement and at the muscles it mainly works.
-  const catNarrowed = () => !!cat.query.trim() || cat.group !== 'all' || cat.pack !== 'all';
+  // Search text for a movement: its names, group and the muscles it mainly works.
   const movementSearchText = (m) => [m.name, ...(m.aka || []), EXERCISE_GROUP_LABELS[m.group] || '', ...(m.primary || []).map((id) => MUSCLE_LABELS[id])].join(' ').toLowerCase();
-  function catMovements() {
-    const q = cat.query.trim().toLowerCase();
-    const narrowed = catNarrowed();
-    const later = (m) => (m.tier === 'starter' ? 0 : 1);
-    return CATALOG.movements
-      .filter((m) => (narrowed || m.tier === 'starter') && (cat.group === 'all' || m.group === cat.group) && (cat.pack === 'all' || m.packs.includes(cat.pack)) && (!q || movementSearchText(m).includes(q)))
-      .sort((x, y) => later(x) - later(y) || (later(x) ? x.name.localeCompare(y.name) : 0));
-  }
-
   function renderCatalogSheet() {
     document.querySelectorAll('#catTabs button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.catTab === cat.tab)));
     const body = document.getElementById('catControls');
     let chips = '';
-    if (cat.tab === 'exercises') {
-      chips = `<div class="f-scroll"><div class="f-chips" id="catGroupChips" role="radiogroup" aria-label="Muscle group">
-        ${chipHtml('all', 'All', null, cat.group === 'all')}
-        ${EXERCISE_GROUPS.filter(([g]) => CATALOG.movements.some((m) => m.group === g)).map(([g, l]) => chipHtml(g, l, null, cat.group === g)).join('')}
-      </div></div>
-      <div class="f-scroll"><div class="f-chips" id="catPackChips" role="radiogroup" aria-label="Starter pack">
-        <span class="chip-lead">Packs</span>${chipHtml('all', 'None', null, cat.pack === 'all')}
-        ${CATALOG.packs.filter((p) => p.id !== 'running' || cardioTracked()).map((p) => chipHtml(p.id, escapeHtml(p.name), null, cat.pack === p.id)).join('')}
-      </div></div>
-      ${cat.pack !== 'all' ? `<div class="cat-pack-note"><span class="muted-text">${escapeHtml((CATALOG.packs.find((p) => p.id === cat.pack) || {}).description || '')} Nothing is ticked for you.</span>
-        <button type="button" class="btn btn-secondary btn-sm" data-cat-selpack="1">Tick the whole pack</button></div>` : ''}`;
-    } else if (cat.tab === 'foods') {
+    if (cat.tab === 'foods') {
       chips = `<div class="f-scroll"><div class="f-chips" id="catFoodChips" role="radiogroup">
         ${chipHtml('all', 'All', null, cat.cat === 'all')}
         ${SAVED_FOOD_CATEGORIES.filter((c) => CATALOG.foods.some((f) => f.category === c.value)).map((c) => chipHtml(c.value, SAVED_FOOD_CHIP_LABELS[c.value], null, cat.cat === c.value)).join('')}
@@ -6478,11 +6470,6 @@
   // Exercises pick their usual equipment, like "Tick the whole pack".
   function catUnaddedKeys() {
     const q = cat.query.trim().toLowerCase();
-    if (cat.tab === 'exercises') {
-      return catMovements()
-        .filter((m) => !(variantRecord(m.id, m.defaultEquipment || null) || legacyVariantMatch(m, m.defaultEquipment || null)))
-        .map((m) => `${m.id}|${m.defaultEquipment || ''}`);
-    }
     if (cat.tab === 'habits') {
       return CATALOG.habits.filter((h) => (!q || h.name.toLowerCase().includes(q)) && !state.exercises.some((e) => e.catalogId === h.id && !e.archived)).map((h) => h.id);
     }
@@ -6493,41 +6480,7 @@
     const list = document.getElementById('catList');
     const q = cat.query.trim().toLowerCase();
     let html = '';
-    if (cat.tab === 'exercises') {
-      const items = catMovements();
-      const narrowed = catNarrowed();
-      const tiered = narrowed && !q && items.some((m) => m.tier === 'starter') && items.some((m) => m.tier !== 'starter');
-      let lastTier = null;
-      html = items.map((m) => {
-        const head = tiered && m.tier !== lastTier ? `<div class="cat-tier">${m.tier === 'starter' ? 'Most used' : 'More exercises'}</div>` : '';
-        lastTier = m.tier;
-        const eqs = m.equipment.length ? m.equipment : [null];
-        const added = eqs.filter((eq) => variantRecord(m.id, eq) || legacyVariantMatch(m, eq)).length;
-        const picked = eqs.filter((eq) => cat.pick.exercises.has(`${m.id}|${eq || ''}`)).length;
-        const open = cat.open === m.id && m.equipment.length > 0;
-        const sub = m.equipment.length ? (m.equipment.length === 1 ? equipmentLabel(m.equipment[0]) : `${equipmentLabel(m.equipment[0])} +${m.equipment.length - 1} more`) : 'No equipment';
-        return `${head}
-          <div class="entry-row cat-row" data-cat-mv="${m.id}" role="button" tabindex="0" aria-expanded="${open}">
-            ${catCheck(picked > 0, false)}
-            ${exerciseArtSvg({ catalogId: m.id, kind: m.kind }) ? exerciseIconHtml({ catalogId: m.id, kind: m.kind }, true) : itemIconHtml(ITEM_ICONS[m.icon] ? m.icon : 'dumbbell', true)}
-            <div class="entry-row-main"><div class="entry-row-title">${escapeHtml(m.name)}</div>
-              <div class="entry-row-sub">${EXERCISE_GROUP_LABELS[m.group]} · ${escapeHtml(sub)}</div></div>
-            ${added ? `<span class="chip">${added === eqs.length && eqs.length === 1 ? 'Added' : `${added} added`}</span>` : ''}
-            ${m.equipment.length ? (open ? uiIcon('chevron-up') : uiIcon('chevron-down')) : ''}
-          </div>
-          ${open ? `<div class="cat-variants" role="group" aria-label="Equipment for ${escapeHtml(m.name)}">
-            ${m.equipment.map((eq) => {
-              const have = !!(variantRecord(m.id, eq) || legacyVariantMatch(m, eq));
-              const on = cat.pick.exercises.has(`${m.id}|${eq}`);
-              return `<button type="button" class="chip-option${on || have ? ' is-active' : ''}${have ? ' is-added' : ''}" data-cat-eq="${m.id}|${eq}" role="checkbox" aria-checked="${on || have}" ${have ? 'disabled' : ''}>${escapeHtml(equipmentLabel(eq))}${have ? ' · added' : ''}</button>`;
-            }).join('')}
-            <p class="muted-text field-hint">${escapeHtml(EQUIPMENT[m.defaultEquipment] ? `Most people use ${equipmentLabel(m.defaultEquipment).toLowerCase()}. ` : '')}Each equipment keeps its own records and goals.</p>
-            ${m.primary ? `<p class="muted-text field-hint">Muscles: ${escapeHtml(musclesText(m))}</p>` : ''}
-          </div>` : ''}`;
-      }).join('');
-      const more = CATALOG.movements.length - STARTER_MOVEMENTS.length;
-      if (!narrowed && more > 0) html += `<p class="muted-text cat-more">${more} more in the catalog. Search, or pick a muscle group, to see them.</p>`;
-    } else if (cat.tab === 'habits') {
+    if (cat.tab === 'habits') {
       let items = CATALOG.habits;
       if (q) items = items.filter((h) => h.name.toLowerCase().includes(q));
       html = items.map((h) => {
@@ -6570,7 +6523,7 @@
     const n = catPickCount();
     const btn = document.getElementById('catAddBtn');
     btn.disabled = n === 0;
-    btn.textContent = n ? `Add ${n} ${cat.tab === 'foods' ? (n === 1 ? 'food' : 'foods') : cat.tab === 'habits' ? (n === 1 ? 'habit' : 'habits') : (n === 1 ? 'exercise' : 'exercises')}` : 'Choose something to add';
+    btn.textContent = n ? `Add ${n} ${cat.tab === 'foods' ? (n === 1 ? 'food' : 'foods') : n === 1 ? 'habit' : 'habits'}` : 'Choose something to add';
   }
 
   function toggleSet(set, key) { if (set.has(key)) set.delete(key); else set.add(key); }
@@ -6578,31 +6531,12 @@
   function onCatalogClick(ev) {
     const chip = ev.target.closest('[data-chip]');
     if (chip) {
-      const wrapId = chip.parentElement.id;
-      if (wrapId === 'catGroupChips') cat.group = chip.dataset.chip;
-      else if (wrapId === 'catPackChips') cat.pack = chip.dataset.chip;
-      else if (wrapId === 'catFoodChips') cat.cat = chip.dataset.chip;
-      cat.open = null; renderCatalogSheet(); return;
+      if (chip.parentElement.id === 'catFoodChips') cat.cat = chip.dataset.chip;
+      renderCatalogSheet(); return;
     }
     if (ev.target.closest('[data-cat-tickall]')) {
       const keys = catUnaddedKeys(); const set = cat.pick[cat.tab];
       if (keys.every((k) => set.has(k))) keys.forEach((k) => set.delete(k)); else keys.forEach((k) => set.add(k));
-      renderCatalogList(); return;
-    }
-    if (ev.target.closest('[data-cat-selpack]')) {
-      CATALOG.movements.filter((m) => m.packs.includes(cat.pack)).forEach((m) => {
-        const eq = m.defaultEquipment || '';
-        if (!(variantRecord(m.id, eq || null) || legacyVariantMatch(m, eq || null))) cat.pick.exercises.add(`${m.id}|${eq}`);
-      });
-      renderCatalogList(); return;
-    }
-    const eqBtn = ev.target.closest('[data-cat-eq]');
-    if (eqBtn) { toggleSet(cat.pick.exercises, eqBtn.dataset.catEq); renderCatalogList(); return; }
-    const mvRow = ev.target.closest('[data-cat-mv]');
-    if (mvRow) {
-      const m = MOVEMENTS[mvRow.dataset.catMv];
-      if (!m.equipment.length) { toggleSet(cat.pick.exercises, `${m.id}|`); }
-      else cat.open = cat.open === m.id ? null : m.id;
       renderCatalogList(); return;
     }
     const hRow = ev.target.closest('[data-cat-habit]');
@@ -6613,20 +6547,7 @@
 
   function applyCatalogPicks() {
     let added = 0; let label = 'exercise';
-    if (cat.tab === 'exercises') {
-      const byMv = {};
-      cat.pick.exercises.forEach((k) => { const [id, eq] = k.split('|'); (byMv[id] = byMv[id] || []).push(eq); });
-      const packsTouched = new Set();
-      Object.keys(byMv).forEach((id) => {
-        const m = MOVEMENTS[id]; if (!m) return;
-        added += addCatalogMovement(m, byMv[id].filter(Boolean));
-        m.packs.forEach((p) => packsTouched.add(p));
-      });
-      if (cat.pack !== 'all' && packsTouched.has(cat.pack)) {
-        const seen = state.settings.catalogPacksSeen || [];
-        if (!seen.includes(cat.pack)) state.settings.catalogPacksSeen = [...seen, cat.pack];
-      }
-    } else if (cat.tab === 'habits') {
+    if (cat.tab === 'habits') {
       label = 'habit';
       cat.pick.habits.forEach((id) => { if (CATALOG_HABITS[id]) added += addCatalogHabit(CATALOG_HABITS[id]); });
     } else {
@@ -6642,7 +6563,7 @@
 
   // Transient UI state (never saved).
   // seg: 'mine' (starred, then recent) | 'fav' | 'recent' | 'all'.
-  const logEx = { seg: 'mine', group: 'all', query: '', showAll: false, pickerOpen: false };
+  const logEx = { seg: 'mine', group: 'all', query: '', showAll: false, pickerOpen: false, libShown: 40 };
   const LOG_LIST_LIMIT = 6;
   // Until something is starred or logged, these lead the list, after any exercise with a goal.
   const STARTER_LIFTS = ['cat_mv_bench_press', 'cat_mv_squat', 'cat_mv_deadlift', 'cat_mv_ohp', 'cat_mv_lat_pulldown', 'cat_mv_pullups', 'cat_mv_running'];
@@ -6657,6 +6578,73 @@
     renderExerciseManageList();
   }
 
+  // The whole exercise list beyond the user's own: catalog movements they have no exercise for
+  // yet, in the areas they track. The most used movements come first, and within each tier the
+  // names that start with the search.
+  const LIB_PAGE = 40;
+  const TIER_RANK = { starter: 0, library: 1, more: 2 };
+  function libraryMovements(q, group) {
+    const have = new Set(state.exercises.filter((e) => e.catalogId).map((e) => e.catalogId));
+    const fit = (m) => {
+      const n = m.name.toLowerCase();
+      if (!q) return 0;
+      if (n.startsWith(q)) return 1;
+      if (n.split(/[\s(-]+/).some((w) => w.startsWith(q))) return 2;
+      return movementSearchText(m).includes(q) ? 3 : 0;
+    };
+    return CATALOG.movements
+      .filter((m) => !have.has(m.id) && F.exerciseTracked(state.settings, { kind: m.kind, section: 'accessory' }) && (group === 'all' || m.group === group))
+      .map((m) => [m, fit(m)])
+      .filter(([, f]) => !q || f)
+      .sort(([x, fx], [y, fy]) => TIER_RANK[x.tier] - TIER_RANK[y.tier] || fx - fy || x.name.localeCompare(y.name))
+      .map(([m]) => m);
+  }
+  function libRowHtml(m) {
+    const sub = [m.equipment.map(equipmentLabel).join(' · '), (m.primary || []).map((id) => MUSCLE_LABELS[id]).join(', ')].filter(Boolean).join(' · ');
+    const icon = exerciseArtSvg({ catalogId: m.id, kind: m.kind }) ? exerciseIconHtml({ catalogId: m.id, kind: m.kind }, true) : itemIconHtml(ITEM_ICONS[m.icon] ? m.icon : 'dumbbell', true);
+    return `<div class="entry-row" data-lib="${m.id}" role="button" tabindex="0">
+      ${icon}
+      <div class="entry-row-main"><div class="entry-row-title">${escapeHtml(m.name)}</div><div class="entry-row-sub">${escapeHtml(sub)}</div></div>
+      ${starButtonHtml('data-fav-lib', m.id, false)}
+    </div>`;
+  }
+  function libSectionHtml(title, list) {
+    if (!list.length) return '';
+    const shown = list.slice(0, logEx.libShown);
+    const rest = list.length - shown.length;
+    return `<div class="cat-tier">${title}</div>${shown.map(libRowHtml).join('')}` +
+      (rest ? `<button type="button" class="link-btn lib-more" data-lib-more="1">Show ${Math.min(rest, LIB_PAGE)} more of ${rest} ${uiIcon('chevron-right')}</button>` : '');
+  }
+
+  // Opening a movement from the whole list makes a working copy so it can be logged. Until a set,
+  // a star, a goal or an edit makes it the user's own, it is removed again on the way out.
+  const trialIds = new Set();
+  function openLibraryMovement(mvId, star) {
+    const mv = MOVEMENTS[mvId];
+    if (!mv) return;
+    const eq = mv.defaultEquipment || null;
+    addCatalogMovement(mv, eq ? [eq] : []);
+    const ex = variantRecord(mv.id, eq);
+    if (!ex) return;
+    if (star) ex.favorite = true;
+    else trialIds.add(ex.id);
+    if (!save()) return;
+    renderAll();
+    if (!star) chooseLogExercise(ex.id);
+  }
+  function pruneTrials(keepId) {
+    let gone = 0;
+    [...trialIds].forEach((id) => {
+      if (id === keepId) return;
+      trialIds.delete(id);
+      const ex = exerciseById(id);
+      if (!ex || entriesFor(id).length || isFavoriteExercise(ex) || ex.goal != null || ex.distanceGoal != null || ex.paceGoal != null || setDrafts.has(id)) return;
+      state.exercises = state.exercises.filter((e) => e.id !== id);
+      gone += 1;
+    });
+    if (gone) save();
+  }
+
   function renderLogExercisePicker() {
     const lastMap = lastEntryMap();
     const q = logEx.query.trim().toLowerCase();
@@ -6667,12 +6655,10 @@
     const searching = !!q;
     const seg = searching ? 'all' : logEx.seg;
     const mine = favs.concat(recent.filter((e) => !isFavoriteExercise(e)));
-    const starterRank = (e) => (e.goal != null || e.distanceGoal != null || e.paceGoal != null ? -1
-      : STARTER_LIFTS.includes(e.catalogId) ? STARTER_LIFTS.indexOf(e.catalogId) : STARTER_LIFTS.length);
-    const starter = () => active.slice().sort((a, b) => starterRank(a) - starterRank(b) || byName(a, b));
-    // Before anything is logged, a short list (a goal or two from setup) is topped up from the starters.
-    const mineOrStarter = recent.length ? mine : mine.concat(starter().filter((e) => !mine.includes(e)));
-    let base = seg === 'mine' ? mineOrStarter : seg === 'fav' ? favs : seg === 'recent' ? recent : active.slice().sort(byName);
+    // Before anything is logged: the user's own (goals from setup) and then popular lifts.
+    const withGoal = (e) => e.goal != null || e.distanceGoal != null || e.paceGoal != null;
+    let base = seg === 'mine' ? (recent.length ? mine : mine.concat(active.filter((e) => withGoal(e) && !mine.includes(e))))
+      : seg === 'fav' ? favs : seg === 'recent' ? recent : active.slice().sort(byName);
     // Search looks through every exercise, Daily rep items included, and lists the ones with
     // entries first, so a logged item is never hidden behind an unused one of a similar name.
     if (searching) {
@@ -6680,29 +6666,26 @@
         .filter((e) => exerciseLabel(e).toLowerCase().includes(q) || exerciseGroupLabel(e).toLowerCase().includes(q))
         .sort((a, b) => (lastMap[b.id] ? 1 : 0) - (lastMap[a.id] ? 1 : 0) || byName(a, b));
     }
+    const browsing = searching || seg === 'all';
+    const libAll = browsing ? libraryMovements(q, 'all') : [];
 
     const counts = {};
     base.forEach((e) => { const g = exerciseGroup(e); counts[g] = (counts[g] || 0) + 1; });
+    libAll.forEach((m) => { counts[m.group] = (counts[m.group] || 0) + 1; });
     if (logEx.group !== 'all' && !counts[logEx.group]) logEx.group = 'all';
     logEx.groups = EXERCISE_GROUPS.filter(([g]) => counts[g]).map(([g, label]) => [g, label, counts[g]]);
     syncPickerFilter('logEx', searching ? null : pickerFilterText(logEx.seg, logEx.group === 'all' ? '' : EXERCISE_GROUP_LABELS[logEx.group]));
 
     const filtered = logEx.group === 'all' ? base : base.filter((e) => exerciseGroup(e) === logEx.group);
-    const limited = !searching && logEx.group === 'all' && !logEx.showAll && filtered.length > LOG_LIST_LIMIT;
+    const lib = logEx.group === 'all' ? libAll : libAll.filter((m) => m.group === logEx.group);
+    const popular = seg === 'mine' && !searching && !recent.length
+      ? STARTER_LIFTS.map((id) => MOVEMENTS[id]).filter((m) => m && !state.exercises.some((e) => e.catalogId === m.id) && F.exerciseTracked(state.settings, { kind: m.kind, section: 'accessory' }))
+      : [];
+    const limited = !browsing && logEx.group === 'all' && !logEx.showAll && filtered.length > LOG_LIST_LIMIT;
     const shown = limited ? filtered.slice(0, LOG_LIST_LIMIT) : filtered;
 
     const list = document.getElementById('logExList');
-    if (!shown.length) {
-      let msg;
-      if (!active.length) msg = 'No exercises yet.';
-      else if (searching) msg = `No exercises match "${escapeHtml(logEx.query.trim())}".`;
-      else if (seg === 'fav') msg = 'No favorites yet. Tap the ☆ on an exercise to keep it here.';
-      else if (seg === 'recent') msg = 'Nothing logged yet. Exercises you log show up here.';
-      else msg = 'No exercises in this group.';
-      list.innerHTML = `<p class="muted-text org-empty">${msg}</p>` +
-        (!active.length || searching ? `<button type="button" class="btn btn-secondary btn-sm" data-org-add="exercise">Add exercise</button>` : '');
-    } else {
-      list.innerHTML = shown.map((ex) => `
+    const rows = shown.map((ex) => `
         <div class="entry-row" data-pick="${ex.id}" role="button" tabindex="0">
           ${exerciseIconHtml(ex, true)}
           <div class="entry-row-main">
@@ -6711,17 +6694,70 @@
           </div>
           ${starButtonHtml('data-fav', ex.id, isFavoriteExercise(ex))}
         </div>`).join('');
+    const libHtml = popular.length ? `<div class="cat-tier">Popular to start</div>${popular.map(libRowHtml).join('')}` : libSectionHtml(searching ? 'All exercises' : 'More exercises', lib);
+    if (!shown.length && !libHtml) {
+      let msg;
+      if (searching) msg = `No exercises match "${escapeHtml(logEx.query.trim())}".`;
+      else if (seg === 'fav') msg = 'No favorites yet. Tap the ☆ on an exercise to keep it here.';
+      else if (seg === 'recent') msg = 'Nothing logged yet. Exercises you log show up here.';
+      else msg = 'No exercises in this group.';
+      list.innerHTML = `<p class="muted-text org-empty">${msg}</p>` + (searching ? `<button type="button" class="btn btn-secondary btn-sm" data-org-add="exercise">Create your own</button>` : '');
+    } else {
+      list.innerHTML = (shown.length && (libHtml || searching) ? `<div class="cat-tier">Yours</div>` : '') + rows + libHtml +
+        (searching ? `<button type="button" class="btn btn-secondary btn-sm lib-create" data-org-add="exercise">Not here? Create your own</button>` : '');
     }
     const more = document.getElementById('logExShowAll');
     more.hidden = !limited;
     if (limited) more.innerHTML = `${seg === 'fav' ? 'Show all favorites' : seg === 'recent' ? 'Show all recent' : `Show all ${filtered.length}`} ${uiIcon('chevron-right')}`;
     // Starred and recent is a short list, so its way out is the whole list.
-    if (seg === 'mine' && !searching && logEx.group === 'all') { more.hidden = active.length <= shown.length; more.innerHTML = `Show all ${active.length} exercises ${uiIcon('chevron-right')}`; }
+    if (seg === 'mine' && !searching && logEx.group === 'all') {
+      more.hidden = false;
+      more.innerHTML = `Browse all ${(active.length + libraryMovements('', 'all').length).toLocaleString('en-US')} exercises ${uiIcon('chevron-right')}`;
+    }
+  }
+
+  // Above the sets: the exercise's drawing and muscles, small or large (remembered), and a way
+  // to its technique notes. The header above stays text only.
+  function renderLiftPicture(ex) {
+    const host = byId('liftPic');
+    const art = ex && exerciseArtSvg(ex);
+    const cues = ex && ex.catalogId && window.FitTechnique && window.FitTechnique.cues[ex.catalogId];
+    const muscles = ex && countsForMuscles(ex) ? musclesText(exerciseMuscles(ex)) : '';
+    host.hidden = !art && !cues;
+    if (host.hidden) { host.innerHTML = ''; return; }
+    const large = state.settings.liftPicture === 'large' && !!art;
+    host.classList.toggle('is-large', large);
+    host.innerHTML = `${art ? `<button type="button" class="lift-pic-art" data-pic-size aria-expanded="${large}" aria-label="${large ? 'Smaller picture' : 'Bigger picture'}">${art}</button>` : ''}
+      <div class="lift-pic-text">${muscles && muscles !== 'None' ? `<span class="lift-pic-muscles">${escapeHtml(muscles)}</span>` : ''}
+        ${cues ? `<button type="button" class="link-btn" data-technique>How to do it ${uiIcon('chevron-right')}</button>` : ''}</div>`;
+    host.querySelector('[data-pic-size]')?.addEventListener('click', () => {
+      state.settings.liftPicture = large ? 'small' : 'large';
+      save();
+      renderLiftPicture(ex);
+    });
+    host.querySelector('[data-technique]')?.addEventListener('click', () => openTechnique(ex));
+  }
+  function openTechnique(ex) {
+    const T = window.FitTechnique;
+    const t = T.cues[ex.catalogId];
+    const mv = MOVEMENTS[ex.catalogId];
+    const art = exerciseArtSvg(ex);
+    const list = (title, items) => `<h3 class="tech-head">${title}</h3><ul class="tech-list">${items.map((i) => `<li>${escapeHtml(i)}</li>`).join('')}</ul>`;
+    const other = mv && mv.defaultEquipment && ex.equipment && ex.equipment !== mv.defaultEquipment;
+    openModal(`
+      <div class="modal-title-row"><h2>${exerciseLabelHtml(ex)}</h2><button class="modal-close" data-action="close-modal" aria-label="Close">${CLOSE_ICON_SVG}</button></div>
+      ${art ? `<div class="tech-art">${art}</div>` : ''}
+      <p class="muted-text">${escapeHtml(musclesText(exerciseMuscles(ex)))}</p>
+      ${list('Set up', t.setup)}${list('Move', t.move)}${list('Avoid', t.avoid)}
+      ${other ? `<p class="muted-text field-hint">Written for the ${escapeHtml(equipmentLabel(mv.defaultEquipment).toLowerCase())} version; the same points hold with ${escapeHtml(equipmentLabel(ex.equipment).toLowerCase())}.</p>` : ''}
+      <p class="muted-text field-hint">Reminders for a lift you already know, not coaching. Stop if something hurts.</p>
+      <details class="compact-fold"><summary>Sources ${CHEVRON_RIGHT_SVG}</summary><ol class="tech-src">${t.src.map((k) => `<li>${escapeHtml(T.sources[k])}</li>`).join('')}</ol></details>`);
   }
 
   function renderLogExerciseHead() {
     const head = document.getElementById('logExerciseHead');
     const ex = exerciseById(document.getElementById('logExercise').value);
+    renderLiftPicture(ex);
     if (!ex) { head.innerHTML = ''; return; }
     // The equipment chips below name the variant, so the title is just the movement.
     const variants = variantChipsHtml(ex);
@@ -6733,7 +6769,6 @@
         return `<option value="${eq}"${eq === ex.equipment ? ' selected' : ''}>${known ? '' : '+ '}${escapeHtml(equipmentLabel(eq))}</option>`;
       }).join('')}</select>${uiIcon('chevron-down')}</label>` : '';
     head.innerHTML = `
-      ${exerciseIconHtml(ex, 'lg')}
       <div class="log-head-main">
         ${compact ? '' : '<div class="log-head-label">Logging</div>'}
         <div class="log-head-name">${variants ? escapeHtml(ex.name) : exerciseLabelHtml(ex)}</div>
@@ -6749,6 +6784,7 @@
       if (!target) {
         addCatalogMovement(mv, [eq]);
         target = variantRecord(mv.id, eq);
+        if (target) trialIds.add(target.id);
         if (!save()) return;
         renderAll();
       }
@@ -6798,6 +6834,7 @@
   }
 
   function chooseLogExercise(id) {
+    pruneTrials(id);
     const select = document.getElementById('logExercise');
     select.value = id;
     select.dispatchEvent(new Event('change'));
@@ -6844,24 +6881,29 @@
   function wireLogExercisePicker() {
     wirePickerFilter('logEx', () => ({
       title: 'Filter exercises', groupLabel: 'Muscle group', show: logEx.seg, group: logEx.group, groups: logEx.groups || [],
-      set: (seg, group) => { logEx.seg = seg; logEx.group = group; logEx.showAll = false; renderLogExercisePicker(); },
+      set: (seg, group) => { logEx.seg = seg; logEx.group = group; logEx.showAll = false; logEx.libShown = LIB_PAGE; renderLogExercisePicker(); },
     }));
     document.getElementById('logExSearch').addEventListener('input', (ev) => {
-      logEx.query = ev.target.value; logEx.group = 'all';
+      logEx.query = ev.target.value; logEx.group = 'all'; logEx.libShown = LIB_PAGE;
       renderLogExercisePicker();
     });
     const list = document.getElementById('logExList');
     const pick = (ev) => {
       const star = ev.target.closest('[data-fav]');
       if (star) { ev.stopPropagation(); toggleExerciseFavorite(star.dataset.fav); return; }
+      const libStar = ev.target.closest('[data-fav-lib]');
+      if (libStar) { ev.stopPropagation(); openLibraryMovement(libStar.dataset.favLib, true); return; }
+      if (ev.target.closest('[data-lib-more]')) { logEx.libShown += LIB_PAGE; renderLogExercisePicker(); return; }
       const add = ev.target.closest('[data-org-add]');
-      if (add) { openExerciseForm(null); return; }
+      if (add) { openExerciseForm(null, { name: logEx.query.trim() }); return; }
+      const lib = ev.target.closest('[data-lib]');
+      if (lib) { openLibraryMovement(lib.dataset.lib); return; }
       const row = ev.target.closest('[data-pick]');
       if (row) chooseLogExercise(row.dataset.pick);
     };
     list.addEventListener('click', pick);
     list.addEventListener('keydown', onEnterOrSpace(pick));
-    document.getElementById('logExShowAll').addEventListener('click', () => { if (logEx.seg === 'mine') logEx.seg = 'all'; logEx.showAll = true; renderLogExercisePicker(); });
+    document.getElementById('logExShowAll').addEventListener('click', () => { if (logEx.seg === 'mine') logEx.seg = 'all'; logEx.showAll = true; logEx.libShown = LIB_PAGE; renderLogExercisePicker(); });
     document.getElementById('logSwitchBtn').addEventListener('click', () => { logEx.pickerOpen = !logEx.pickerOpen; syncLogWorkoutUI(); });
     document.getElementById('logExerciseHead').addEventListener('click', (ev) => {
       if (ev.target.closest('#logChangeBtn')) { logEx.pickerOpen = true; syncLogWorkoutUI(); }
@@ -9153,6 +9195,8 @@
     openModal(`
       <div class="modal-title-row"><h2>${daily ? 'Add to Daily' : 'What are you adding?'}</h2><button class="modal-close" data-action="close-modal" aria-label="Close">${CLOSE_ICON_SVG}</button></div>
       <div class="form-card">
+        ${daily || preset.name ? '' : `<button type="button" class="btn btn-primary btn-block" id="exKindFindBtn">Find it in the exercise list</button>
+        <span class="muted-text field-hint">${CATALOG.movements.length.toLocaleString('en-US')} exercises with muscles and drawings, ready to log. Or make your own:</span>`}
         <div class="option-list" id="exKindStep">
           ${kinds.map((k) => `
           <button type="button" class="option-row" data-kind="${k}">
@@ -9160,12 +9204,21 @@
             ${CHEVRON_RIGHT_SVG}
           </button>`).join('')}
         </div>
-        <span class="muted-text field-hint">Or pick from the ready-made ${daily ? 'habits' : 'exercises'} in the catalog, with muscles and settings filled in.</span>
-        <button type="button" class="btn btn-secondary btn-block" id="exKindCatalogBtn">From catalog</button>
+        ${daily ? '<button type="button" class="btn btn-secondary btn-block" id="exKindCatalogBtn">Suggested habits</button>' : ''}
       </div>
     `);
     document.querySelectorAll('#exKindStep .option-row').forEach((b) => b.addEventListener('click', () => openExerciseForm(null, { ...preset, kind: b.dataset.kind })));
-    document.getElementById('exKindCatalogBtn').addEventListener('click', () => openCatalogSheet(daily ? 'habits' : 'exercises'));
+    byId('exKindCatalogBtn')?.addEventListener('click', () => openCatalogSheet('habits'));
+    byId('exKindFindBtn')?.addEventListener('click', openLibrarySearch);
+  }
+  // Add exercise starts with the whole list: Log > Workout with the search box ready.
+  function openLibrarySearch() {
+    closeModal();
+    logCategory = 'workout';
+    switchTab('log');
+    logEx.pickerOpen = true;
+    syncLogWorkoutUI();
+    byId('logExSearch').focus();
   }
 
   function openExerciseForm(exId, preset, opts = {}) {
@@ -9182,7 +9235,7 @@
     openModal(`
       <div class="modal-title-row"><h2>${editing ? 'Edit' : 'Add'} ${nounOf(kind)}</h2><button class="modal-close" data-action="close-modal" aria-label="Close">${CLOSE_ICON_SVG}</button></div>
       <div class="form-card">
-        ${nameIconHtml({ iconId: 'exIcon', inputId: 'exName', value: ex && ex.name, placeholder: kind === 'habit' ? 'e.g. Creatine' : 'e.g. Overhead Press', maxlength: 60 })}
+        ${nameIconHtml({ iconId: 'exIcon', inputId: 'exName', value: ex ? ex.name : preset.name, placeholder: kind === 'habit' ? 'e.g. Creatine' : 'e.g. Overhead Press', maxlength: 60 })}
 
         <div class="field-stack" id="goalFieldWrap"></div>
         ${showPlan(ex) ? `<details class="compact-fold"><summary>${uiIcon('info')} View training plan${CHEVRON_RIGHT_SVG}</summary>${liftReportHtml(liftTip(ex))}</details>` : ''}
@@ -9565,6 +9618,7 @@
     if (opts.goalOnly) showGoalOnly();
 
     document.getElementById('saveExerciseBtn').addEventListener('click', () => {
+      if (exId) trialIds.delete(exId);
       const name = document.getElementById('exName').value.trim();
       if (!name) { toast('Give it a name.'); return; }
       let goal = null;
@@ -10330,7 +10384,7 @@
   function renderManage() {
     setManageCategory(manageCategory);
     // One section failing must not blank the others.
-    [renderExerciseManageList, renderDailyManageList, renderImportCard, renderTidyCard, renderTrackerManageList, renderWaterManagePanel, renderFoodManagePanel].forEach((fn) => {
+    [renderExerciseManageList, renderDailyManageList, renderTidyCard, renderTrackerManageList, renderWaterManagePanel, renderFoodManagePanel].forEach((fn) => {
       try { fn(); } catch (e) { console.error('Manage section failed:', fn.name, e); }
     });
   }
@@ -11647,10 +11701,6 @@
         goalMode: 'fixed', goalTier: null, archived: false, createdAt: now,
       }));
     }
-    // The exercise library: every movement for a ticked interest, on its usual equipment. Goals
-    // chosen above are already in the list and are linked, not duplicated.
-    if (i.lifting) STARTER_MOVEMENTS.filter((m) => m.kind !== 'cardio').forEach((m) => addCatalogMovement(m, m.defaultEquipment ? [m.defaultEquipment] : []));
-    if (i.running) STARTER_MOVEMENTS.filter((m) => m.kind === 'cardio').forEach((m) => addCatalogMovement(m, []));
     state.settings.catalogPacksSeen = CATALOG.packs.filter((pk) => (pk.id === 'running' ? i.running : i.lifting)).map((pk) => pk.id);
     state.trackers = trackers;
     state.measurements = measurements;
@@ -11699,6 +11749,7 @@
   // so no tab is highlighted for it.
   function switchTab(tab) {
     navOnSwitchTab(tab);
+    if (tab !== 'log') pruneTrials(null);
     const shown = document.querySelector('.view:not([hidden])');
     document.querySelectorAll('.view').forEach((v) => { v.hidden = v.dataset.view !== tab; });
     if (!shown || shown.dataset.view !== tab) markEntering(document.querySelector(`.view[data-view="${tab}"]`));
@@ -11949,10 +12000,8 @@
     Object.entries(settingSwitches).forEach(([id, key]) => {
       document.getElementById(id).addEventListener('click', () => {
         state.settings[key] = !state.settings[key];
-        const added = state.settings[key] ? autoImportFor(key) : '';
         if (!save()) return;
         renderAll();
-        if (added) toast(added);
       });
     });
 
@@ -12178,6 +12227,17 @@
     else { renderAll(); markEntering(document.querySelector('.view:not([hidden])')); keepStorage(); }
     wireLiveSync();
     registerServiceWorker();
+    setTimeout(loadMoreArt, 400);
+  }
+
+  // Drawings for the rarer movements come in a second file once the app is showing, so
+  // opening it stays quick; the service worker keeps both for offline use.
+  function loadMoreArt() {
+    if (!window.FitExerciseArt) return;
+    const s = document.createElement('script');
+    s.src = 'js/exercise-art-more.js';
+    s.onload = () => { if (!needsSetup) renderAll(); };
+    document.body.append(s);
   }
 
   /* Staying current: other tabs and midnight
