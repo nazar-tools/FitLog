@@ -9,7 +9,7 @@
   const cardioTracked = (s) => s.trackCardio !== false;
   const habitsTracked = (s) => s.trackHabits !== false;
 
-  // A habit, or a daily rep target: things that live in the Daily area and the Home checklist.
+  // A habit, or a daily rep target: things that live in the Routine area and the Home checklist.
   const isHabitLike = (ex) => ex.kind === 'habit' || (ex.section || 'goal') === 'daily';
 
   // Whether an exercise is visible: habits follow Habits, cardio follows

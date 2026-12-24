@@ -118,6 +118,9 @@
       if (ex.liftType != null && !inList(strengthKeys, ex.liftType)) return `"${ex.name}" has an unknown strength standard.`;
       if (!numOrNull(ex.goal) || !numOrNull(ex.distanceGoal) || !numOrNull(ex.paceGoal)) return `"${ex.name}" has an invalid goal value.`;
       if ((ex.goal != null && ex.goal < 0) || (ex.distanceGoal != null && ex.distanceGoal < 0) || (ex.paceGoal != null && ex.paceGoal < 0)) return `"${ex.name}" has a negative goal.`;
+      if (ex.stretches != null && (!Array.isArray(ex.stretches) || ex.stretches.length > 100 || ex.stretches.some(badId))) return `"${ex.name}" has an invalid stretch list.`;
+      if (ex.hold != null && !(Number.isFinite(ex.hold) && ex.hold > 0 && ex.hold <= 600)) return `"${ex.name}" has an invalid hold time.`;
+      if (ex.ticks != null && (!isObj(ex.ticks) || !Array.isArray(ex.ticks.ids) || ex.ticks.ids.some(badId) || typeof ex.ticks.date !== 'string')) delete ex.ticks;
       exById.set(ex.id, ex);
     }
     if (dupId(parsed.exercises)) return 'Two exercises share the same id.';
@@ -187,6 +190,7 @@
         if (!numOrNull(t.goal) || !numOrNull(t.baseline)) return `Tracker "${t.name}" has an invalid goal value.`;
         if (t.unitKind != null && !UNIT_KINDS.has(t.unitKind)) return `Tracker "${t.name}" has an unknown unit type.`;
         if (t.ratingMax != null && !(Number.isInteger(t.ratingMax) && t.ratingMax >= 2 && t.ratingMax <= 10)) return `Tracker "${t.name}" has an invalid rating scale.`;
+        if (t.ratingMin != null && t.ratingMin !== 0 && t.ratingMin !== 1) return `Tracker "${t.name}" has an invalid rating scale.`;
         trackerById.set(t.id, t);
       }
       if (dupId(parsed.trackers)) return 'Two trackers share the same id.';
