@@ -187,7 +187,6 @@
         if (!numOrNull(t.goal) || !numOrNull(t.baseline)) return `Tracker "${t.name}" has an invalid goal value.`;
         if (t.unitKind != null && !UNIT_KINDS.has(t.unitKind)) return `Tracker "${t.name}" has an unknown unit type.`;
         if (t.ratingMax != null && !(Number.isInteger(t.ratingMax) && t.ratingMax >= 2 && t.ratingMax <= 10)) return `Tracker "${t.name}" has an invalid rating scale.`;
-        if (t.ratingMin != null && t.ratingMin !== 0 && t.ratingMin !== 1) return `Tracker "${t.name}" has an invalid rating scale.`;
         trackerById.set(t.id, t);
       }
       if (dupId(parsed.trackers)) return 'Two trackers share the same id.';

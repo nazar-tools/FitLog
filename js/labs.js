@@ -122,28 +122,7 @@
     });
     return [...map.values()].map((a) => a.sort((x, y) => stamp(y).localeCompare(stamp(x))));
   }
-  // Common blood test markers, so someone who has never logged one can still find the form by
-  // searching for what is on their report. Other names follow the main one.
-  const markers = [
-    ['Total cholesterol', 'cholesterol'], ['LDL cholesterol', 'ldl'], ['HDL cholesterol', 'hdl'], ['Triglycerides'], ['Apolipoprotein B', 'apob'],
-    ['Lipoprotein(a)', 'lp(a)'], ['Glucose', 'blood sugar'], ['Hemoglobin A1c', 'a1c', 'hba1c'], ['Insulin'], ['Ferritin'], ['Iron'],
-    ['Vitamin D', '25-oh'], ['Vitamin B12', 'b12'], ['Folate'], ['TSH', 'thyroid'], ['Free T4'], ['Free T3'], ['Testosterone'],
-    ['Free testosterone'], ['Estradiol'], ['Cortisol'], ['ALT'], ['AST'], ['Alkaline phosphatase', 'alp'], ['Bilirubin'], ['Albumin'],
-    ['Creatinine'], ['eGFR'], ['BUN', 'urea'], ['Sodium'], ['Potassium'], ['Calcium'], ['Magnesium'], ['Hemoglobin'], ['Hematocrit'],
-    ['White blood cells', 'wbc'], ['Platelets'], ['C-reactive protein', 'crp', 'hs-crp'], ['Uric acid'], ['PSA'],
-  ];
-  const labWords = ['lab', 'labs', 'lab result', 'blood', 'bloodwork', 'blood work', 'blood test', 'marker'];
-  // Whether a search is looking for lab results in general.
-  const wants = (q) => q.length >= 3 && labWords.some((w) => w.startsWith(q) || q.startsWith(w));
-  // Markers whose name or other name starts a word with the search, best first.
-  function matches(q) {
-    if (q.length < 3) return [];
-    const hit = (n) => n.toLowerCase().split(/[\s(]+/).some((w) => w.startsWith(q)) || n.toLowerCase().startsWith(q);
-    return markers.filter((m) => m.some(hit)).map((m) => m[0]);
-  }
-  // The marker a tracker name names exactly, if any.
-  const markerNamed = (name) => (markers.find((m) => m.some((n) => normalize(n) === normalize(name))) || [])[0] || null;
-  const api = { format, fields, series, stamp, number, range, status, flagged, clean, stage, group, markers, wants, matches, markerNamed };
+  const api = { format, fields, series, stamp, number, range, status, flagged, clean, stage, group };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FitLabs = api;
 })(typeof window !== 'undefined' ? window : globalThis);

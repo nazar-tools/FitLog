@@ -18,7 +18,7 @@
 (function (root) {
   'use strict';
 
-  const SCHEMA_VERSION = 23;
+  const SCHEMA_VERSION = 22;
 
   function genId(prefix) {
     return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
@@ -287,15 +287,6 @@
     20: (data) => data,
     // v101 adds optional labResults. Existing measurement records stay intact.
     21: (data) => data,
-    // v118: lab results stop keeping the name of the file they were read from.
-    22: (data) => {
-      if (Array.isArray(data.labResults)) {
-        data.labResults.forEach((r) => {
-          if (r && typeof r.source === 'string' && /\.(pdf|png|jpe?g|heic|json|csv|txt|docx?)$/i.test(r.source.trim())) r.source = '';
-        });
-      }
-      return data;
-    },
   };
 
   // Walks `data` forward through MIGRATIONS until it reaches SCHEMA_VERSION. `deps` holds
