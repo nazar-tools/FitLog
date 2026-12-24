@@ -6339,6 +6339,64 @@
     return save();
   }
 
+  // Edit exercise > Link it: ties one of the user's own exercises to a movement and equipment in
+  // the list, so it gets that drawing, its muscles and the equipment switch. Entries and goals
+  // stay; if that variant already exists the two merge, as in Tidy up, with Undo on the toast.
+  function linkToMovement(ex, mv, eq, useName) {
+    const dismissed = state.settings.tidyDismissed;
+    const oldName = ex.name;
+    const existing = variantRecord(mv.id, eq);
+    const target = existing && existing.id !== ex.id ? existing : null;
+    if (!applyTidy([{ ex, mv, equipment: eq, merge: target }])) return;
+    state.settings.tidyDismissed = dismissed;
+    const kept = target || ex;
+    if (!target && !useName) kept.name = oldName;
+    if (kept.icon && (!mv.icon || kept.icon !== mv.icon)) delete kept.icon;
+    if (!save()) return;
+    closeModal();
+    renderAll();
+    toast(target ? `Merged into ${exerciseLabel(kept)}` : `Linked to ${exerciseLabel(kept)}`, { label: 'Undo', run: undoTidy });
+  }
+  function openLinkPicker(exId) {
+    const ex = exerciseById(exId);
+    if (!ex) return;
+    const mine = new Set(nameWords(ex.name));
+    const fits = CATALOG.movements.filter((m) => m.kind === ex.kind);
+    let query = '', pick = null, eq = null, useName = true;
+    openModal(`<div class="modal-title-row"><h2>Link to the exercise list</h2><button class="modal-close" data-action="close-modal" aria-label="Close">${CLOSE_ICON_SVG}</button></div>
+      <p class="muted-text">${escapeHtml(ex.name)} takes the drawing, muscles and equipment of the one you pick. Its entries and goals stay.</p>
+      <div class="search"><input type="search" id="linkSearch" placeholder="Search the exercise list" aria-label="Search the exercise list" autocomplete="off" spellcheck="false"></div>
+      <div id="linkList" class="entry-list link-list"></div><div id="linkPick"></div>`, { tall: true });
+    const shared = (m) => nameWords(m.name).filter((w) => mine.has(w)).length;
+    function paint() {
+      const q = query.trim().toLowerCase();
+      const list = q ? fits.filter((m) => movementSearchText(m).includes(q)).sort((a, b) => TIER_RANK[a.tier] - TIER_RANK[b.tier] || a.name.localeCompare(b.name))
+        : fits.filter((m) => shared(m)).sort((a, b) => shared(b) - shared(a) || TIER_RANK[a.tier] - TIER_RANK[b.tier]);
+      byId('linkList').innerHTML = (q ? '' : '<div class="cat-tier">Closest names</div>') + list.slice(0, 30).map((m) => libRowHtml(m).replace(/<button[^>]*data-fav-lib[\s\S]*?<\/button>/, '').replace('data-lib=', `aria-pressed="${pick === m}" data-link=`)).join('')
+        || '<p class="muted-text org-empty">Nothing by that name. Try another word.</p>';
+      byId('linkPick').innerHTML = pick ? `<div class="link-pick">
+          ${pick.equipment.length > 1 ? `<span class="field-label">Equipment</span><div class="f-chips">${pick.equipment.map((e) => `<button type="button" class="f-chip${e === eq ? ' is-on' : ''}" aria-pressed="${e === eq}" data-link-eq="${e}">${escapeHtml(equipmentLabel(e))}</button>`).join('')}</div>` : ''}
+          <div class="setting-row"><span>Use the name "${escapeHtml(pick.name)}"</span>${switchHtml('id="linkUseName"', 'Use the list name', useName)}</div>
+          <button type="button" class="btn btn-primary btn-block" id="linkApply">Link to ${escapeHtml(pick.name)}${eq && pick.equipment.length > 1 ? ' · ' + escapeHtml(equipmentLabel(eq)) : ''}</button></div>` : '';
+      byId('linkUseName')?.addEventListener('click', () => { useName = !useName; paint(); });
+      byId('linkApply')?.addEventListener('click', () => linkToMovement(ex, pick, eq, useName));
+    }
+    byId('linkSearch').addEventListener('input', (e) => { query = e.target.value; paint(); });
+    byId('linkList').addEventListener('click', (e) => {
+      const row = e.target.closest('[data-link]');
+      if (!row) return;
+      pick = MOVEMENTS[row.dataset.link];
+      eq = ex.equipment && pick.equipment.includes(ex.equipment) ? ex.equipment : pick.defaultEquipment || null;
+      paint();
+      byId('linkPick').scrollIntoView({ block: 'nearest' });
+    });
+    byId('linkPick').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-link-eq]');
+      if (b) { eq = b.dataset.linkEq; paint(); }
+    });
+    paint();
+  }
+
   function undoTidy() {
     const u = state.settings.tidyUndo; if (!u) return;
     u.renamed.forEach((r) => {
@@ -9236,6 +9294,7 @@
       <div class="modal-title-row"><h2>${editing ? 'Edit' : 'Add'} ${nounOf(kind)}</h2><button class="modal-close" data-action="close-modal" aria-label="Close">${CLOSE_ICON_SVG}</button></div>
       <div class="form-card">
         ${nameIconHtml({ iconId: 'exIcon', inputId: 'exName', value: ex ? ex.name : preset.name, placeholder: kind === 'habit' ? 'e.g. Creatine' : 'e.g. Overhead Press', maxlength: 60 })}
+        ${ex && !ex.catalogId && (kind === 'weight' || kind === 'reps') ? '<p class="muted-text field-hint link-hint">Not in the exercise list, so no drawing. <button type="button" class="link-btn" id="exLinkBtn">Link it</button></p>' : ''}
 
         <div class="field-stack" id="goalFieldWrap"></div>
         ${showPlan(ex) ? `<details class="compact-fold"><summary>${uiIcon('info')} View training plan${CHEVRON_RIGHT_SVG}</summary>${liftReportHtml(liftTip(ex))}</details>` : ''}
@@ -9617,6 +9676,7 @@
     setKindUI(selectedKind);
     if (opts.goalOnly) showGoalOnly();
 
+    byId('exLinkBtn')?.addEventListener('click', () => openLinkPicker(exId));
     document.getElementById('saveExerciseBtn').addEventListener('click', () => {
       if (exId) trialIds.delete(exId);
       const name = document.getElementById('exName').value.trim();
