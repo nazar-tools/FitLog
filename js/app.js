@@ -401,6 +401,12 @@
     return fmtPace(secPerMi);
   }
   const paceGoalOffered = (ex) => paceStyle(ex) === 'pace';
+  // "a walk", "a ride": what one session of a cardio activity is called.
+  function cardioNoun(ex) {
+    const n = `${ex.catalogId || ''} ${ex.name || ''}`.toLowerCase();
+    const found = [['walk', 'a walk'], ['hik', 'a hike'], ['swim', 'a swim'], ['row', 'a row'], ['cycl', 'a ride'], ['bike', 'a ride'], ['run', 'a run']].find(([k]) => n.includes(k));
+    return found ? found[1] : 'a session';
+  }
 
   function formatValueForExercise(exercise, v, metric) {
     if (v == null) return '—';
@@ -762,20 +768,24 @@
     return Array.isArray(list) && list.find(p => p?.exerciseId === id && Array.isArray(p.rows)
       && state.entries.some(e => e.id === p.entryId && e.exerciseId === id && e.date === p.date && sessionKey(e) === p.session && e.sets?.length));
   }
+  // Drafts can arrive via a backup or the saved drafts. Rebuild only the fields the form knows.
+  function cleanDraftRows(list) {
+    return list.filter((r) => r && typeof r === 'object').map((r) => ({
+      weight: Number.isFinite(r.weight) ? r.weight : null,
+      addedWeight: Number.isFinite(r.addedWeight) ? r.addedWeight : null,
+      reps: /^\d{0,6}$/.test(String(r.reps)) ? r.reps : '',
+      rpe: /^\d{0,2}(\.\d+)?$/.test(String(r.rpe)) ? r.rpe : '',
+      edited: !!r.edited, warmup: !!r.warmup, primary: !!r.primary && !r.warmup, done: !!r.done,
+      typed: !!r.typed, unticked: !!r.unticked,
+    }));
+  }
   function restoreSessions(onlyId) {
     if (!Array.isArray(state.pendingLifts)) return;
     for (const ex of state.exercises.filter(focusedSets)) {
       if (onlyId && onlyId !== ex.id) continue;
       const p = pendingSession(ex.id);
       if (!p || !p.rows.length) continue;
-      // Drafts can arrive via a backup. Rebuild only the fields the form knows.
-      const rows = p.rows.filter(r => r && typeof r === 'object').map(r => ({
-        weight: Number.isFinite(r.weight) ? r.weight : null,
-        addedWeight: Number.isFinite(r.addedWeight) ? r.addedWeight : null,
-        reps: /^\d{0,6}$/.test(String(r.reps)) ? r.reps : '',
-        rpe: /^\d{0,2}(\.\d+)?$/.test(String(r.rpe)) ? r.rpe : '',
-        edited: !!r.edited, warmup: !!r.warmup, primary: !!r.primary && !r.warmup,
-      }));
+      const rows = cleanDraftRows(p.rows).map((r) => ({ ...r, done: false }));
       if (rows.length) setDrafts.set(ex.id, { kind: ex.kind, rows, date: p.date, note: '', session: p.session, raised: p.raised });
     }
   }
@@ -831,6 +841,11 @@
       window.scrollTo(0,0);
     };
     document.addEventListener('click', e => { if (e.target.closest('[data-close-lift]')) closeLift(); });
+    form.addEventListener('input', (e) => { if (e.isTrusted) e.target.closest('.set-row')?.setAttribute('data-typed', '1'); });
+    let keepTimer = 0;
+    form.addEventListener('input', () => { clearTimeout(keepTimer); keepTimer = setTimeout(keepDrafts, 500); });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') keepDrafts(); });
+    window.addEventListener('pagehide', keepDrafts);
     document.addEventListener('click', (e) => { if (e.target.closest('[data-open-profile]')) { closeModal(); openSettings(); showSettingsPage('profile'); } });
     form.addEventListener('click', e => {
       if (!host.querySelector('.lift-plan')) return;
@@ -840,6 +855,8 @@
         const row = b.closest('.set-row');
         const on = row.classList.toggle('finished');
         b.setAttribute('aria-pressed', String(on));
+        // A set the lifter unticked stays unticked: Review won't count it as typed in.
+        if (e.isTrusted) row.dataset.unticked = on ? '' : '1';
         delete host.querySelector('.work-sets').dataset.filled;
         host.querySelector('.work-sets').refreshCue?.();
       }
@@ -857,7 +874,7 @@
     form.addEventListener('input',updateSessionUI);
   }
   function resetSession(ex,host) {
-    setDrafts.delete(ex.id);
+    dropDraft(ex.id);
     host.dataset.exercise = '';
     host.classList.remove('editing-sets');
     document.getElementById('logNote').value = '';
@@ -867,27 +884,31 @@
     syncLogWorkoutUI();
     renderRecentEntries(); renderDashboard(); renderHistory();
   }
-  // A set with weight and reps typed in counts as done when saving; the Done tick is for marking
-  // sets during the workout, not a second step before saving.
+  // A set whose weight and reps were typed in by hand counts as done when saving; the Done tick
+  // is for marking sets during the workout. Sets filled from the plan still need their tick.
   function setRowFilled(row) {
+    if (row.dataset.typed !== '1' || row.dataset.unticked === '1') return false;
     const reps = row.querySelector('.set-reps');
     const load = row.querySelector('.set-weight');
     return !!reps && reps.value.trim() !== '' && (!load || load.value.trim() !== '');
   }
   function reviewSession(ex,host) {
-    [...host.querySelectorAll('.set-row')].filter((r) => !r.classList.contains('finished') && setRowFilled(r)).forEach((r) => r.querySelector('.set-done')?.click());
+    // Review counts typed-in sets as done, and leaves them as they were if it is closed.
+    const ticked = [...host.querySelectorAll('.set-row')].filter((r) => !r.classList.contains('finished') && setRowFilled(r));
+    ticked.forEach((r) => r.querySelector('.set-done')?.click());
+    const untick = () => ticked.forEach((r) => { if (r.isConnected && r.classList.contains('finished')) r.querySelector('.set-done')?.click(); });
     const rows = [...host.querySelectorAll('.set-row')];
     const count = rows.filter(r => r.classList.contains('finished')).length;
     const planned = rows.length-count;
     const date = readDate('logDate',todayISO());
-    if (!date) return;
+    if (!date) { untick(); return; }
     const pending = pendingSession(ex.id);
     if (pending && (pending.date !== date || pending.session !== host.querySelector('.lift-session').value)) {
-      toast('Resume the original date and session type or use Finish session first.'); return;
+      untick(); toast('Resume the original date and session type or use Finish session first.'); return;
     }
     const fields = readDynamicFields(host,ex);
-    if (fields?.error) { toast(fields.error); return; }
-    if (count && (!fields || fields.sets.length !== count)) {toast('Enter the completed sets before saving.');return;}
+    if (fields?.error) { untick(); toast(fields.error); return; }
+    if (count && (!fields || fields.sets.length !== count)) { untick(); toast('Enter the completed sets before saving.'); return; }
     const summary =
       fields?.sets
         .map((s) => `<li>${s.warmup ? 'Warm-up · ' : ''}${sessionSetText(ex, s)}${s.rpe ? ' · RPE ' + s.rpe : ''}</li>`)
@@ -900,6 +921,7 @@
       <div class="btn-row"><button class="btn btn-secondary" data-action="close-modal">Keep lifting</button>
       ${planned ? '<button id="markAll" class="btn btn-secondary">Mark all done</button>' : ''}</div>
       ${count ? '<button class="btn btn-primary" id="commitSets">Save ' + plural(count, 'set') + '</button>' : ''}`);
+    afterModalClose = untick;
     const mark = document.getElementById('markAll');
     if (mark) mark.onclick = () => {
       rows.filter((r) => !r.classList.contains('finished')).forEach((r) => r.querySelector('.set-done').click());
@@ -938,6 +960,7 @@
         return;
       }
       commit.disabled = true;
+      afterModalClose = null;
       closeModal();
       resetSession(ex,host);
       if (remaining.length) { toast('Sets saved. Resume here or finish the session.'); return; }
@@ -999,7 +1022,7 @@
     const wrap = container.querySelector('.work-sets');
     const values = () => Array.from(wrap.querySelectorAll('input'), (input) => input.value);
     function fill() {
-      wrap.innerHTML = plan.reps.map((reps, i) => setRowHtml('weight', i, { weight: plan.weight, reps }, usesPlates(exercise), true)).join('');
+      wrap.innerHTML = plan.reps.map((reps, i) => setRowHtml('weight', i, { weight: plan.weight, reps }, usesPlates(exercise), true, container.dataset.simple === '1', weightLabel(exercise))).join('');
       wrap.dataset.filled = JSON.stringify(values());
       wireSetRemoveButtons(container);
       wireSetPrimaryButtons(container);
@@ -1009,7 +1032,7 @@
     const unchanged = !wrap.querySelector('.finished') && wrap.dataset.filled === JSON.stringify(values());
     if (unchanged && !use.hidden) fill();
     if (unchanged && !plan.reps.length && session === 'sick') {
-      wrap.innerHTML = setRowHtml('weight', 0, {}, usesPlates(exercise), true);
+      wrap.innerHTML = setRowHtml('weight', 0, {}, usesPlates(exercise), true, container.dataset.simple === '1', weightLabel(exercise));
       delete wrap.dataset.filled;
       wireSetRemoveButtons(container);
       wireSetPrimaryButtons(container);
@@ -1711,6 +1734,9 @@
     return totals;
   }
 
+  // Something was eaten today but none of it carried calories: shown as not logged, not 0.
+  function caloriesMissing(date) { return foodTotalsForDate(date).calories == null && foodEntriesForDate(date).length > 0; }
+
   function fmtMacroValue(key, v) {
     if (v == null) return '—';
     return `${Math.round(v).toLocaleString()}${MACRO_UNITS[key] || ''}`;
@@ -1965,8 +1991,11 @@
 
   // `tall` marks full detail screens (exercise, tracker, food). They size to their content
   // like any sheet; keepSheetHeight() stops one shrinking when its content changes.
+  // Run once when the open sheet closes, unless another sheet replaces it first.
+  let afterModalClose = null;
   function openModal(html, { tall = false, split = false } = {}) {
     sheetRepaint = null;
+    afterModalClose = null;
     const notice = document.getElementById('toast');
     if (!notice.querySelector('.toast-action')) notice.hidden = true;
     // Opening a modal over an open one replaces its content, so Back still sees one level.
@@ -2030,6 +2059,9 @@
     }
     modalRoot().hidden = true;
     modalSheet().innerHTML = '';
+    const after = afterModalClose;
+    afterModalClose = null;
+    after?.();
     document.removeEventListener('keydown', handleModalKeydown);
     if (modalLastFocusedEl && document.body.contains(modalLastFocusedEl)) modalLastFocusedEl.focus();
     modalLastFocusedEl = null;
@@ -2479,13 +2511,22 @@
   // Explains RPE under the sets until the first rating is logged anywhere.
   const rpeHintShown = (ex) => state.settings.showRpe && (ex.kind === 'weight' || ex.kind === 'reps') && !isTimed(ex)
     && !state.entries.some((e) => (e.sets || []).some((st) => st.rpe != null));
-  function setRowHtml(kind, idx, set, plates, compact = false, simple = false) {
+  // What the weight box holds, so a pair of dumbbells isn't entered as one number or a barbell
+  // without its bar.
+  function weightLabel(ex) {
+    const unit = Units.weightUnitLabel();
+    const eq = ex && (ex.equipment || MOVEMENTS[ex.catalogId]?.defaultEquipment);
+    if (eq === 'dumbbell') return `Each dumbbell (${unit})`;
+    if (eq === 'kettlebell') return `Each bell (${unit})`;
+    if (['barbell', 'smith', 'trapbar', 'ezbar'].includes(eq) || (!eq && usesPlates(ex))) return `Total with bar (${unit})`;
+    return `Weight (${unit})`;
+  }
+  function setRowHtml(kind, idx, set, plates, compact = false, simple = false, label = `Weight (${Units.weightUnitLabel()})`) {
     const noRpe = state.settings.showRpe && !simple ? '' : ' no-rpe';
     set = set?.warmup ? { ...set, primary: false } : set || {};
     const timed = kind === 'timed';
     if (kind === 'weight') {
       const w = set.weight != null ? round(Units.lbToDisplay(set.weight), 2) : '';
-      const label = `Weight (${Units.weightUnitLabel()})`;
       const input = `<input type="number" step="any" inputmode="decimal" class="set-weight" value="${w}"${canonAttr(set.weight)}${plates ? ` aria-label="${label}"` : ''} />`;
       // The plates button sits beside the input, outside the <label>, so tapping it never focuses the field.
       const weightField = plates
@@ -2746,7 +2787,7 @@
     delete container.dataset.feel;
     const warmups = sets.filter((st) => st.warmup);
     const work = sets.filter((st) => !st.warmup);
-    const rowHtml = (st, i) => setRowHtml(setRowKind(exercise), i, st, plates, coach, simple);
+    const rowHtml = (st, i) => setRowHtml(setRowKind(exercise), i, st, plates, coach, simple, weightLabel(exercise));
     // "Last time": the previous session on this exact exercise, with a one-tap way
     // to start from the same sets.
     const logDate = document.getElementById('logDate').value || todayISO();
@@ -3755,16 +3796,26 @@
     const goal = workoutGoalOn();
     const started = (e) => entriesFor(e.id).some((en) => en.date === todayISO());
     const daily = homeSectionOn('checklist') ? all.filter((e) => isDailyEx(e) && (e.kind === 'habit' ? habitDueToday(e) : !goal || started(e))) : [];
-    const show = homeSectionOn('checklist') && (daily.length > 0 || goal);
+    // An empty Routine still gets its place on Home, with the way to fill it, once Getting
+    // started (which says the same) is closed.
+    const empty = homeSectionOn('checklist') && domainTracked('daily') && !goal && !activeExercises().some(isDailyEx) && byId('gettingStarted').hidden;
+    const show = homeSectionOn('checklist') && (daily.length > 0 || goal || empty);
     document.getElementById('dailyTargetsHead').hidden = !show;
     // With nothing in the routine yet, the section holds only the weekly workout target, so it
     // is named for that.
-    document.querySelector('#dailyTargetsHead h2').textContent = daily.length || activeExercises().some(isDailyEx) ? 'Routine' : 'Workout';
+    document.querySelector('#dailyTargetsHead h2').textContent = daily.length || empty || activeExercises().some(isDailyEx) ? 'Routine' : 'Workout';
     const tally = dailyTally();
     document.getElementById('checklistCount').textContent = tally.total ? `${tally.done} of ${tally.total} done` : '';
     const wrap = document.getElementById('dailyTargetsWrap');
     wrap.hidden = !show;
     if (!show) { wrap.innerHTML = ''; return; }
+    if (empty) {
+      wrap.innerHTML = `<div class="home-card-body routine-empty"><p class="muted-text">Your routine is empty. Add a habit like vitamins, a stretch routine, or a daily target like push-ups.</p>
+        <div class="btn-row"><button type="button" class="btn btn-secondary btn-sm" data-action="add-daily">Add your own</button><button type="button" class="btn btn-secondary btn-sm" data-action="daily-suggested">Suggested habits</button></div></div>`;
+      wrap.querySelector('[data-action="add-daily"]').addEventListener('click', () => openExerciseForm(null, { section: 'daily' }));
+      wrap.querySelector('[data-action="daily-suggested"]').addEventListener('click', () => openCatalogSheet('habits'));
+      return;
+    }
     // Rep items not started today wait as one-tap chips under the Workout goal, whether or not
     // the goal is met: an item done every day must stay within reach on a gym day too.
     const idle = goal ? dailyRepItems().filter((e) => !started(e)) : [];
@@ -3854,7 +3905,7 @@
       body +
       '<div class="home-card-foot"><button type="button" class="btn btn-primary btn-block" id="homeLogSetBtn">' +
       uiIcon('plus') +
-      (doneToday.length ? 'Log another exercise' : favs.length && favs.every((e) => e.kind === 'cardio') ? 'Log a run or ride' : 'Log a workout') +
+      (doneToday.length ? 'Log another exercise' : favs.length && favs.every((e) => e.kind === 'cardio') ? `Log ${cardioNoun(favs[0])}` : 'Log a workout') +
       '</button></div>';
     wrap.querySelectorAll('[data-exercise-id]').forEach((row) => wireOpenable(row, () => openExerciseDetail(row.dataset.exerciseId)));
     wrap.querySelectorAll('[data-quick-ex]').forEach((row) => wireOpenable(row, () => openLogFor(row.dataset.quickEx)));
@@ -3902,7 +3953,8 @@
     wrap.innerHTML = `
       <div class="home-card-body" id="foodGlance" role="button" tabindex="0" aria-label="Open today's food">
         <div class="nutri-top">
-          ${hasGoal ? foodRingHtml(eaten, cal.goal) : `<div class="nutri-total"><span class="big">${Math.round(eaten).toLocaleString()}</span><span class="muted-text">cal today</span></div>`}
+          ${caloriesMissing(todayISO()) ? '<div class="nutri-total"><span class="big">—</span><span class="muted-text">Calories not logged</span></div>'
+            : hasGoal ? foodRingHtml(eaten, cal.goal) : `<div class="nutri-total"><span class="big">${Math.round(eaten).toLocaleString()}</span><span class="muted-text">cal today</span></div>`}
           ${barHtml ? `<div class="nutri-bars">${barHtml}</div>` : ''}
         </div>
         ${tiles ? `<div class="mini-tiles">${tiles}</div>` : ''}
@@ -3975,12 +4027,13 @@
     const goal = cal.enabled && cal.goal,
       v = Math.round(total.calories || 0);
     const protein = trackedMacroKeys().includes('protein') ? Math.round(total.protein || 0) + ' g protein' : 'Today';
+    const missing = caloriesMissing(todayISO());
     wrap.innerHTML = snapTile(
       itemIconHtml('apple', true),
       'Food',
-      v.toLocaleString() + ' cal',
-      goal ? `of ${goal.toLocaleString()} cal` : protein,
-      goal ? glanceMeter((v / goal) * 100, v > goal ? ' is-over' : '') : '',
+      missing ? '—' : v.toLocaleString() + ' cal',
+      missing ? 'Calories not logged' : goal ? `of ${goal.toLocaleString()} cal` : protein,
+      goal && !missing ? glanceMeter((v / goal) * 100, v > goal ? ' is-over' : '') : '',
     );
     wrap.querySelector('.snap-main').onclick = () => goCharts('food');
     wrap.querySelector('.snap-log').onclick = () => openLogCategory('food');
@@ -4181,14 +4234,22 @@
     const logged = (kind) => state.entries.some((e) => { const ex = exerciseById(e.exerciseId); return ex && !isDailyEx(ex) && (kind === 'cardio' ? ex.kind === 'cardio' : ex.kind !== 'cardio'); });
     const days = new Set([...state.entries, ...state.measurements, ...state.waterEntries, ...state.food.entries].map((e) => e.date)).size;
     const go = (cat) => () => { if (cat === 'workout') logEx.pickerOpen = true; openLogCategory(cat); };
+    // The Body step names the tracker it waits for: weight when Weight is on, sleep for
+    // someone who only tracks sleep, otherwise any measurement.
+    const body = activeTrackers();
+    const bodyStep = body.some((t) => t.id === BODY_WEIGHT_TRACKER_ID)
+      ? { text: "Log today's weight", done: state.measurements.some((m) => m.trackerId === BODY_WEIGHT_TRACKER_ID) }
+      : body.length && body.every((t) => t.kind === 'sleep')
+        ? { text: "Log last night's sleep", done: state.measurements.some((m) => m.trackerId === SLEEP_TRACKER_ID) }
+        : { text: 'Log your first measurement', done: state.measurements.length > 0 };
     const steps = [
-      s.trackWorkout && { text: 'Log your first workout', done: logged('lift'), run: go('workout') },
+      s.trackWorkout && { text: 'Log your first workout', done: logged('lift') || logged('cardio'), run: go('workout') },
       !s.trackWorkout && cardioTracked() && { text: 'Log your first run or ride', done: logged('cardio'), run: go('workout') },
       domainTracked('daily') && { text: 'Add a habit, stretches or a daily target', done: activeExercises().some(isDailyEx), run: () => openExerciseForm(null, { section: 'daily' }) },
-      domainTracked('measurements') && { text: "Log today's weight", done: state.measurements.length > 0, run: go('measurements') },
+      domainTracked('measurements') && { ...bodyStep, run: go('measurements') },
       domainTracked('water') && { text: 'Log a glass of water', done: state.waterEntries.length > 0, run: go('water') },
       domainTracked('food') && { text: 'Log something you ate', done: state.food.entries.length > 0, run: go('food') },
-    ].filter(Boolean).slice(0, 4);
+    ].filter(Boolean);
     if (days >= 3) steps.push({ text: 'Make your first backup', done: !!s.lastBackupAt, run: exportBackup });
     return steps;
   }
@@ -4930,33 +4991,40 @@
     if (!items.some((ex) => entriesFor(ex.id).length)) return { ...base, empty: { text: 'Check off a Routine item and your days show up here.' } };
     const dates = daysBetween(addDays(todayISO(), -13), todayISO());
     const goal = workoutGoalOn();
+    // Counts cover the days an item was due: today once it is checked, and nothing before
+    // its first check-in, so a habit added this week isn't charged with missed days.
+    const tally = (name, cells, extra) => {
+      const count = (k) => cells.filter((c) => c === k).length;
+      return { name, cells, done: count('done'), part: count('part'), miss: count('miss'), due: count('done') + count('part') + count('miss'), ...extra };
+    };
     const rows = items.filter((ex) => !goal || ex.kind === 'habit').map((ex) => {
       const byDate = {};
       entriesFor(ex.id).forEach((e) => { (byDate[e.date] = byDate[e.date] || []).push(e); });
-      const first = Object.keys(byDate).sort()[0];
-      const cells = dates.map((d) => dailyCellState(ex, d, byDate, first));
-      const past = cells.slice(0, -1);
-      return { name: exerciseLabel(ex), cells, done: past.filter((c) => c === 'done').length, part: past.filter((c) => c === 'part').length, miss: past.filter((c) => c === 'miss').length };
+      const checked = Object.keys(byDate).sort();
+      const gap = ex.kind === 'habit' ? habitRepeatDays(ex) : 1;
+      return tally(exerciseLabel(ex), dates.map((d) => dailyCellState(ex, d, byDate, checked[0])),
+        { started: checked[0] > dates[0], next: gap > 1 && checked.length ? addDays(checked[checked.length - 1], gap) : null });
     });
     if (goal) {
       const shares = workoutShares();
       const first = Object.keys(shares).sort()[0];
-      const cells = dates.map((d) => workoutCellState(d, shares, first));
-      const past = cells.slice(0, -1);
-      rows.unshift({ name: 'Workout', cells, done: past.filter((c) => c === 'done').length, part: past.filter((c) => c === 'part').length, miss: past.filter((c) => c === 'miss').length });
+      rows.unshift(tally('Workout', dates.map((d) => workoutCellState(d, shares, first)), { started: first > dates[0] }));
     }
     const ranked = rows.slice().sort((a, b) => b.done - a.done);
+    const span = (r) => (r.started ? `${plural(r.due, 'day')} since you started` : `the last ${plural(r.due, 'day')}`);
+    const dueOn = (iso) => (iso <= todayISO() ? 'today' : dayGap(todayISO(), iso) === 1 ? 'tomorrow' : `${dayLabel(iso)} ${Number(iso.slice(-2))}`);
     let sub;
-    if (rows.length === 1) sub = `Done ${rows[0].done} of the last 13 days`;
+    if (rows.length === 1 && rows[0].next) sub = `Done ${rows[0].done} of ${plural(rows[0].due, 'time')} it was due · next due ${dueOn(rows[0].next)}`;
+    else if (rows.length === 1) sub = `Done ${rows[0].done} of ${span(rows[0])}`;
     else if (!ranked[0].done) sub = 'Nothing checked in the last 2 weeks';
-    else if (goal) sub = `Worked out on ${rows[0].done} of the last 13 days`;
+    else if (goal) sub = `Worked out on ${rows[0].done} of ${span(rows[0])}`;
     else if (ranked[1].done === ranked[0].done || ranked[1].done >= 9) sub = `${escapeHtml(ranked[0].name)} and ${escapeHtml(ranked[1].name)} are the steadiest`;
     else sub = `${escapeHtml(ranked[0].name)} is the steadiest`;
     const tips = dates.map((d, i) => ({ title: dayTitle(d), rows: rows.map((r) => ['', `${r.name}: ${DAILY_STATE_LABELS[r.cells[i]]}`]) }));
     return {
       ...base,
       sub,
-      plot: Charts.heatmap(rows, dates, tips, `Routine items over the last 14 days: ${rows.map((r) => `${r.name} done ${r.done} of 13`).join(', ')}`),
+      plot: Charts.heatmap(rows, dates, tips, `Routine items over the last 14 days: ${rows.map((r) => `${r.name} done ${r.done} of ${r.due}`).join(', ')}`),
       legend: ['done', 'part', 'miss', 'off'].map((k) => keyItem(`sw hm-${k}`, DAILY_STATE_LABELS[k])).join(''),
 
       table: { head: ['Item', 'Done', 'Partly', 'Missed'], rows: rows.map((r) => [escapeHtml(r.name), String(r.done), String(r.part), String(r.miss)]) },
@@ -6680,7 +6748,7 @@
     const shared = (m) => nameWords(m.name).filter((w) => mine.has(w)).length;
     function paint() {
       const q = query.trim().toLowerCase();
-      const list = q ? fits.filter((m) => movementSearchText(m).includes(q)).sort((a, b) => TIER_RANK[a.tier] - TIER_RANK[b.tier] || a.name.localeCompare(b.name))
+      const list = q ? fits.filter((m) => movementMatches(m, parseExerciseQuery(q))).sort((a, b) => TIER_RANK[a.tier] - TIER_RANK[b.tier] || a.name.localeCompare(b.name))
         : fits.filter((m) => shared(m)).sort((a, b) => shared(b) - shared(a) || TIER_RANK[a.tier] - TIER_RANK[b.tier]);
       byId('linkList').innerHTML = (q ? '' : '<div class="cat-tier">Closest names</div>') + list.slice(0, 30).map((m) => libRowHtml(m).replace(/<button[^>]*data-fav-lib[\s\S]*?<\/button>/, '').replace('data-lib=', `aria-pressed="${pick === m}" data-link=`)).join('')
         || '<p class="muted-text org-empty">Nothing by that name. Try another word.</p>';
@@ -6815,6 +6883,35 @@
 
   // Search text for a movement: its names, group and the muscles it mainly works.
   const movementSearchText = (m) => [m.name, ...(m.aka || []), EXERCISE_GROUP_LABELS[m.group] || '', ...(m.primary || []).map((id) => MUSCLE_LABELS[id])].join(' ').toLowerCase();
+  // A search can name the equipment: "db bench", "dumbbell bench press" and "bench dumbbell"
+  // all find the dumbbell bench press, and "kettlebell" alone lists what a kettlebell can do.
+  // The other words each have to appear somewhere in the name, its other names, its group or
+  // a main muscle, in any order.
+  const SEARCH_EQUIPMENT = [['trap bar', 'trapbar'], ['hex bar', 'trapbar'], ['ez bar', 'ezbar'], ['exercise ball', 'ball'], ['medicine ball', 'medball'],
+    ['med ball', 'medball'], ['dumbbells', 'dumbbell'], ['dumbbell', 'dumbbell'], ['dumbells', 'dumbbell'], ['dumbell', 'dumbbell'], ['db', 'dumbbell'], ['barbell', 'barbell'], ['bb', 'barbell'],
+    ['kettlebells', 'kettlebell'], ['kettlebell', 'kettlebell'], ['kb', 'kettlebell'], ['cables', 'cable'], ['cable', 'cable'], ['machine', 'machine'],
+    ['smith', 'smith'], ['trapbar', 'trapbar'], ['ezbar', 'ezbar'], ['bands', 'band'], ['band', 'band'], ['bodyweight', 'bodyweight']];
+  function parseExerciseQuery(query) {
+    const q = query.trim().toLowerCase().replace(/\s+/g, ' ');
+    let rest = ` ${q} `, equipment = null;
+    const hit = SEARCH_EQUIPMENT.find(([word]) => rest.includes(` ${word} `));
+    if (hit) { equipment = hit[1]; rest = rest.replace(` ${hit[0]} `, ' '); }
+    return { q, equipment, words: rest.trim().split(' ').filter(Boolean) };
+  }
+  function movementMatches(m, p) {
+    const text = movementSearchText(m);
+    if (text.includes(p.q)) return true;
+    if (p.equipment ? !m.equipment.includes(p.equipment) : p.words.length < 2) return false;
+    return p.words.every((w) => text.includes(w));
+  }
+  function exerciseMatches(ex, p) {
+    const label = `${exerciseLabel(ex)} ${exerciseGroupLabel(ex)}`.toLowerCase();
+    if (label.includes(p.q)) return true;
+    const mv = MOVEMENTS[ex.catalogId];
+    if (p.equipment ? (ex.equipment || mv?.defaultEquipment) !== p.equipment : p.words.length < 2) return false;
+    const text = mv ? `${label} ${movementSearchText(mv)}` : label;
+    return p.words.every((w) => text.includes(w));
+  }
   function renderCatalogSheet() {
     document.querySelectorAll('#catTabs button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.catTab === cat.tab)));
     const body = document.getElementById('catControls');
@@ -6954,49 +7051,55 @@
   const LIB_PAGE = 40;
   const TIER_RANK = { starter: 0, library: 1, more: 2 };
   function libraryMovements(q, group) {
-    const have = new Set(state.exercises.filter((e) => e.catalogId).map((e) => e.catalogId));
+    const p = parseExerciseQuery(q);
+    // With equipment named, a movement is hidden only when that variant is already the user's.
+    const have = p.equipment ? (m) => state.exercises.some((e) => e.catalogId === m.id && (e.equipment || m.defaultEquipment) === p.equipment) : ((ids) => (m) => ids.has(m.id))(new Set(state.exercises.filter((e) => e.catalogId).map((e) => e.catalogId)));
+    const term = p.words.join(' ') || p.q;
     const fit = (m) => {
       const n = m.name.toLowerCase();
       if (!q) return 0;
-      if (n.startsWith(q)) return 1;
-      if (n.split(/[\s(-]+/).some((w) => w.startsWith(q))) return 2;
-      return movementSearchText(m).includes(q) ? 3 : 0;
+      if (!movementMatches(m, p)) return 0;
+      if (n.startsWith(term)) return 1;
+      if (n.split(/[\s(-]+/).some((w) => w.startsWith(term))) return 2;
+      return 3;
     };
     return WORKOUT_MOVEMENTS
-      .filter((m) => !have.has(m.id) && F.exerciseTracked(state.settings, { kind: m.kind, section: 'accessory' }) && (group === 'all' || m.group === group))
+      .filter((m) => !have(m) && F.exerciseTracked(state.settings, { kind: m.kind, section: 'accessory' }) && (group === 'all' || m.group === group))
       .map((m) => [m, fit(m)])
       .filter(([, f]) => !q || f)
       .sort(([x, fx], [y, fy]) => TIER_RANK[x.tier] - TIER_RANK[y.tier] || fx - fy || x.name.localeCompare(y.name))
       .map(([m]) => m);
   }
-  function libRowHtml(m) {
+  function libRowHtml(m, eq) {
     // The main muscles first; equipment is picked on the lift screen, so the row only says how
-    // many kinds there are.
+    // many kinds there are, or the one the search named.
+    if (typeof eq !== 'string' || !m.equipment.includes(eq)) eq = '';
     const muscles = (m.primary || []).map((id) => MUSCLE_LABELS[id]).join(', ');
-    const gear = m.equipment.length > 1 ? `${m.equipment.length} equipment options` : m.equipment.map(equipmentLabel).join('');
+    const gear = eq ? equipmentLabel(eq) : m.equipment.length > 1 ? `${m.equipment.length} equipment options` : m.equipment.map(equipmentLabel).join('');
     const sub = [muscles, gear].filter(Boolean).join(' · ');
-    const icon = exerciseArtSvg({ catalogId: m.id, kind: m.kind }) ? exerciseIconHtml({ catalogId: m.id, kind: m.kind }, true) : itemIconHtml(ITEM_ICONS[m.icon] ? m.icon : 'dumbbell', true);
-    return `<div class="entry-row" data-lib="${m.id}" role="button" tabindex="0">
+    const art = { catalogId: m.id, kind: m.kind, ...(eq && { equipment: eq }) };
+    const icon = exerciseArtSvg(art) ? exerciseIconHtml(art, true) : itemIconHtml(ITEM_ICONS[m.icon] ? m.icon : 'dumbbell', true);
+    return `<div class="entry-row" data-lib="${m.id}"${eq ? ` data-eq="${eq}"` : ''} role="button" tabindex="0">
       ${icon}
       <div class="entry-row-main"><div class="entry-row-title">${escapeHtml(m.name)}</div><div class="entry-row-sub">${escapeHtml(sub)}</div></div>
       ${starButtonHtml('data-fav-lib', m.id, false)}
     </div>`;
   }
-  function libSectionHtml(title, list) {
+  function libSectionHtml(title, list, eq) {
     if (!list.length) return '';
     const shown = list.slice(0, logEx.libShown);
     const rest = list.length - shown.length;
-    return `<div class="cat-tier">${title}</div>${shown.map(libRowHtml).join('')}` +
+    return `<div class="cat-tier">${title}</div>${shown.map((m) => libRowHtml(m, eq)).join('')}` +
       (rest ? `<button type="button" class="link-btn lib-more" data-lib-more="1">Show ${Math.min(rest, LIB_PAGE)} more of ${rest} ${uiIcon('chevron-right')}</button>` : '');
   }
 
   // Opening a movement from the whole list makes a working copy so it can be logged. Until a set,
   // a star, a goal or an edit makes it the user's own, it is removed again on the way out.
   const trialIds = new Set();
-  function openLibraryMovement(mvId, star) {
+  function openLibraryMovement(mvId, star, want) {
     const mv = MOVEMENTS[mvId];
     if (!mv) return;
-    const eq = mv.defaultEquipment || null;
+    const eq = want && mv.equipment.includes(want) ? want : mv.defaultEquipment || null;
     addCatalogMovement(mv, eq ? [eq] : []);
     const ex = variantRecord(mv.id, eq);
     if (!ex) return;
@@ -7028,16 +7131,19 @@
     const byName = (a, b) => a.name.localeCompare(b.name);
     const searching = !!q;
     const seg = searching ? 'all' : logEx.seg;
-    const mine = favs.concat(recent.filter((e) => !isFavoriteExercise(e)));
+    // A lift with sets waiting to be saved comes first.
+    const drafted = active.filter((e) => typedRows(setDrafts.get(e.id) || {}));
+    const mine = drafted.concat(favs.concat(recent.filter((e) => !isFavoriteExercise(e))).filter((e) => !drafted.includes(e)));
     // Before anything is logged: the user's own (goals from setup) and then popular lifts.
     const withGoal = (e) => e.goal != null || e.distanceGoal != null || e.paceGoal != null;
     let base = seg === 'mine' ? (recent.length ? mine : mine.concat(active.filter((e) => withGoal(e) && !mine.includes(e))))
       : seg === 'fav' ? favs : seg === 'recent' ? recent : active.slice().sort(byName);
     // Search looks through every exercise, Routine rep items included, and lists the ones with
     // entries first, so a logged item is never hidden behind an unused one of a similar name.
+    const parsed = parseExerciseQuery(q);
     if (searching) {
       base = activeExercises().filter((e) => e.kind !== 'habit')
-        .filter((e) => exerciseLabel(e).toLowerCase().includes(q) || exerciseGroupLabel(e).toLowerCase().includes(q))
+        .filter((e) => exerciseMatches(e, parsed))
         .sort((a, b) => (lastMap[b.id] ? 1 : 0) - (lastMap[a.id] ? 1 : 0) || byName(a, b));
     }
     const browsing = searching || seg === 'all';
@@ -7070,7 +7176,7 @@
           </div>
           ${starButtonHtml('data-fav', ex.id, isFavoriteExercise(ex))}
         </div>`).join('');
-    const libHtml = popular.length ? `<div class="cat-tier">${recent.length ? 'Popular' : 'Popular to start'}</div>${popular.map(libRowHtml).join('')}` : libSectionHtml(searching ? 'All exercises' : 'More exercises', lib);
+    const libHtml = popular.length ? `<div class="cat-tier">${recent.length ? 'Popular' : 'Popular to start'}</div>${popular.map((m) => libRowHtml(m)).join('')}` : libSectionHtml(searching ? 'All exercises' : 'More exercises', lib, parsed.equipment);
     if (!shown.length && !libHtml) {
       let msg;
       if (searching) msg = `No exercises match "${escapeHtml(logEx.query.trim())}".`;
@@ -7097,7 +7203,10 @@
   function renderLiftPicture(ex) {
     const host = byId('liftPic');
     const art = ex && exerciseArtSvg(ex);
-    const cues = ex && ex.catalogId && window.FitTechnique && window.FitTechnique.cues[ex.catalogId];
+    // Cues are written for the movement's usual equipment; with other equipment they would give
+    // the wrong advice ("eyes under the bar" on a dumbbell press), so they are left out.
+    const usual = ex && MOVEMENTS[ex.catalogId] && MOVEMENTS[ex.catalogId].defaultEquipment;
+    const cues = ex && ex.catalogId && (!ex.equipment || !usual || ex.equipment === usual) && window.FitTechnique && window.FitTechnique.cues[ex.catalogId];
     const muscles = ex && countsForMuscles(ex) ? musclesText(exerciseMuscles(ex)) : '';
     host.hidden = !art && !cues;
     if (host.hidden) { host.innerHTML = ''; return; }
@@ -7270,12 +7379,12 @@
       const star = ev.target.closest('[data-fav]');
       if (star) { ev.stopPropagation(); toggleExerciseFavorite(star.dataset.fav); return; }
       const libStar = ev.target.closest('[data-fav-lib]');
-      if (libStar) { ev.stopPropagation(); openLibraryMovement(libStar.dataset.favLib, true); return; }
+      if (libStar) { ev.stopPropagation(); openLibraryMovement(libStar.dataset.favLib, true, libStar.closest('[data-lib]')?.dataset.eq); return; }
       if (ev.target.closest('[data-lib-more]')) { logEx.libShown += LIB_PAGE; renderLogExercisePicker(); return; }
       const add = ev.target.closest('[data-org-add]');
       if (add) { openExerciseForm(null, { name: logEx.query.trim() }); return; }
       const lib = ev.target.closest('[data-lib]');
-      if (lib) { openLibraryMovement(lib.dataset.lib); return; }
+      if (lib) { openLibraryMovement(lib.dataset.lib, false, lib.dataset.eq); return; }
       const row = ev.target.closest('[data-pick]');
       if (row) chooseLogExercise(row.dataset.pick);
     };
@@ -7324,7 +7433,8 @@
     if (!renderDomainTrackToggle('workout')) return;
     const wrap = document.getElementById('exerciseManageList');
     const q = manageEx.query.trim().toLowerCase();
-    const matchesQ = (ex) => !q || exerciseLabel(ex).toLowerCase().includes(q) || exerciseGroupLabel(ex).toLowerCase().includes(q);
+    const parsed = parseExerciseQuery(q);
+    const matchesQ = (ex) => !q || exerciseMatches(ex, parsed);
     const queried = state.exercises.filter((ex) => !isDailyEx(ex)).filter(matchesQ);
 
     const fcounts = {};
@@ -7359,7 +7469,11 @@
     const html = sections.filter((s) => s.items.length).map((s) => manageGroupHtml(s, isOpen(s.key), (ex) => manageExRowHtml(ex))).join('');
     wrap.innerHTML = html
       ? `<div class="card org-card">${html}</div>`
-      : `<div class="card org-card"><p class="muted-text org-empty">${state.exercises.some((e) => !isDailyEx(e)) ? 'No exercises match.' : 'No exercises yet.'}</p></div>`;
+      : state.exercises.some((e) => !isDailyEx(e)) ? '<div class="card org-card"><p class="muted-text org-empty">No exercises match.</p></div>'
+        // Every exercise can be logged without adding it here first, so the empty list says so.
+        : `<div class="card org-card"><p class="muted-text org-empty">No saved exercises yet. Any exercise can be logged straight from the list in Log; the ones you log, star or give a goal are kept here.</p>
+          <button type="button" class="btn btn-secondary btn-block" data-browse-exercises>Browse exercises</button></div>`;
+    wrap.querySelector('[data-browse-exercises]')?.addEventListener('click', () => { logEx.seg = 'all'; logEx.pickerOpen = true; openLogCategory('workout'); });
   }
 
   function wireManageExercises() {
@@ -7697,9 +7811,58 @@
     });
   }
 
-  // Drafts live only in this tab. Each equipment variant is a separate
-  // exercise. Keep partial rows (including rows without reps) out of history.
+  // Each equipment variant is a separate exercise. Keep partial rows (including rows
+  // without reps) out of history.
   const setDrafts = new Map();
+  // Typed sets survive a reload or the phone closing the app: they sit under their own key,
+  // apart from the data and out of backups, until they are saved or cleared. Two days on,
+  // they are dropped.
+  const DRAFTS_KEY = STORAGE_KEY + '.drafts';
+  const typedRows = (d) => d.rows?.some((r) => r.edited && (r.reps || r.weight != null || r.addedWeight != null));
+  function writeDrafts() {
+    const drafts = {};
+    setDrafts.forEach((d, id) => { if (typedRows(d)) drafts[id] = d; });
+    try {
+      if (Object.keys(drafts).length) localStorage.setItem(DRAFTS_KEY, JSON.stringify({ at: todayISO(), drafts }));
+      else localStorage.removeItem(DRAFTS_KEY);
+    } catch (e) { console.warn('Could not keep the unsaved sets', e); }
+  }
+  function keepDrafts() {
+    const host = byId('logDynamicFields');
+    if (host.dataset.exercise && !byId('logForm').hidden) rememberSets(host);
+    writeDrafts();
+  }
+  function dropDraft(id) {
+    setDrafts.delete(id);
+    writeDrafts();
+  }
+  function restoreDrafts() {
+    let kept = null;
+    try { kept = JSON.parse(localStorage.getItem(DRAFTS_KEY)); } catch (e) { return; }
+    if (!kept || typeof kept.drafts !== 'object' || !/^\d{4}-\d{2}-\d{2}$/.test(kept.at) || dayGap(kept.at, todayISO()) > 2) return;
+    let first = null;
+    Object.entries(kept.drafts).forEach(([id, d]) => {
+      const ex = exerciseById(id);
+      if (!ex || ex.archived || !d || d.kind !== ex.kind || !Array.isArray(d.rows)) return;
+      const rows = cleanDraftRows(d.rows);
+      if (!rows.length) return;
+      setDrafts.set(id, { kind: ex.kind, rows, date: /^\d{4}-\d{2}-\d{2}$/.test(d.date) ? d.date : todayISO(),
+        note: typeof d.note === 'string' ? d.note : '', session: typeof d.session === 'string' ? d.session : undefined,
+        light: !!d.light, raised: d.raised, dismissed: d.dismissed });
+      first = first || id;
+    });
+    return first;
+  }
+  // After a reload, Log opens on the list with a way back to the lift that has sets waiting.
+  function resumeDraft(id) {
+    const ex = exerciseById(id);
+    if (!ex || ex.archived || isDailyEx(ex)) return;
+    const select = byId('logExercise');
+    select.value = id;
+    select.dispatchEvent(new Event('change'));
+    logEx.pickerOpen = true;
+    syncLogWorkoutUI();
+  }
   function rememberSets(host) {
     const { exercise: id, kind, unit } = host.dataset;
     if (!id || !['weight', 'reps'].includes(kind)) return;
@@ -7716,6 +7879,7 @@
       const rpe = row.querySelector('.set-rpe').value;
       return { [kind === 'weight' ? 'weight' : 'addedWeight']: Number.isFinite(lb) ? lb : null,
         reps, rpe, done: row.classList.contains('finished'), primary: row.dataset.primary === '1', warmup: !!row.closest('.warmup-sets'),
+        typed: row.dataset.typed === '1', unticked: row.dataset.unticked === '1',
         edited: row.dataset.edited || Array.from(row.querySelectorAll('input:not(.set-rpe)')).some((el) => el.value !== el.defaultValue) };
     });
     const active = pendingSession(id) || note || light || (session && session !== 'main' && session !== 'regular') || rows.length > 1 ||
@@ -7764,8 +7928,10 @@
     work.replaceChildren();
     for (const r of draft.rows) {
       const dest = r.warmup ? warm : work;
-      dest.insertAdjacentHTML('beforeend', setRowHtml(setRowKind(ex), dest.children.length, r, usesPlates(ex), coach));
+      dest.insertAdjacentHTML('beforeend', setRowHtml(setRowKind(ex), dest.children.length, r, usesPlates(ex), coach, host.dataset.simple === '1', weightLabel(ex)));
       if (r.edited) dest.lastElementChild.dataset.edited = '1';
+      if (r.typed) dest.lastElementChild.dataset.typed = '1';
+      if (r.unticked) dest.lastElementChild.dataset.unticked = '1';
     }
     wireSetRemoveButtons(host);
     wireSetPrimaryButtons(host);
@@ -7851,7 +8017,13 @@
       html += `<button type="button" class="pref-link" data-log-lab>${labIcon}<span>Lab result<small>Type in a result from a blood test</small></span>${CHEVRON_RIGHT_SVG}</button>`;
     else if (q && !labRows().length)
       html += L.matches(q).slice(0, 4).map((m) => `<button type="button" class="pref-link" data-log-marker="${escapeHtml(m)}">${labIcon}<span>${escapeHtml(m)}<small>Lab result</small></span>${CHEVRON_RIGHT_SVG}</button>`).join('');
-    list.innerHTML = html || '<p class="muted-text log-body-empty">No tracker by that name.</p>';
+    // A search that matches nothing hides the form below it, so a waist number can't be saved
+    // into the tracker that happened to be selected; it offers a new tracker by that name.
+    const name = byId('logTrackerSearch').value.trim();
+    list.innerHTML = html || `<p class="muted-text log-body-empty">No tracker by that name.</p>
+      <button type="button" class="btn btn-secondary btn-block" data-add-tracker>Add “${escapeHtml(name)}” as a tracker</button>`;
+    if (logCategory === 'measurements') byId('logMeasurementForm').hidden = !!q && !shown.some((t) => t.id === select.value);
+    list.querySelector('[data-add-tracker]')?.addEventListener('click', () => openTrackerForm(null, { name }));
     list.querySelectorAll('[data-tracker-pick]').forEach((b) => (b.onclick = () => {
       select.value = b.dataset.trackerPick;
       select.dispatchEvent(new Event('change'));
@@ -8562,6 +8734,10 @@
     const cal = macroGoalInfo('calories');
     const goal = cal.enabled && cal.goal != null ? cal.goal : null;
     const fmt = (n) => Math.round(n).toLocaleString();
+    if (caloriesMissing(todayISO())) return {
+      html: glanceHtml({ eyebrow: 'Today', value: '—', unit: '', row2: '<span class="lg-tx">Calories not logged</span>', action: 'Details' }),
+      link: () => openFoodDetail(),
+    };
     const status = goal == null ? 'No calorie target' : eaten > goal ? `${fmt(eaten - goal)} over ${fmt(goal)}` : `${fmt(goal - eaten)} left of ${fmt(goal)}`;
     return {
       html: glanceHtml({ eyebrow: 'Today', value: fmt(eaten), unit: 'cal',
@@ -8864,7 +9040,7 @@
       return;
     }
     toast(message);
-    setDrafts.delete(ex.id);
+    dropDraft(ex.id);
     document.getElementById('logNote').value = '';
     syncLogLight(ex);
     renderDynamicFields(document.getElementById('logDynamicFields'), ex);
@@ -8895,7 +9071,7 @@
     const workout = domainTracked('workout') && dayEntries.some((e) => !isDailyEntry(e));
     const daily = domainTracked('daily') && dayEntries.some(isDailyEntry);
     const body =
-      domainTracked('measurements') && (state.measurements.some((m) => m.date === dateIso) || labRows().some((r) => r.date === dateIso));
+      domainTracked('measurements') && (state.measurements.some((m) => m.date === dateIso && !m.fromSetup) || labRows().some((r) => r.date === dateIso));
     const waterHit = domainTracked('water') && !!(state.water.goalMl && waterTotalForDate(dateIso) >= state.water.goalMl);
     const food = domainTracked('food') && state.food.entries.some((e) => e.date === dateIso);
     return { workout, daily, body, waterHit, food };
@@ -8911,7 +9087,7 @@
     const C = window.FitCalc;
     const dates = { workout: new Set(), daily: new Set(), water: new Set(), food: new Set(), measurements: new Set() };
     state.entries.forEach((e) => (isDailyEntry(e) ? dates.daily : dates.workout).add(e.date));
-    state.measurements.forEach((m) => dates.measurements.add(m.date));
+    state.measurements.forEach((m) => { if (!m.fromSetup) dates.measurements.add(m.date); });
     state.food.entries.forEach((f) => dates.food.add(f.date));
     const goal = state.water.goalMl;
     if (goal) Object.entries(waterByDate()).forEach(([d, ml]) => { if (ml >= goal) dates.water.add(d); });
@@ -9302,7 +9478,7 @@
         if (partial) state.pendingLifts = plans.filter(p => p.entryId !== entryId);
         if (!save()) { state.entries = entries; state.pendingLifts = plans; return; }
         if (partial) {
-          setDrafts.delete(ex.id);
+          dropDraft(ex.id);
           const host = byId('logDynamicFields');
           if (host.dataset.exercise === ex.id) resetSession(ex,host);
         }
@@ -9590,7 +9766,8 @@
   function openKindStep(preset = {}) {
     const daily = preset.section === 'daily';
     const kinds = daily ? ['habit', 'routine', 'reps'] : ['weight', 'reps', 'cardio', 'habit'];
-    const hints = daily ? { reps: 'A rep target for each day, like push-ups' } : {};
+    const hints = daily ? { reps: 'A rep target for each day, like push-ups' }
+      : { habit: `Something you check off, like creatine. It goes in Routine${domainTracked('daily') ? '' : ', which this turns on'}` };
     const choice = (k) => (k === 'routine' ? ['Stretch routine', 'Stretches with pictures to tick off one by one'] : KIND_CHOICES[k]);
     openModal(`
       <div class="modal-title-row"><h2>${daily ? 'Add to Routine' : 'What are you adding?'}</h2><button class="modal-close" data-action="close-modal" aria-label="Close">${CLOSE_ICON_SVG}</button></div>
@@ -10133,9 +10310,13 @@
         if (iconField.value()) newEx.icon = iconField.value();
         state.exercises.push(newEx);
       }
-      if (!save()) return;
+      // Habits and daily targets live in Routine, so adding one with Routine off turns it on.
+      const routineOn = !editing && isDailyEx(state.exercises[state.exercises.length - 1]) && !domainTracked('daily');
+      if (routineOn) state.settings.trackHabits = true;
+      if (!save()) { if (routineOn) state.settings.trackHabits = false; return; }
       closeModal();
-      toast(standardPending ? 'Saved. The goal appears once you log your body weight and set your sex in Settings.' : `${capital(nounOf(selectedKind))} ${editing ? 'updated' : 'added'}`);
+      toast(standardPending ? 'Saved. The goal appears once you log your body weight and set your sex in Settings.'
+        : `${capital(nounOf(selectedKind))} ${editing ? 'updated' : 'added'}${routineOn ? '. Routine is on now, on Home and in Log.' : ''}`);
       renderAll();
     });
 
@@ -10172,7 +10353,7 @@
               return;
             }
             if (byId('logDynamicFields').dataset.exercise === exId) byId('logDynamicFields').dataset.exercise = '';
-            setDrafts.delete(exId);
+            dropDraft(exId);
             toast(`${capital(noun)} deleted`);
             renderAll();
           },
@@ -10191,7 +10372,7 @@
         ${trackerIconHtml(tracker, true)}
         <div class="entry-row-main">
           <div class="entry-row-title">${escapeHtml(tracker ? tracker.name : 'Deleted tracker')}</div>
-          <div class="entry-row-sub">${escapeHtml(valueText)}${qualityText}${m.note ? ` · ${escapeHtml(m.note)}` : ''}</div>
+          <div class="entry-row-sub">${escapeHtml(valueText)}${qualityText}${m.fromSetup ? ' · From setup' : ''}${m.note ? ` · ${escapeHtml(m.note)}` : ''}</div>
         </div>
         <div class="entry-row-date">${fmtDateShort(m.date)}</div>
       </div>`;
@@ -10347,6 +10528,16 @@
     }
   }
 
+  function guessTrackerKind(name) {
+    const n = name.toLowerCase();
+    if (/waist|chest|hips?\b|neck|arm|bicep|thigh|calf|forearm|shoulder|glute|wrist|ankle|knee|measure/.test(n)) return { kind: 'length', direction: /waist|hips?\b|neck/.test(n) ? 'down' : 'up' };
+    if (/fat|percent|%/.test(n)) return { kind: 'percent', direction: 'down' };
+    if (/sleep|nap/.test(n)) return { kind: 'hours' };
+    if (/mood|energy|pain|headache|stress|sore|rating/.test(n)) return { kind: 'rating' };
+    if (/steps|count/.test(n)) return { kind: 'count' };
+    if (/weight|scale/.test(n)) return { kind: 'weight' };
+    return null;
+  }
   function openTrackerForm(trackerId, opts = {}) {
     const editing = !!trackerId;
     const tracker = editing ? trackerById(trackerId) : null;
@@ -10361,7 +10552,7 @@
     openModal(`
       <div class="modal-title-row"><h2>${editing ? 'Edit tracker' : 'Add tracker'}</h2><button class="modal-close" data-action="close-modal" aria-label="Close">${CLOSE_ICON_SVG}</button></div>
       <div class="form-card">
-        ${nameIconHtml({ iconId: 'trkIcon', inputId: 'trkName', value: tracker && tracker.name, placeholder: 'e.g. Waist, Protein, Resting Heart Rate', maxlength: 60 })}
+        ${nameIconHtml({ iconId: 'trkIcon', inputId: 'trkName', value: tracker ? tracker.name : opts.name, placeholder: 'e.g. Waist, Protein, Resting Heart Rate', maxlength: 60 })}
         ${editing ? '' : '<p class="field-hint" id="trkLabHint" hidden></p>'}
 
         ${typeLocked ? '' : `<div class="field">
@@ -10432,6 +10623,7 @@
       });
     }
     let selectedShowOnDashboard = tracker ? tracker.showOnDashboard !== false : true;
+    let typeTouched = editing;
 
     function renderGoalField() {
       const wrap = document.getElementById('trkGoalFieldWrap');
@@ -10469,7 +10661,17 @@
       document.getElementById('trkShowOnDashboardSwitch').setAttribute('aria-checked', String(show));
     }
 
-    document.querySelectorAll('#trkUnitKindSegmented button').forEach((b) => b.addEventListener('click', () => setUnitKindUI(b.dataset.unitKind)));
+    document.querySelectorAll('#trkUnitKindSegmented button').forEach((b) => b.addEventListener('click', () => { typeTouched = true; setUnitKindUI(b.dataset.unitKind); }));
+    // A new tracker's type, direction and Home tile follow its name until a type is tapped:
+    // "Waist" is a length that is better going down, and not a Home tile.
+    if (!editing) byId('trkName').addEventListener('input', () => {
+      if (typeTouched) return;
+      const guess = guessTrackerKind(byId('trkName').value);
+      if (!guess) return;
+      setUnitKindUI(guess.kind);
+      if (guess.direction) setDirectionUI(guess.direction);
+      setShowOnDashboardUI(guess.kind !== 'length');
+    });
     // A new tracker named like a blood test marker is offered the lab result form instead,
     // which keeps units and the report's reference range.
     if (!editing) byId('trkName').addEventListener('input', () => {
@@ -10487,6 +10689,7 @@
     document.getElementById('trkUnitLabelField').querySelector('input').addEventListener('input', renderGoalField);
     setUnitKindUI(selectedUnitKind);
     setDirectionUI(selectedDirection);
+    if (!editing && opts.name) byId('trkName').dispatchEvent(new Event('input'));
     setShowOnDashboardUI(selectedShowOnDashboard);
 
     document.getElementById('saveTrackerBtn').addEventListener('click', () => {
@@ -10552,7 +10755,7 @@
         ${cupIconHtml(cup, true)}
         <div class="entry-row-main">
           <div class="entry-row-title">${escapeHtml(cup.name)}</div>
-          <div class="entry-row-sub">${fmtVolume(cup.amountMl)}</div>
+          <div class="entry-row-sub">${fmtVolume(cup.amountMl)}${cup === state.water.cups[0] ? ' · Home shortcut' : ''}</div>
         </div>
         <div class="entry-row-actions">
           <button class="icon-btn" data-action="edit-cup" data-id="${cup.id}" aria-label="Edit">${EDIT_ICON_SVG}</button>
@@ -10569,11 +10772,14 @@
         ${nameIconHtml({ iconId: 'cupIcon', inputId: 'cupName', value: cup && cup.name, placeholder: 'e.g. Water bottle', maxlength: 40 })}
         <label class="field"><span class="field-label">Amount (${Units.volumeUnitLabel()})</span>
           <input type="number" step="any" min="0" id="cupAmount" value="${cup ? round(Units.mlToDisplay(cup.amountMl), 1) : ''}"${canonAttr(cup && cup.amountMl)} placeholder="e.g. 16" /></label>
+        <div class="setting-row"><span>Home shortcut<span class="field-hint">The + button on the Water tile adds this one</span></span>${switchHtml('id="cupHomeSwitch"', 'Home shortcut', !!cup && cup === state.water.cups[0])}</div>
         <button type="button" class="btn btn-primary btn-block" id="saveCupBtn">${editing ? 'Save changes' : 'Add cup'}</button>
         ${editing ? `<button type="button" class="btn-text-danger" id="deleteCupBtn">Delete cup</button>` : ''}
       </div>
     `);
     const iconField = wireIconField('cupIcon', () => 'droplets', cup && cup.icon);
+    const homeSwitch = byId('cupHomeSwitch');
+    homeSwitch.addEventListener('click', () => homeSwitch.setAttribute('aria-checked', String(!isOn(homeSwitch))));
     document.getElementById('saveCupBtn').addEventListener('click', () => {
       const name = document.getElementById('cupName').value.trim();
       const raw = parseFloat(document.getElementById('cupAmount').value);
@@ -10588,6 +10794,9 @@
       } else {
         state.water.cups.push({ id: genId('cup'), name, amountMl, ...(iconField.value() && { icon: iconField.value() }) });
       }
+      // The Home shortcut is the first cup.
+      const saved = editing ? cup : state.water.cups[state.water.cups.length - 1];
+      if (isOn(homeSwitch)) state.water.cups = [saved, ...state.water.cups.filter((c) => c !== saved)];
       if (!save()) return;
       closeModal();
       toast(editing ? 'Cup updated' : 'Cup added');
@@ -10856,9 +11065,9 @@
       ['lifting','workout','Lifting & progression',''],
       ['cardio','footprints','Running & cardio','Distance and running level']]],
     ['Personalize',[
+      ['areas','calendar','Tracking areas','Workout, Routine, Body, Water, Food'],
       ['week','calendar','Workout days',''],
       ['layout','layers','Home screen','Section order and visibility'],
-      ['areas','calendar','Tracking areas','Workout, Routine, Body, Water, Food'],
       ['insights','gauge','Charts & insights','Tables, muscle groups and recovery'],
       ['profile','person','Profile & units','']]],
     ['Data & help',[
@@ -10902,6 +11111,16 @@
       ? 'Off'
       : (s.showSuggestions ? 'Next session tips on' : 'Tips off') + ' · RPE ' + (s.showRpe ? 'on' : 'off');
     byId('subtitle-profile').textContent = [s.weightUnit, s.distanceUnit, s.lengthUnit, Units.volumeUnitLabel()].join(', ');
+    // Settings for an area that is off stay out of the way; Tracking areas turns it on.
+    const link = (id) => document.querySelector(`#view-settings .pref-link[data-pref="${id}"]`);
+    link('lifting').hidden = !s.trackWorkout;
+    link('cardio').hidden = !cardioTracked();
+    link('week').hidden = !s.trackWorkout && !cardioTracked();
+    const training = link('lifting').parentElement;
+    training.hidden = training.previousElementSibling.hidden = link('lifting').hidden && link('cardio').hidden;
+    const on = [s.trackWorkout && 'Lifting', cardioTracked() && 'Cardio', domainTracked('daily') && 'Routine', domainTracked('measurements') && 'Body',
+      domainTracked('water') && 'Water', domainTracked('food') && 'Food'].filter(Boolean);
+    byId('subtitle-areas').textContent = on.length ? on.join(', ') : 'Nothing tracked yet';
   }
   function buildSettings() {
     const root = byId('view-settings');
@@ -11227,6 +11446,7 @@
           try { state = upgradeData(parsed); } catch (e) { state = previousState; toast("Can't import: that backup could not be upgraded."); return; }
           if (!save()) { state = previousState; return; }
           setDrafts.clear();
+          writeDrafts();
           labUI.reset();
           restoreSessions();
           document.getElementById('logDynamicFields').dataset.exercise = '';
@@ -11286,11 +11506,12 @@
     waterMode: 'calc', waterActivity: 'moderate', waterText: null,
   };
 
-  // Recomputed on every render. 'interests' and 'about' always come first; the rest
+  // Recomputed on every render. 'interests' comes first, then 'about' when an area uses it; the rest
   // follow the Interests answers (changeable only at index 0). Habits closes the wizard.
   function setupStepSequence() {
     const i = setupAnswers.interests;
-    const seq = ['interests', 'about'];
+    // Routine alone has no numbers that need units or a body, so About is left out.
+    const seq = i.lifting || i.running || i.food || i.water || i.bodyweight ? ['interests', 'about'] : ['interests'];
     if (i.lifting) seq.push('lifting');
     if (i.running) seq.push('cardio');
     if (i.food) seq.push('food');
@@ -11475,7 +11696,7 @@
         ${field('setupWeight', a.skipWeight ? '' : a.weight, Units.weightUnitLabel(), `Body weight in ${Units.weightUnitLabel()}`, 'step="any" min="0" inputmode="decimal"', a.skipWeight)}
         ${i.bodyweight ? `<span class="lbl">Target weight (optional)</span>
         ${field('setupWeightGoal', a.skipWeight ? '' : a.weightGoalValue, Units.weightUnitLabel(), `Target weight in ${Units.weightUnitLabel()}`, 'step="any" min="0" inputmode="decimal"', a.skipWeight)}` : ''}
-        ${why("Used for your weight chart's starting point and for strength standards such as bench press relative to body weight.")}
+        ${why(`Used for ${[i.bodyweight && "your weight chart's starting point", i.lifting && 'strength standards such as bench press relative to body weight', i.food && 'the suggested calorie target'].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1')}.`)}
       </div>` : ''}
       ${i.bodyweight ? `<div class="card setup-card setup-sleep">${setupBoolRowHtml('setupTrackSleep', 'Track sleep too', a.trackSleep !== false)}</div>` : ''}
       ${showBody ? `<div class="card pad setup-card">
@@ -11491,7 +11712,7 @@
           <button type="button" data-sex-choice="female" role="radio" aria-checked="${a.sex === 'female'}" ${a.skipBody ? 'disabled' : ''}>Female</button>
           <button type="button" data-sex-choice="" role="radio" aria-checked="${a.sex === ''}" ${a.skipBody ? 'disabled' : ''}>Skip</button>
         </div>
-        ${why('Used for the suggested calorie target and for strength and pace benchmarks. Skip it and you type your own calorie number instead.')}
+        ${why(`Used for ${[i.food && 'the suggested calorie target', i.lifting && 'strength benchmarks', i.running && 'pace benchmarks'].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1')}.${i.food ? ' Skip it and you type your own calorie number instead.' : ''}`)}
       </div>` : ''}`;
     document.querySelectorAll('#setupUnitSeg button').forEach((b) => {
       b.addEventListener('click', () => { captureSetupStep(); setSetupUnitSystem(b.dataset.system); renderSetupStepAbout(); });
@@ -11527,13 +11748,13 @@
       const kcal = a.calorieMode === 'manual' ? Math.round(parseFloat(a.calorieManual)) : a.calorieMode === 'calc' ? (setupCalcPreview() || {}).calories : null;
       chips.push(kcal > 0 ? `Food · ${kcal.toLocaleString()} cal` : 'Food');
     }
-    if (i.water) chips.push(`Water · ${fmtWaterAmount(setupWaterMl())}`);
+    if (i.water) chips.push(setupWaterMl() == null ? 'Water · no daily goal' : `Water · ${fmtWaterAmount(setupWaterMl())}`);
     if (i.bodyweight) chips.push(a.weightGoalValue !== '' ? 'Weight · goal set' : 'Weight');
     const off = [!i.lifting && 'Lifting', !i.running && 'Cardio', !i.habits && 'Routine', !i.food && 'Food', !i.water && 'Water', !i.bodyweight && 'Body'].filter(Boolean);
     return `<div class="card pad setup-card">
       <div class="setup-card-head"><span class="tag tag-good">Ready</span><b>Here is what Home will show</b></div>
       <div class="mini-chips">${chips.map((c) => `<span>${escapeHtml(c)}</span>`).join('')}</div>
-      <div class="muted-text">${off.length ? `${off.join(', ').replace(/, ([^,]*)$/, ' and $1')} ${off.length === 1 ? 'stays' : 'stay'} hidden. ` : ''}Change any of this in Settings, Home screen.</div>
+      <div class="muted-text">${off.length ? `${off.join(', ').replace(/, ([^,]*)$/, ' and $1')} ${off.length === 1 ? 'stays' : 'stay'} hidden. ` : ''}Change any of this in Settings, Tracking areas.</div>
     </div>`;
   }
   // The summary closes whichever step is last, and follows every change made on it.
@@ -11702,6 +11923,8 @@
     return { distanceGoal: g.type !== 'pace' ? dist : null, paceGoal: g.type !== 'distance' ? pace : null };
   }
   // Picks the number of ticked goals, for the summary on the last step.
+  const setupDailyGoalTicked = () => SETUP_LIFTS.some((d) => !isWeightGoal(d) && (setupAnswers.liftGoals[d.id] || {}).on)
+    || setupAnswers.customGoals.some((c) => c.kind !== 'weight');
   const setupLiftGoalCount = () => SETUP_LIFTS.filter((d) => (setupAnswers.liftGoals[d.id] || {}).on).length + setupAnswers.customGoals.length;
   const setupCardioGoalCount = () => SETUP_CARDIO.filter((d) => (setupAnswers.cardioGoals[d.id] || {}).on).length;
 
@@ -11779,7 +12002,7 @@
         ${form.error ? `<p class="setup-error" role="alert">${escapeHtml(form.error)}</p>` : ''}
         <div class="setup-actions-row"><button type="button" class="btn btn-primary" id="goalFormAdd">Add goal</button><button type="button" class="btn btn-ghost" id="goalFormCancel">Cancel</button></div>
       </div>` : `<button type="button" class="btn btn-secondary btn-block" id="setupGoalAdd">${uiIcon('plus')} Add your own goal</button>`}
-      <div class="note-box">${uiIconInfo()}<span>${a.liftGoals && setupLiftGoalCount() ? `${setupLiftGoalCount()} goal${setupLiftGoalCount() === 1 ? '' : 's'} will appear in Charts.` : 'Nothing is ticked, so no goals are set. Every exercise can still be logged from Log.'}</span></div>`;
+      <div class="note-box">${uiIconInfo()}<span>${a.liftGoals && setupLiftGoalCount() ? `${setupLiftGoalCount()} goal${setupLiftGoalCount() === 1 ? '' : 's'} will appear in Charts.` : 'Nothing is ticked, so no goals are set. Every exercise can still be logged from Log.'}${setupDailyGoalTicked() && !a.interests.habits ? ' Daily totals like push-ups live in Routine, so Routine will be turned on.' : ''}</span></div>`;
 
     document.querySelectorAll('#setupContent [data-lift-pick]').forEach((b) => b.addEventListener('click', () => {
       captureSetupStep();
@@ -11879,6 +12102,8 @@
     const base = guide ? guide.ml : S.DEFAULT_WATER_GOAL_ML;
     const dflt = String(round(Units.mlToDisplay(base), 0));
     if (a.waterText == null || a.waterText === dflt) return base;
+    // In Manual, an empty box means no daily goal: Home then shows the amount without a target.
+    if (a.waterMode === 'manual' && a.waterText.trim() === '') return null;
     const n = parseFloat(a.waterText);
     return n > 0 ? Units.displayToMl(n) : base;
   }
@@ -11902,8 +12127,8 @@
           <div class="muted-text">${escapeHtml(S.WATER_ACTIVITY[a.waterActivity].hint)}</div>
           ${guide ? `<div class="setup-big"><b>${escapeHtml(fmtWaterParts(guide.ml).main)}</b><span class="muted-text">${fmtWaterParts(guide.ml).alt ? `(${fmtWaterParts(guide.ml).alt}) ` : ''}a day</span></div>
             <div class="why">${uiIconInfo()}<span>Worked out from your body surface area (${guide.bsa} m²) plus ${S.WATER_ACTIVITY[a.waterActivity].addMl ? `${S.WATER_ACTIVITY[a.waterActivity].addMl} mL for activity` : 'nothing extra for activity'}. A starting point: heat, thirst and what you eat all matter.</span></div>`
-            : `<div class="note-box">${uiIconInfo()}<span>Needs your height and weight from the About you step. Until then it starts at ${escapeHtml(fmtWaterAmount(S.DEFAULT_WATER_GOAL_ML))}.</span></div>`}` : `
-          <div class="why">${uiIconInfo()}<span>Starts at ${escapeHtml(fmtWaterAmount(S.DEFAULT_WATER_GOAL_ML))}, a common rule of thumb. Type any number you like.</span></div>`}
+            : setupMissingHtml(['weight', 'height'], `The guide needs your height and weight. Until then it starts at ${escapeHtml(fmtWaterAmount(S.DEFAULT_WATER_GOAL_ML))}.`)}` : `
+          <div class="why">${uiIconInfo()}<span>Starts at ${escapeHtml(fmtWaterAmount(S.DEFAULT_WATER_GOAL_ML))}, a common rule of thumb. Type any number you like, or clear the box for no daily goal.</span></div>`}
         ${goalInputHtml('id="setupWaterGoal"', a.waterMode === 'calc' && guide ? 'Your goal (adjust if you like)' : 'Daily goal', Units.volumeUnitLabel(), text, 'Daily water goal')}
       </div>`;
     document.querySelectorAll('#setupWaterModeSeg button').forEach((b) => b.addEventListener('click', () => {
@@ -11912,6 +12137,7 @@
     document.querySelectorAll('#setupWaterActivitySeg button').forEach((b) => b.addEventListener('click', () => {
       captureSetupStep(); a.waterActivity = b.dataset.level; a.waterText = null; renderSetupStepWater();
     }));
+    wireSetupMissing(() => { a.waterText = null; renderSetupStepWater(); refreshSetupSummary(); });
   }
 
   function setupCalcPreview() {
@@ -11922,23 +12148,25 @@
   }
 
   // The calorie estimate's missing answers, asked right here rather than on the step before.
-  function setupMissingHtml() {
+  function setupMissingHtml(needs = ['weight', 'height', 'age', 'sex'], lead = 'The estimate needs a few more answers.') {
     const a = setupAnswers;
     const cm = state.settings.lengthUnit === 'cm';
     const box = (key, value, unit, label) => `<div class="input-unit"><input type="number" data-setup-fill="${key}" value="${escapeHtml(value)}" aria-label="${label}" /><span class="u">${unit}</span></div>`;
     const fields = [
-      !(parseFloat(a.weight) > 0) && box('weight', a.weight, Units.weightUnitLabel(), 'Body weight'),
-      !heightCmFromSetup() && (cm ? box('heightCm', a.heightCm, 'cm', 'Height in cm') : box('heightFt', a.heightFt, 'ft', 'Height, feet') + box('heightIn', a.heightIn, 'in', 'Height, inches')),
-      !(parseInt(a.age, 10) > 0) && box('age', a.age, 'age', 'Age'),
+      needs.includes('weight') && !(parseFloat(a.weight) > 0) && box('weight', a.weight, Units.weightUnitLabel(), 'Body weight'),
+      needs.includes('height') && !heightCmFromSetup() && (cm ? box('heightCm', a.heightCm, 'cm', 'Height in cm') : box('heightFt', a.heightFt, 'ft', 'Height, feet') + box('heightIn', a.heightIn, 'in', 'Height, inches')),
+      needs.includes('age') && !(parseInt(a.age, 10) > 0) && box('age', a.age, 'age', 'Age'),
     ].filter(Boolean).join('');
-    return `<div class="setup-fill"><span class="muted-text">The estimate needs a few more answers. They stay on this phone.</span>
+    return `<div class="setup-fill"><span class="muted-text">${lead} They stay on this phone.</span>
       ${fields ? `<div class="setup-fill-row">${fields}</div>` : ''}
-      ${a.sex ? '' : `<div class="segmented" role="radiogroup" aria-label="Sex">${[['male', 'Male'], ['female', 'Female']].map(([v, l]) => `<button type="button" role="radio" data-setup-sex="${v}" aria-checked="false">${l}</button>`).join('')}</div>`}</div>`;
+      ${a.sex || !needs.includes('sex') ? '' : `<div class="segmented" role="radiogroup" aria-label="Sex">${[['male', 'Male'], ['female', 'Female']].map(([v, l]) => `<button type="button" role="radio" data-setup-sex="${v}" aria-checked="false">${l}</button>`).join('')}</div>`}</div>`;
   }
   function wireSetupMissing(rerender) {
     document.querySelectorAll('#setupContent [data-setup-fill]').forEach((el) => el.addEventListener('change', () => {
       setupAnswers[el.dataset.setupFill] = el.value;
       setupAnswers.skipWeight = false; setupAnswers.skipBody = false;
+      // Feet alone already make a height; wait for the inches box so it isn't redrawn away.
+      if (el.dataset.setupFill === 'heightFt' && byId('setupContent').querySelector('[data-setup-fill="heightIn"]')?.value === '') return;
       rerender();
     }));
     document.querySelectorAll('#setupContent [data-setup-sex]').forEach((b) => b.addEventListener('click', () => {
@@ -12125,6 +12353,9 @@
       : (!Number.isNaN(rawWeight) && rawWeight > 0) ? Units.displayToLb(rawWeight) : null;
     const sex = a.sex || null;
     const i = setupAnswers.interests;
+    // A daily total lives in Routine, so a ticked per-day goal turns Routine on rather than
+    // being saved where nothing shows it.
+    if (i.lifting && setupDailyGoalTicked()) i.habits = true;
 
     // Goals ticked on the Lifting and Cardio steps become the "goal" and "daily" exercises. Every
     // other catalog movement for a ticked interest is added after state.exercises is set (below),
@@ -12192,7 +12423,7 @@
     // Water off reuses the same "zero cups" shape the always-present cup UI
     // already treats as off, rather than a separate flag.
     const water = i.water ? defaultWater() : { goalMl: null, cups: [] };
-    if (i.water) water.goalMl = Math.round(setupWaterMl());
+    if (i.water) water.goalMl = setupWaterMl() == null ? null : Math.round(setupWaterMl());
     // An 8 fl oz glass for US units, not 240 mL shown as 8.1 fl oz.
     if (i.water && state.settings.volumeUnit === 'flOz') water.cups[0].amountMl = Units.displayToMl(8);
 
@@ -12512,6 +12743,12 @@
       document.getElementById(id).addEventListener('click', () => {
         state.settings[key] = !state.settings[key];
         if (key === 'simpleLiftForm') state.settings.simpleLiftFormKeep = true;
+        // Body turned on with every tracker put away (setup archives the ones not picked) brings
+        // Weight back, so its Log form has somewhere to save.
+        if (key === 'trackMeasurements' && state.settings.trackMeasurements && !activeTrackers().length) {
+          const weight = state.trackers.find((t) => t.id === 'trk_weight') || state.trackers.find((t) => t.kind === 'weight');
+          if (weight) weight.archived = false;
+        }
         if (!save()) return;
         renderAll();
       });
@@ -12726,7 +12963,8 @@
     // Bare buttons outside a <form> default to type=submit; make that explicit.
     document.querySelectorAll('button:not([type])').forEach((b) => { if (!b.closest('form')) b.type = 'button'; });
     load();
-    if (state) restoreSessions();
+    let waiting = null;
+    if (state) { restoreSessions(); waiting = restoreDrafts(); }
     // wireEvents() only attaches listeners and reads no state, so it is safe in
     // recovery mode; the recovery screen's confirm dialog needs it.
     wireEvents();
@@ -12736,7 +12974,7 @@
     document.getElementById('logMeasurementDate').value = todayISO();
     window.addEventListener('beforeinstallprompt', (ev) => { ev.preventDefault(); installPrompt = ev; if (!needsSetup) renderHome(); });
     if (needsSetup) startSetupWizard();
-    else { renderAll(); markEntering(document.querySelector('.view:not([hidden])')); keepStorage(); }
+    else { renderAll(); if (waiting) resumeDraft(waiting); markEntering(document.querySelector('.view:not([hidden])')); keepStorage(); }
     wireLiveSync();
     registerServiceWorker();
     setTimeout(loadMoreArt, 400);
@@ -12748,7 +12986,16 @@
     if (!window.FitExerciseArt) return;
     const s = document.createElement('script');
     s.src = 'js/exercise-art-more.js';
-    s.onload = () => { if (!needsSetup) renderAll(); };
+    // Only lists and pictures are redrawn: a form being filled in keeps what was typed.
+    s.onload = () => {
+      if (needsSetup) return;
+      renderHome();
+      renderHistory();
+      renderExerciseManageList();
+      if (!byId('logExercisePicker').hidden) renderLogExercisePicker();
+      const ex = exerciseById(byId('logExercise').value);
+      if (ex && !byId('logForm').hidden) renderLiftPicture(ex);
+    };
     document.body.append(s);
   }
 
@@ -12783,7 +13030,7 @@
           byId('logNote').value = '';
           byId('logDate').value = todayISO();
         }
-        setDrafts.delete(id);
+        dropDraft(id);
         restoreSessions(id);
       }
       // Open sheets hold references into the old state, so close them rather than let a save
