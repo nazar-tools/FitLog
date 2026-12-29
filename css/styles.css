@@ -13,6 +13,10 @@
   --baseline:        #c3c2b7;   /* chart axis lines, goal reference line */
   --border-strong:   #b4b3a8;   /* control borders that must stay visible on a surface (checkboxes) */
   --border:          rgba(11,11,11,0.10); /* the subtle 1px border every card uses */
+  /* Quick notes float over content: their own surface, edge and shadow, so they stand apart. */
+  --note-bg:         var(--surface-1);
+  --note-border:     rgba(11,11,11,0.16);
+  --note-shadow:     0 12px 32px rgba(11,11,11,0.22), 0 2px 6px rgba(11,11,11,0.10);
 
   --accent:          #2570cc;   /* the app color: meter fill, links, active tab */
   --accent-fill:     #2570cc;   /* behind white text (buttons, selected day); 4.5:1 or better with --on-accent */
@@ -83,6 +87,9 @@
     --baseline:        #383835;
     --border-strong:   #5c5c58;
     --border:          rgba(255,255,255,0.10);
+    --note-bg:         #2b2b29;
+    --note-border:     rgba(255,255,255,0.22);
+    --note-shadow:     0 0 0 1px rgba(255,255,255,0.05), 0 0 28px rgba(255,255,255,0.10), 0 14px 34px rgba(0,0,0,0.65);
 
     --accent:          #3987e5;
     --accent-fill:     #2c72cc;
@@ -127,6 +134,9 @@
   --baseline:        #383835;
   --border-strong:   #5c5c58;
   --border:          rgba(255,255,255,0.10);
+  --note-bg:         #2b2b29;
+  --note-border:     rgba(255,255,255,0.22);
+  --note-shadow:     0 0 0 1px rgba(255,255,255,0.05), 0 0 28px rgba(255,255,255,0.10), 0 14px 34px rgba(0,0,0,0.65);
 
   --accent:          #3987e5;
   --accent-fill:     #2c72cc;
@@ -1061,9 +1071,9 @@ body.has-active .tab-log-badge .icon { width: 20px; height: 20px; }
   max-width: 520px; margin: 0 auto;
   display: flex; align-items: center; gap: var(--sp-12);
   padding: var(--sp-12) var(--sp-12) var(--sp-12) var(--sp-16);
-  background: var(--surface-1); color: var(--text-primary);
-  border: 1px solid var(--border); border-radius: 16px;
-  box-shadow: 0 8px 28px rgba(11,11,11,0.18);
+  background: var(--note-bg); color: var(--text-primary);
+  border: 1px solid var(--note-border); border-radius: 16px;
+  box-shadow: var(--note-shadow);
   font-size: var(--fs-md); line-height: 1.35;
 }
 .toast-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-strong); }
@@ -1079,6 +1089,11 @@ body.has-active .tab-log-badge .icon { width: 20px; height: 20px; }
 .toast.is-stay .toast-text { padding-top: 4px; }
 .toast.is-stay .toast-action { grid-column: 2; grid-row: 2; justify-self: start; }
 .toast.is-stay .toast-close { grid-column: 3; grid-row: 1; margin: -4px -4px 0 0; }
+/* A note that waits for you (a new version) is outlined in the accent color, its icon filled and
+   its button solid, so it is seen at once over any screen. */
+.toast.is-stay { border: 2px solid var(--accent); box-shadow: var(--note-shadow), 0 0 0 4px color-mix(in srgb, var(--accent) 20%, transparent); }
+.toast.is-stay .toast-icon { background: var(--accent-fill); color: var(--on-accent); }
+.toast.is-stay .toast-action { background: var(--accent-fill); color: var(--on-accent); }
 
 /* Wrapper for an injected Charts.lineChart() SVG, a direct .modal-sheet child, so
    spacing comes from the sheet's gap. The SVG fills the wrapper's width. */
@@ -2319,7 +2334,11 @@ b.is-out { color: var(--critical); }
 /* BMI on Charts > Body: a level bar shaped like the strength ladder, a key, and the category
    table that doubles as its legend. Inside the Weight group it is a section, not a card. */
 .bmi-card { display: grid; gap: var(--sp-8); padding: var(--sp-16); }
-.body-group .bmi-card { margin: 0; border: 0; border-top: 1px solid var(--gridline); border-radius: 0; background: none; box-shadow: none; padding: var(--sp-16) var(--sp-14); }
+.body-group .bmi-card { margin: 0; border: 0; border-top: 1px solid var(--gridline); border-radius: 0; background: none; box-shadow: none; padding: var(--sp-16) var(--card-pad); }
+/* Inside the Weight card BMI is one section of several: its table keeps a line under its last
+   row and room below it, so the next section does not run into it. */
+.body-group .bmi-card > .standards-preview:last-child { border-bottom: 1px solid var(--gridline); }
+.body-group .bmi-card:has(> .standards-preview:last-child) { padding-bottom: var(--sp-16); }
 .bmi-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-12); }
 .bmi-title { font-size: var(--fs-input); font-weight: 600; }
 .bmi-bar { position: relative; padding-top: var(--sp-12); margin-top: var(--sp-4); }
@@ -2349,7 +2368,7 @@ b.is-out { color: var(--critical); }
 .bmi-table .standards-preview-row { display: grid; grid-template-columns: minmax(0, 1fr) 4.2em 6em; white-space: nowrap; gap: var(--sp-6); font-variant-numeric: tabular-nums; }
 .bmi-table .standards-preview-row > span:first-child, .bmi-table .bmi-table-head > span { white-space: normal; overflow-wrap: normal; }
 @media (max-width: 360px) {
-  .standards-preview.bmi-table .standards-preview-row { padding-inline: var(--sp-8); font-size: var(--fs-xs); }
+  .standards-preview.bmi-table .standards-preview-row { font-size: var(--fs-xs); }
 }
 .bmi-table .standards-preview-row > span:not(:first-child) { text-align: right; }
 .bmi-table .bmi-table-head { font-size: var(--fs-xs); color: var(--muted); font-weight: 600; padding-block: var(--sp-6); }
