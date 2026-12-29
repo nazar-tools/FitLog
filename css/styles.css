@@ -191,7 +191,7 @@ button { font-family: inherit; }
   min-height: 100vh;
   display: flex;
   flex-direction: column;
-  padding-bottom: calc(64px + env(safe-area-inset-bottom));
+  padding-bottom: calc(64px + var(--active-h, 0px) + env(safe-area-inset-bottom));
 }
 
 .topbar {
@@ -781,6 +781,11 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; marg
 .switch[aria-checked="true"] .switch-thumb { transform: translateX(18px); }
 /* Coach's own switch wears the coach colour, like everything else it marks. */
 #coachSwitch[aria-checked="true"] .switch-track { background: var(--coach); }
+/* Coach's main row wears the coach look: its tint, its outline and its mark. */
+.card-list:has(> .coach-master) { background: var(--coach-soft); border-color: var(--coach-line); }
+.coach-master .setting-icon { background: var(--coach); color: var(--on-coach); border-radius: 10px; }
+.coach-master .setting-row-label > span:last-child { color: var(--coach-ink); font-weight: 700; }
+.coach-master .muted-text { font-weight: 400; }
 .switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 999px; }
 
 /* Icon badge in front of a row's label; a note under the label wraps below it. */
@@ -952,6 +957,18 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; marg
   border-top: 1px solid var(--border);
   padding-bottom: env(safe-area-inset-bottom);
 }
+.tabbar { flex-wrap: wrap; }
+/* Exercises in progress sit on top of the bottom bar as part of it, newest nearest the tabs.
+   The + rises into the space under the last one. */
+.active-stack { flex: 1 0 100%; display: flex; flex-direction: column; padding-bottom: var(--sp-24); }
+.active-row { display: flex; align-items: center; }
+.active-row + .active-row { border-top: 1px solid var(--gridline); }
+.active-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-10); min-height: 52px; padding: var(--sp-4) var(--sp-4) var(--sp-4) var(--sp-14); border: 0; background: none; font: inherit; color: var(--text-primary); text-align: left; cursor: pointer; }
+.active-name { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.active-sets { flex: none; font-size: var(--fs-sm); font-weight: 600; color: var(--accent-strong); font-variant-numeric: tabular-nums; }
+.active-open > svg:last-child { flex: none; width: 16px; height: 16px; color: var(--text-secondary); }
+.active-x { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin-right: var(--sp-6); border: 0; border-radius: 50%; background: none; color: var(--text-secondary); cursor: pointer; }
+.active-x .icon { width: 18px; height: 18px; }
 .tab {
   flex: 1 1 0; min-width: 0;
   display: flex; flex-direction: column; align-items: center; gap: var(--sp-4);
@@ -1031,7 +1048,7 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; marg
    most one button. Notes that stay add a close. */
 .toast {
   position: fixed; z-index: 60;
-  left: var(--gutter); right: var(--gutter); bottom: calc(96px + env(safe-area-inset-bottom));
+  left: var(--gutter); right: var(--gutter); bottom: calc(96px + var(--active-h, 0px) + env(safe-area-inset-bottom));
   max-width: 520px; margin: 0 auto;
   display: flex; align-items: center; gap: var(--sp-12);
   padding: var(--sp-12) var(--sp-12) var(--sp-12) var(--sp-16);
@@ -1040,7 +1057,6 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; marg
   box-shadow: 0 8px 28px rgba(11,11,11,0.18);
   font-size: var(--fs-md); line-height: 1.35;
 }
-.log-sheet .toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
 .toast-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-strong); }
 .toast-icon .icon { width: 16px; height: 16px; }
 .toast.is-done .toast-icon { background: var(--good-bg); color: var(--good); }
@@ -1075,8 +1091,8 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; marg
 
 /* Organization: favorites, search, filter chips, groups
    Shared by the Log and Manage pickers and lists. A row of filter chips that can
-   scroll sideways gets .f-scroll: a right-edge fade and arrow, removed (.at-end)
-   at the end. */
+   scroll sideways gets .f-scroll: a fade at each edge with more beyond it (off at .at-start
+   and .at-end), and an arrow on the right. */
 .segmented.seg-sm button,
 .field > .segmented.seg-sm button,
 .form-card > .segmented.seg-sm button { min-height: 36px; padding: 0 var(--sp-8); font-size: var(--fs-md); white-space: nowrap; }
@@ -1097,12 +1113,14 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; marg
 .f-scroll.incard { margin: 0 calc(var(--card-pad) * -1); }
 .f-scroll.incard .f-chips { padding: 0 var(--card-pad); }
 .f-scroll.pg { --fade: var(--page); }
-.f-scroll::after {
-  content: ''; position: absolute; right: 0; top: 0; bottom: 0; width: 96px; pointer-events: none;
-  background: linear-gradient(to right, transparent, var(--fade) 45%); transition: opacity .15s;
+.f-scroll::before, .f-scroll::after {
+  content: ''; position: absolute; top: 0; bottom: 0; z-index: 1; pointer-events: none; transition: opacity .15s;
 }
+.f-scroll::after { right: 0; width: 96px; background: linear-gradient(to right, transparent, var(--fade) 45%); }
+.f-scroll::before { left: 0; width: 48px; background: linear-gradient(to left, transparent, var(--fade) 70%); opacity: 0; }
+.f-scroll:not(.at-start)::before { opacity: 1; }
 .f-more {
-  position: absolute; right: 16px; top: 50%; transform: translateY(-50%); z-index: 1;
+  position: absolute; right: 16px; top: 50%; transform: translateY(-50%); z-index: 2;
   display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0;
   border-radius: 999px; background: var(--surface-1); border: 1px solid var(--border);
   color: var(--text-secondary); box-shadow: 0 1px 3px rgba(0,0,0,.12); cursor: pointer;
@@ -1891,6 +1909,7 @@ button.row-switch { width: 100%; border: 0; background: none; font: inherit; col
 .modal-sheet.is-entering { animation: sheet-in .26s var(--arrive); }
 .modal-root:not([hidden]) > .modal-backdrop { animation: fade-in .26s var(--arrive); }
 .modal-root.is-leaving > *, .modal-root.is-leaving .modal-sheet { animation: none; }
+.sheet-leaving { position: fixed; inset: 0; z-index: 50; pointer-events: none; }
 .toast.is-entering { animation: note-in .22s var(--arrive); }
 /* The selected area pill: a copy of it slides under the labels (glideArea in app.js) while
    the real ones show unselected, then hands back without a flicker. */
@@ -2023,34 +2042,16 @@ button.row-switch { width: 100%; border: 0; background: none; font: inherit; col
 .set-done, #setCount { display: none; }
 .session-bar { display: flex; align-items: center; gap: var(--sp-14); }
 .session-bar .btn { flex: 1; }
-/* Workout and Body entries open as sheets over their list (showLogSheet in app.js): the
-   size of what they hold, full screen once that would nearly fill the screen, the list
-   dimmed underneath. A lift adds its set controls (.training). */
-.log-backdrop { display: none; }
-.log-sheet .log-backdrop { display: block; position: fixed; inset: 0; z-index: 44; background: var(--overlay); animation: fade-in .26s var(--arrive); }
-#view-log .as-sheet {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 45;
-  max-width: 560px; max-height: 100dvh; margin: 0 auto;
-  overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y pinch-zoom;
-  padding: calc(var(--sp-24) + var(--sp-8)) var(--gutter) calc(var(--sp-24) + env(safe-area-inset-bottom));
-  background: var(--surface-1); border: 0; border-radius: 20px 20px 0 0; box-shadow: var(--shadow-sheet);
-  gap: var(--sp-12); transition: transform 0.2s ease;
-}
-#view-log .as-sheet::before { content: ''; position: absolute; top: calc(var(--sp-8) + var(--sp-6)); left: 50%; width: 36px; height: 4px; border-radius: 999px; background: var(--gridline); transform: translateX(-50%); }
-#view-log .as-sheet.is-full { top: 0; border-radius: 0; padding-top: calc(var(--sp-24) + var(--sp-8) + env(safe-area-inset-top)); }
-#view-log .as-sheet.is-full::before { top: calc(var(--sp-8) + var(--sp-6) + env(safe-area-inset-top)); }
-#view-log .as-sheet > * { flex-shrink: 0; }
-#view-log .as-sheet.is-dragging { transition: none; }
-#view-log .as-sheet.is-entering { animation: sheet-in .26s var(--arrive); }
-#logForm.as-sheet { padding-bottom: 0; }
-#logForm.as-sheet .session-bar { position: sticky; bottom: 0; z-index: 2; margin: auto calc(var(--gutter) * -1) 0; padding: var(--sp-10) var(--gutter) calc(var(--sp-10) + env(safe-area-inset-bottom)); background: var(--surface-1); border-top: 1px solid var(--border); }
-.training #logForm { --gutter: var(--sp-16); --card-pad: var(--sp-12); }
-.lift-close { display: none; }
-.log-sheet .lift-close { display: grid; place-items: center; flex: none; }
+/* Workout and Body entries open in the one sheet (showLogPage in app.js), so they size, drag
+   and move like every other sheet. A lift adds its set controls (.training) and keeps its save
+   bar at the foot of the sheet. */
+.modal-sheet:has(> #logForm.is-lift) { --gutter: var(--sp-16); --card-pad: var(--sp-12); }
+.modal-sheet > #logMeasurementForm { background: none; border: 0; box-shadow: none; padding: 0; }
+.lift-close { display: grid; place-items: center; flex: none; }
 /* Lined up with the card edge below, like a sheet's title row. */
-.log-sheet #logForm > #logExerciseHead.log-head.card { background: none; border: 0; box-shadow: none; padding: 0; min-height: 0; }
-.log-sheet #logExerciseHead .log-head-name { font-size: var(--fs-lg); font-weight: 600; }
-.log-sheet #logChangeBtn, .training #logForm .set-more, .training #logForm .lift-info { display: none; }
+#logForm > #logExerciseHead.log-head.card { background: none; border: 0; box-shadow: none; padding: 0; min-height: 0; }
+#logExerciseHead .log-head-name { font-size: var(--fs-lg); font-weight: 700; }
+#logChangeBtn, .training #logForm .set-more, .training #logForm .lift-info { display: none; }
 #logMeasurementForm .modal-title-row h2 { gap: var(--sp-8); }
 .training #logFields { padding-inline: var(--sp-12); }
 .training #logForm { gap: var(--sp-8); }
@@ -2064,16 +2065,55 @@ button.row-switch { width: 100%; border: 0; background: none; font: inherit; col
 .training .finished input, .training .finished .plates-btn, .training .finished .weight-plates { background: var(--accent-soft); border-color: transparent; color: var(--accent-strong); font-weight: 600; }
 .training .finished .weight-plates { border-radius: var(--radius-sm); }
 .training #setCount { display: grid; font-size: var(--fs-md); }
-#pendingSummary, .review-count { padding: var(--sp-12); background: var(--accent-soft); color: var(--accent-strong); border-radius: var(--radius-md); }
+#pendingSummary { padding: var(--sp-12); background: var(--accent-soft); color: var(--accent-strong); border-radius: var(--radius-md); }
 #logForm .session-actions { display: flex; justify-content: space-between; align-items: center; }
 #logForm .session-actions:not(:has(button:not([hidden]))) { display: none; }
 #logForm .lift-target .link-btn { flex: none; }
-.review-sets { line-height: 1.8; margin: 0; padding-left: var(--sp-24); }
+/* Review sets: one line of context, the sets as rows, then what to do next time and the actions. */
+.review-sub { margin: 0; color: var(--text-secondary); font-size: var(--fs-sm); }
+.review-sets { margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
+.review-sets li { display: flex; justify-content: space-between; gap: var(--sp-12); padding: var(--sp-10) var(--sp-14); font-variant-numeric: tabular-nums; }
+.review-sets li + li { border-top: 1px solid var(--gridline); }
+.review-sets li span:last-child { color: var(--text-secondary); }
+/* A sheet's own actions stay at its foot, the same everywhere: full width, a line above, clear
+   of the phone's home bar. */
+.modal-sheet:has(> #logForm, > .review-actions, #liftPrefs, > .pref-page[data-settings-page="layout"]) { padding-bottom: 0; }
+#logForm .session-bar, .review-actions, #liftPrefs .btn-row, .modal-sheet > .pref-page[data-settings-page="layout"] > .btn-row {
+  position: sticky; bottom: 0; z-index: 2; display: flex; gap: var(--sp-8); flex-wrap: nowrap;
+  margin: auto calc(var(--gutter) * -1) 0; padding: var(--sp-10) var(--gutter) calc(var(--sp-10) + env(safe-area-inset-bottom));
+  background: var(--surface-1); border-top: 1px solid var(--border);
+}
+.rate-row { flex-wrap: wrap; row-gap: var(--sp-8); }
+.rate-row .segmented { flex: 1 1 100%; }
+.rate-row .segmented button { flex: 1 1 0; }
+.setup-rate-label { margin-top: var(--sp-8); }
+.review-actions .btn, #liftPrefs .btn-row .btn, .pref-page[data-settings-page="layout"] > .btn-row .btn { flex: 1 1 0; }
+.next-time { display: flex; flex-direction: column; gap: var(--sp-10); }
+.next-head { display: flex; align-items: center; gap: var(--sp-8); }
+.next-head b { font-size: var(--fs-base); white-space: nowrap; }
+.next-head .muted-text { margin-left: auto; font-size: var(--fs-sm); text-align: right; }
+.next-list { border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; background: var(--surface-1); }
+.next-opt { display: flex; align-items: center; gap: var(--sp-12); min-height: 56px; padding: var(--sp-8) var(--sp-14); cursor: pointer; }
+.next-opt + .next-opt { border-top: 1px solid var(--gridline); }
+.next-radio { flex: none; width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--muted); }
+.next-opt[aria-checked="true"] .next-radio { border: 6px solid var(--accent); background: var(--on-accent); }
+.next-opt.is-coach { background: var(--coach-soft); }
+.next-opt.is-coach[aria-checked="true"] .next-radio { border-color: var(--coach); }
+.next-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.next-text b { font-size: var(--fs-base); }
+.next-text small { font-size: var(--fs-sm); color: var(--text-secondary); line-height: 1.3; }
+.next-opt.is-coach .next-text small { color: var(--coach-ink); }
+.next-tag { flex: none; display: inline-flex; align-items: center; gap: var(--sp-4); font-size: var(--fs-xs); font-weight: 700; color: var(--coach-ink); }
+.next-amounts { flex: none; display: inline-flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.next-amounts button { min-width: 44px; min-height: 36px; padding: 0 var(--sp-6); border: 0; background: var(--surface-1); color: var(--text-secondary); font: inherit; font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }
+.next-amounts button + button { border-left: 1px solid var(--border); }
+.next-amounts button[aria-pressed="true"] { background: var(--accent-track); color: var(--on-accent-track); }
+.next-note { margin: 0; font-size: var(--fs-sm); }
 .training .work-rpe-hint { font-size: var(--fs-sm); }
 .training .live-cue { font-size: var(--fs-sm); gap: var(--sp-4); }
 .training .lift-sets .set-row.set-row-3.has-plates[data-primary]:not(.no-rpe) { grid-template-columns: minmax(0, 2.3fr) minmax(0, 1fr) minmax(0, 1fr) 44px; gap: var(--sp-6); }
 @media (max-width: 350px) {
-  .training #logForm { --gutter: var(--sp-12); }
+  .modal-sheet:has(> #logForm.is-lift) { --gutter: var(--sp-12); }
   .training #logFields { padding-inline: var(--sp-8); }
   .training .plates-btn { width: 36px; }
   .training .set-row input { padding-inline: var(--sp-4); }
@@ -2099,7 +2139,6 @@ button.pref-link, .drag-home { cursor: pointer; }
 .lift-tabs button { flex: 1; min-width: 0; padding-inline: var(--sp-4); font-size: var(--fs-md); }
 #liftPrefs { gap: var(--sp-10); }
 #liftPrefs .method-card { gap: var(--sp-6); padding: var(--sp-12); }
-#liftPrefs .btn-row { position: sticky; bottom: 0; background: var(--surface-1); margin: 0; padding-block: var(--sp-4); }
 #liftPrefs .lift-setting { font-size: var(--fs-md); }
 #liftPrefs .lift-setting select { max-width: 60%; }
 #modalSheet:has(#liftPrefs) { gap: var(--sp-12); }
@@ -2141,7 +2180,6 @@ button.pref-link, .drag-home { cursor: pointer; }
 .modal-sheet > .pref-page .switch { flex-shrink: 0; }
 .modal-sheet > .pref-page .setting-row:not(.toggle-control) { flex-wrap: wrap; }
 .modal-sheet > .pref-page .order-row .drag-home { touch-action: none; }
-.modal-sheet > .pref-page[data-settings-page="layout"] > .btn-row { position: sticky; bottom: 0; background: var(--surface-1); padding-block: var(--sp-6); }
 
 /* Home shares its compact summaries across the saved block order. */
 .glance-grid { display: flex; flex-wrap: wrap; gap: var(--sp-12); }
@@ -2196,6 +2234,8 @@ button.pref-link, .drag-home { cursor: pointer; }
 
 /* Bloodwork sheet: rows by panel, a by-draw table view, and one page per marker. */
 .lab-sub { margin: 0; font-size: var(--fs-sm); color: var(--text-secondary); }
+.lab-folds { display: flex; justify-content: flex-end; margin-bottom: calc(var(--sp-8) * -1); }
+.lab-folds .link-btn { min-height: 36px; }
 .lab-sub b { color: var(--critical); font-weight: 600; }
 .lab-chips { margin-top: var(--sp-8); }
 .lab-sheet { display: flex; flex-direction: column; gap: var(--sp-12); margin: var(--sp-8) 0 var(--sp-12); }
@@ -2520,3 +2560,31 @@ b.is-out { color: var(--critical); }
 .ask-sheet p { margin: var(--sp-8) auto 0; max-width: 320px; color: var(--text-secondary); font-size: var(--fs-md); line-height: 1.45; }
 .ask-actions { display: flex; gap: var(--sp-8); margin-top: var(--sp-20); }
 .ask-actions .btn { flex: 1 1 0; min-height: 48px; }
+
+/* Calculator buttons beside worked-out numbers, and the Calculators sheet. */
+.calc-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; margin-left: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); color: var(--text-secondary); cursor: pointer; }
+.calc-btn .icon { width: 18px; height: 18px; }
+.section-head:has(> .calc-btn) { display: flex; align-items: center; gap: var(--sp-8); }
+.bmi-head .calc-btn { margin-left: var(--sp-10); align-self: center; }
+.calc-note { margin: 0; font-size: var(--fs-sm); }
+.calc-in { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-10); }
+.calc-in .field { min-width: 0; }
+.calc-in .field.is-wide { grid-column: 1 / -1; }
+.calc-in select, .calc-in input { width: 100%; }
+.calc-pair { display: flex; gap: var(--sp-6); }
+.calc-pair input { min-width: 0; }
+.calc-res { display: flex; flex-direction: column; gap: var(--sp-6); padding: var(--sp-14); border-radius: var(--radius-md); background: var(--surface-2); }
+.calc-label { font-size: var(--fs-sm); color: var(--text-secondary); }
+.calc-big { font-size: var(--fs-2xl); font-weight: 800; }
+.calc-line { font-size: var(--fs-sm); color: var(--text-secondary); }
+.calc-row { display: flex; justify-content: space-between; gap: var(--sp-12); color: var(--text-primary); }
+.calc-row b { font-variant-numeric: tabular-nums; }
+
+/* A lift goal's bar can be read along (goalReadout in app.js). */
+.goal-read { position: relative; cursor: pointer; touch-action: pan-y; }
+.meter.goal-read { overflow: visible; }
+/* A taller strip to press than the bar itself. */
+.goal-read::before { content: ''; position: absolute; inset: -12px 0; }
+.goal-read:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.goal-read .chart-tip { top: -6px; }
+.read-hair { position: absolute; top: -6px; bottom: -6px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--text-primary); pointer-events: none; }
