@@ -36,6 +36,10 @@
   }
 
   const target = (weight, reps, reason, misses = 0) => ({ weight, reps, reason, misses });
+  // A target the lifter picked when saving a session (entry.next), used for the next one
+  // instead of the target worked out here.
+  const validPick = (p) => !!p && Number.isFinite(p.weight) && p.weight > 0 && Array.isArray(p.reps) && p.reps.length >= 1 && p.reps.length <= 10
+    && p.reps.every((n) => Number.isInteger(n) && n > 0 && n <= 100);
   const pause = (reason) => target(null, [], reason);
   function reduce(weight, fraction, step, grid = step) {
     // Match the 45 lb and 20 kg bars in the plate calculator.
@@ -223,7 +227,11 @@
     }
     const main = work.filter((e) => !e.light && ['main', 'short', 'form', 'missed'].includes(e.training));
     let plan = starter(history, step, options.start);
-    for (let i = main.length - 1; i >= 0; i--) plan = advance(plan, main[i], step, options);
+    for (let i = main.length - 1; i >= 0; i--) {
+      plan = advance(plan, main[i], step, options);
+      const pick = main[i].next;
+      if (validPick(pick)) plan = { ...target(pick.weight, pick.reps.slice(), 'Your pick from last time.'), picked: main[i].date, coach: { weight: plan.weight, reps: plan.reps } };
+    }
 
     const recent = work.find((e) => ['main', 'missed', 'return'].includes(e.training));
     if (session !== 'return' && recent && (Date.parse(date) - Date.parse(recent.date)) / 86400000 >= gap) {
@@ -267,7 +275,7 @@
     return rows;
   }
 
-  const api = { methods, liveAdjustment, sessions, lifts, increments, ceilings, gaps, defaults, validSettings, supports, suggest, preview };
+  const api = { methods, liveAdjustment, sessions, lifts, increments, ceilings, gaps, defaults, validSettings, supports, suggest, preview, reduce, validPick };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FitProgression = api;
 })(typeof window !== 'undefined' ? window : globalThis);

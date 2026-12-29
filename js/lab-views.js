@@ -85,6 +85,8 @@ window.FitLabViews = function ({ read, write, today, esc, open, close, closeIcon
   const view = { mode: 'all', panel: '', day: '', marker: '', open: new Set() };
   let returnTo = null;
   function sheet(next = {}) {
+    // A new choice of chip keeps the chip row where it was scrolled to.
+    const was = $('modalSheet')?.querySelector('.lab-chips')?.scrollLeft || 0;
     Object.assign(view, next);
     const rows = read();
     if (!rows.length) return start();
@@ -100,12 +102,15 @@ window.FitLabViews = function ({ read, write, today, esc, open, close, closeIcon
     const chip = (attrs, label, on) => `<button type="button" class="f-chip${on ? ' is-on' : ''}" aria-pressed="${on}" ${attrs}>${esc(label)}</button>`;
     const chips = chip('data-v="all"', 'All', view.mode === 'all') + (flagged.length ? chip('data-v="flag"', `Outside range · ${flagged.length}`, view.mode === 'flag') : '')
       + chip('data-v="draw"', 'By draw', view.mode === 'draw') + panels.map((p) => chip(`data-p="${esc(p)}"`, p, view.mode === 'panel' && view.panel === p)).join('');
+    const folds = {};
+    const rowsHtml = (gs) => `<div class="lab-rows">${gs.map((g) => row(g, groups.indexOf(g))).join('')}</div>`;
     const list = (title, gs, foldKey) => {
+      if (foldKey) folds[foldKey] = gs;
       const open = !foldKey || view.open.has(foldKey);
       const out = gs.filter((g) => L.flagged(g[0])).length;
       return `<section class="lab-sec">${foldKey ? `<button type="button" class="lab-sec-head" data-fold="${esc(foldKey)}" aria-expanded="${open}"><span>${esc(title)}</span><span class="lab-sec-n">${out ? `<span class="lab-pill is-out">${out} outside</span>` : ''}${qty(gs.length, 'marker')}${arrow}</span></button>`
         : `<h3 class="lab-sec-title">${esc(title)}</h3>`}
-        ${open ? `<div class="lab-rows">${gs.map((g) => row(g, groups.indexOf(g))).join('')}</div>` : ''}</section>`;
+        ${open ? rowsHtml(gs) : ''}</section>`;
     };
     let body = '';
     if (view.mode === 'draw') {
@@ -124,21 +129,44 @@ window.FitLabViews = function ({ read, write, today, esc, open, close, closeIcon
       body = `<div class="f-chips lab-days">${days.map((d) => chip(`data-day="${d}"`, date(d), d === day)).join('')}</div>` + panels.map(table).join('');
     } else if (view.mode === 'flag') body = list('Outside range', flagged);
     else if (view.mode === 'panel') body = list(view.panel, groups.filter((g) => g[0].panel === view.panel));
-    else body = (flagged.length ? list('Outside range', flagged) : '') + panels.map((p) => list(p, groups.filter((g) => g[0].panel === p), p)).join('');
+    else {
+      body = (flagged.length ? list('Outside range', flagged) : '') + panels.map((p) => list(p, groups.filter((g) => g[0].panel === p), p)).join('');
+      if (panels.length > 1) body = `<div class="lab-folds"><button type="button" class="link-btn" data-folds></button></div>` + body;
+    }
     open(`${header('Bloodwork')}
       <p class="lab-sub">Latest draw ${date(days[0])} · ${qty(groups.length, 'marker')}${flagged.length ? ` · <b>${flagged.length} outside range</b>` : ''}</p>
       <div class="f-scroll"><div class="f-chips lab-chips">${chips}</div></div>
       <div class="lab-sheet">${body}</div>
       <button type="button" class="btn btn-secondary btn-block" data-add>Add results</button>`, { tall: true });
     const root = $('modalSheet') || document;
-    root.querySelector('.lab-chips').onclick = (e) => {
+    const chipRow = root.querySelector('.lab-chips');
+    chipRow.scrollLeft = was;
+    chipRow.querySelector('.is-on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    // Panels open and close where they are, so the sheet never jumps back to the top.
+    const allBtn = root.querySelector('[data-folds]');
+    const paintAll = () => { if (allBtn) allBtn.textContent = panels.every((p) => view.open.has(p)) ? 'Collapse all' : 'Expand all'; };
+    const setFold = (head, on) => {
+      const k = head.dataset.fold;
+      if (on) view.open.add(k); else view.open.delete(k);
+      head.setAttribute('aria-expanded', String(on));
+      const sec = head.closest('.lab-sec');
+      sec.querySelector('.lab-rows')?.remove();
+      if (on) sec.insertAdjacentHTML('beforeend', rowsHtml(folds[k]));
+    };
+    paintAll();
+    chipRow.onclick = (e) => {
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.v) sheet({ mode: b.dataset.v });
       else if (b.dataset.p) sheet({ mode: 'panel', panel: b.dataset.p });
     };
     root.querySelector('.lab-sheet').onclick = (e) => {
       const fold = e.target.closest('[data-fold]');
-      if (fold) { const k = fold.dataset.fold; if (view.open.has(k)) view.open.delete(k); else view.open.add(k); return sheet(); }
+      if (fold) { setFold(fold, !view.open.has(fold.dataset.fold)); return paintAll(); }
+      if (e.target.closest('[data-folds]')) {
+        const on = !panels.every((p) => view.open.has(p));
+        root.querySelectorAll('.lab-sheet [data-fold]').forEach((h) => setFold(h, on));
+        return paintAll();
+      }
       const day = e.target.closest('[data-day]');
       if (day) return sheet({ day: day.dataset.day });
       const mk = e.target.closest('[data-mk]');

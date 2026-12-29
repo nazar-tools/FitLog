@@ -138,6 +138,8 @@
         return `${where} has an unknown session type.`;
       }
       if (en.sets != null && !Array.isArray(en.sets)) return `${where} has an invalid sets list.`;
+      // A next target picked in Review & save is a convenience: a bad one is dropped, not refused.
+      if (en.next != null && progression && !progression.validPick(en.next)) delete en.next;
       const kind = ex.kind || 'weight';
       if (kind === 'weight' || kind === 'reps') {
         const timed = ex.unit === 'time';

@@ -504,7 +504,14 @@
     const load = plan.weight ? `${round(Units.lbToDisplay(plan.weight), 2)} ${Units.weightUnitLabel()} · ` : '';
     const headline = plan.reps.length ? load + liftReps(plan.reps) : 'No target today';
     let detail = plan.reason;
-    if (plan.reps.length && !state.settings.showRpe) detail = 'Turn on RPE in Settings to progress from your work sets.';
+    if (plan.picked) {
+      const was = plan.coach?.weight ? ` Coach suggested ${round(Units.lbToDisplay(plan.coach.weight), 2)} ${Units.weightUnitLabel()} · ${liftReps(plan.coach.reps)}.` : '';
+      const when = relDay(plan.picked);
+      const since = entries.some((e) => e.date > plan.picked && e.training === 'main' && e.sets?.some((x) => !x.warmup));
+      detail = since ? `Your pick from ${when}, kept as it is: Coach adjusts two or three sets of 4 to 6 reps.`
+        : `You picked this ${/^(today|yesterday)$/.test(when) ? when : 'on ' + when}.${was} After this session Coach adjusts from what you log.`;
+    }
+    else if (plan.reps.length && !state.settings.showRpe) detail = 'Turn on RPE in Settings to progress from your work sets.';
     if (plan.reps.length && session === 'short') detail = 'Save only what you finished. A short session keeps your main target unchanged.';
     if (plan.reps.length && session === 'missed') detail = 'Log completed reps only. A missed target at the planned weight counts as a hard session.';
     return { headline, detail, plan, options, session };
@@ -804,7 +811,6 @@
     const form = document.getElementById('logForm');
     const active = form.classList.contains('is-lift') && !form.hidden && !document.getElementById('view-log').hidden;
     document.body.classList.toggle('training', active);
-    syncLogSheet();
     const saveButton = form.querySelector('.session-bar button');
     saveButton.textContent = active ? 'Review & save' : 'Save entry';
     if (!active) return;
@@ -840,68 +846,55 @@
     const ex = exerciseById(host.dataset.exercise);
     if (ex?.kind === 'weight') updateBestNote(host, ex);
   }
-  /* Log sheets
-     Workout and Body entries open as sheets over their list, like every other sheet: as tall as
-     what they hold, growing as sets are added, and full screen once they would nearly fill it.
-     The list stays underneath, dimmed. */
-  const openLogSheet = () => document.querySelector('#view-log:not([hidden]) .as-sheet:not([hidden])');
-  function showLogSheet(form) {
-    if (form.classList.contains('as-sheet') && !form.hidden) return;
-    form.classList.add('as-sheet');
-    form.classList.remove('is-full');
-    form.style.transform = '';
+  /* Entry pages
+     The Workout and Body entry forms live on the Log page and open by moving into the one sheet
+     (#modalSheet), as Settings pages do, so every popup has the same sizes, drag rules, motion,
+     Back and Escape. A sheet opened over one (Plan, Review, How to do it) takes its place for a
+     moment, and closing it brings the entry back. Closing the entry itself puts it home. */
+  let logPage = null;
+  function showLogPage(form) {
+    if (logPage === form) return;
+    openModal('');
+    logPage = form;
     form.hidden = false;
-    markEntering(form);
-    syncLogSheet();
-    fitLogSheet(form);
-    form.scrollTop = 0;
+    modalSheet().append(form);
+    modalSheet().scrollTop = 0;
+    updateSessionUI();
   }
-  function fitLogSheet(form) {
-    if (form.hidden || form.classList.contains('is-full')) return;
-    if (form.scrollHeight > innerHeight * 0.85) form.classList.add('is-full');
+  function parkLogPage() {
+    if (!logPage || !modalSheet().contains(logPage)) return false;
+    logPage.hidden = true;
+    byId(logPage.id === 'logForm' ? 'logSwitchCard' : 'logWaterPanel').before(logPage);
+    return true;
   }
-  function syncLogSheet() {
-    document.body.classList.toggle('log-sheet', !!openLogSheet());
+  // What the page underneath needs once an entry is put away for good.
+  function logPageClosed(form) {
+    if (form.id === 'logForm') {
+      rememberSets(byId('logDynamicFields'));
+      writeDrafts();
+      logEx.pickerOpen = true;
+      syncLogWorkoutUI();
+    }
+    renderRecentEntries();
+    renderActiveStack();
   }
-  // Slides the sheet away, then `then` puts the page right underneath it.
-  let logSheetLeaving = false;
-  function leaveLogSheet(form, then) {
-    const finish = () => {
-      logSheetLeaving = false;
-      form.inert = false;
-      form.style.transform = '';
-      then();
-      if (form.hidden) form.classList.remove('as-sheet', 'is-full');
-      syncLogSheet();
-    };
-    if (logSheetLeaving) return;
-    if (!calm() || form.hidden || !form.classList.contains('as-sheet')) { finish(); return; }
-    logSheetLeaving = true;
-    form.inert = true;
-    const timing = { duration: MOTION.leave, easing: MOTION.leaving };
-    const at = getComputedStyle(form).transform;
-    byId('logBackdrop').animate([{ opacity: 1 }, { opacity: 0 }], { ...timing, fill: 'forwards' }).finished.then(() => byId('logBackdrop').getAnimations().forEach((a) => a.cancel()), () => {});
-    form.animate([{ transform: at === 'none' ? 'translateY(0)' : at }, { transform: 'translateY(100%)' }], { ...timing, fill: 'forwards' })
-      .finished.then(() => { finish(); form.getAnimations().forEach((a) => a.cancel()); }, finish);
+  // Leaving Log while an entry waits under another sheet puts it away too.
+  function dropLogPage() {
+    if (!logPage) return;
+    if (modalSheet().contains(logPage)) { closeModal(true); return; }
+    const form = logPage;
+    logPage = null;
+    logPageClosed(form);
   }
-  function closeBodySheet() {
-    const form = byId('logMeasurementForm');
-    leaveLogSheet(form, () => { form.hidden = true; renderRecentEntries(); });
-  }
-  function closeOpenLogSheet() {
-    const form = openLogSheet();
-    if (form?.id === 'logForm') closeLift();
-    else if (form) closeBodySheet();
-  }
-  // Opens a tracker's entry sheet from anywhere in the app.
+  // Opens a tracker's entry from anywhere in the app.
   function openBodyLog(trackerId) {
     openLogCategory('measurements');
     const select = byId('logTracker');
     select.value = trackerId;
     select.dispatchEvent(new Event('change'));
-    showLogSheet(byId('logMeasurementForm'));
-    renderRecentEntries();
+    showLogPage(byId('logMeasurementForm'));
   }
+  const closeBodySheet = () => { if (logPage?.id === 'logMeasurementForm') closeModal(true); };
 
   let closeLift = null;
   function wireSessions() {
@@ -909,19 +902,21 @@
     const host = document.getElementById('logDynamicFields');
     // Closing keeps the sets as a draft, so there is nothing to confirm.
     closeLift = () => {
-      rememberSets(host);
-      leaveLogSheet(form, () => {
-        logEx.pickerOpen = true;
-        syncLogWorkoutUI();
-        renderRecentEntries();
-      });
+      if (logPage === form) { closeModal(true); return; }
+      logPageClosed(form);
     };
-    byId('logBackdrop').addEventListener('click', closeOpenLogSheet);
-    document.querySelector('[data-close-body]').addEventListener('click', closeBodySheet);
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modalRoot().hidden && !asking && openLogSheet()) closeOpenLogSheet(); });
-    const grow = new ResizeObserver(() => { const f = openLogSheet(); if (f) fitLogSheet(f); });
-    [byId('logExerciseHead'), byId('logFields'), byId('logMeasurementForm')].forEach((el) => grow.observe(el));
     document.addEventListener('click', e => { if (e.target.closest('[data-close-lift]')) closeLift(); });
+    document.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-calc]');
+      if (b) { e.stopPropagation(); openCalculators(b.dataset.calc, b.dataset.calcLift); }
+    });
+    byId('activeStack').addEventListener('click', (e) => {
+      const open = e.target.closest('[data-active]');
+      if (open) openLogFor(open.dataset.active);
+      const x = e.target.closest('[data-active-cancel]');
+      if (x) cancelActive(x.dataset.activeCancel);
+    });
+    window.addEventListener('resize', () => { if (!byId('activeStack').hidden) renderActiveStack(); });
     form.addEventListener('input', (e) => { if (e.isTrusted) e.target.closest('.set-row')?.setAttribute('data-typed', '1'); });
     let keepTimer = 0;
     form.addEventListener('input', () => { clearTimeout(keepTimer); keepTimer = setTimeout(keepDrafts, 500); });
@@ -975,6 +970,225 @@
     const load = row.querySelector('.set-weight');
     return !!reps && reps.value.trim() !== '' && (!load || load.value.trim() !== '');
   }
+  /* Next time
+     A finished main session of a coached lift ends with a choice of what to do next time, while
+     it is fresh: Coach's pick (chosen already, so an untouched save works as before), or one
+     more rep, two more, one more on every set, one more set, heavier, lighter, or the same
+     again. Anything but Coach's pick is kept on the entry as `next` (see Progression.suggest). */
+  const HEAVIER = { lb: [2.5, 5, 10], kg: [1.25, 2.5, 5] };
+  function nextTimeChoices(ex, date, sameEntry, newSets) {
+    const sets = [...(sameEntry?.sets || []), ...newSets].filter((x) => !x.warmup && x.weight > 0 && x.reps > 0);
+    if (!sets.length) return null;
+    const unit = Units.weightUnitLabel();
+    const weight = sets[sets.length - 1].weight;
+    const reps = sets.map((x) => x.reps);
+    const step = liftOptions(ex).step;
+    const after = [...entriesFor(ex.id).filter((e) => e.id !== sameEntry?.id),
+      { id: 'en_review', exerciseId: ex.id, date, training: 'main', sets: [...(sameEntry?.sets || []), ...newSets], note: null }];
+    const coach = liftTip(ex, date, 'main', after).plan;
+    const more = (n) => { const r = reps.slice(); for (let i = 0; i < n; i++) r[r.indexOf(Math.min(...r))]++; return r; };
+    const amounts = HEAVIER[unit] || HEAVIER.lb;
+    let amount = amounts[1];
+    const lighter = Progression.reduce(weight, 0.95, step);
+    const same = (a, b) => a && b && Math.abs(a.weight - b.weight) < 0.01 && a.reps.join() === b.reps.join();
+    const moves = [
+      ['rep', 'One more rep', () => ({ weight, reps: more(1) })],
+      ['reps', 'Two more reps', () => ({ weight, reps: more(2) })],
+      ['each', 'One more rep on every set', () => ({ weight, reps: reps.map((n) => n + 1) })],
+      ['set', 'One more set', () => ({ weight, reps: [...reps, reps[reps.length - 1]] })],
+      ['heavier', 'Heavier, same reps', () => ({ weight: weight + Units.displayToLb(amount), reps })],
+      lighter ? ['lighter', 'About 5% lighter, same reps', () => ({ weight: lighter, reps })] : null,
+      ['same', 'Same again', () => ({ weight, reps })],
+    ].filter(Boolean);
+    const coachPick = coach.weight && coach.reps.length ? { weight: coach.weight, reps: coach.reps } : null;
+    const shown = coachPick ? moves.filter(([key, , get]) => key === 'heavier' || !same(get(), coachPick)) : moves;
+    let choice = coachPick ? 'coach' : 'same';
+    const text = (p) => `${round(Units.lbToDisplay(p.weight), 2)} ${unit} · ${p.reps.join(' / ')}`;
+    const pickOf = (key) => (key === 'coach' ? coachPick : moves.find((m) => m[0] === key)[2]());
+    // Coach adjusts two or three work sets of 4 to 6 reps; anything else stays as picked.
+    const outside = (p) => p.reps.length > 3 || p.reps.some((n) => n < 4 || n > 6);
+    const row = (key, label, p, coachRow) => `<div class="next-opt${coachRow ? ' is-coach' : ''}" role="radio" tabindex="0" aria-checked="false" data-move="${key}">
+      <span class="next-radio" aria-hidden="true"></span><span class="next-text"><b class="num" data-next-text>${text(p)}</b><small>${escapeHtml(label)}</small></span>
+      ${coachRow ? `<span class="next-tag">${coachMarkHtml('xs')}Coach</span>` : ''}
+      ${key === 'heavier' ? `<span class="next-amounts" role="group" aria-label="How much heavier">${amounts.map((a) => `<button type="button" aria-pressed="${a === amount}" data-amount="${a}">+${a}</button>`).join('')}</span>` : ''}</div>`;
+    const html = `<section class="next-time">
+      <div class="next-head">${coachMarkHtml('sm')}<b>Next time</b><span class="muted-text">Coach suggests, you choose</span></div>
+      <div class="next-list" role="radiogroup" aria-label="Next time">
+        ${coachPick ? row('coach', coach.reason.replace(/^You logged .*? at a peak RPE of [\d.]+\. /, ''), coachPick, true) : ''}
+        ${shown.map(([key, label, get]) => row(key, label, get(), false)).join('')}
+      </div>
+      <p class="next-note muted-text" hidden>Coach adjusts two or three sets of 4 to 6 reps, so it keeps this as it is until you are back in that range.</p>
+    </section>`;
+    let box = null;
+    const paint = () => {
+      box.querySelectorAll('[data-move]').forEach((el) => el.setAttribute('aria-checked', String(el.dataset.move === choice)));
+      box.querySelectorAll('[data-amount]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.amount) === amount)));
+      const heavy = box.querySelector('[data-move="heavier"] [data-next-text]');
+      if (heavy) heavy.textContent = text(pickOf('heavier'));
+      box.querySelector('.next-note').hidden = !outside(pickOf(choice));
+    };
+    const wire = (sheet) => {
+      box = sheet.querySelector('.next-time');
+      box.addEventListener('click', (e) => {
+        const a = e.target.closest('[data-amount]');
+        if (a) { amount = Number(a.dataset.amount); choice = 'heavier'; return paint(); }
+        const opt = e.target.closest('[data-move]');
+        if (opt) { choice = opt.dataset.move; paint(); }
+      });
+      box.addEventListener('keydown', (e) => {
+        if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-move]')) { e.preventDefault(); e.target.click(); }
+      });
+      paint();
+    };
+    // What to keep on the entry: nothing when Coach's own pick stands.
+    const picked = () => (choice === 'coach' ? null : (({ weight, reps }) => ({ weight, reps: reps.slice() }))(pickOf(choice)));
+    return { html, wire, picked };
+  }
+
+
+  /* Calculators
+     Every number the app works out from a formula has a calculator button beside it. It opens
+     this sheet on its tab, filled with your own numbers; change any of them (another body
+     weight, someone else) and the answer follows. Nothing here is saved. */
+  const CALC_TABS = [['bmi', 'BMI'], ['strength', 'Strength'], ['onerm', '1RM'], ['running', 'Running'], ['water', 'Water'], ['calories', 'Calories'], ['plates', 'Plates']];
+  const calcBtnHtml = (tab, extra = '') => `<button type="button" class="calc-btn" data-calc="${tab}"${extra} aria-label="Open the ${(CALC_TABS.find((t) => t[0] === tab) || ['', tab])[1]} calculator">${STATIC_ICONS.calculator}</button>`;
+  let calc = null;
+  function myCalcNumbers(lift) {
+    const w = latestMeasurement(BODY_WEIGHT_TRACKER_ID);
+    const weightLb = w ? w.value : null;
+    return {
+      weight: weightLb ? round(Units.lbToDisplay(weightLb), 1) : '', heightCm: state.profile.heightCm || null, age: state.profile.age || '', sex: state.profile.sex || 'male',
+      lift: lift && S.STRENGTH[lift] ? lift : 'bench', liftWeight: '', liftReps: '5', oneWeight: '', oneReps: '5',
+      dist: Units.distanceUnitLabel() === 'km' ? '5' : '3.1', time: '30:00', water: state.settings.nutritionCalc?.activityLevel === 'sedentary' ? 'low' : 'moderate',
+      activity: state.settings.nutritionCalc?.activityLevel || 'moderate', goal: state.settings.nutritionCalc?.goal || 'maintain', plates: '', bar: String(S.BAR_WEIGHT[Units.weightUnitLabel()] || 45),
+    };
+  }
+  function openCalculators(tab = 'bmi', lift) {
+    calc = { tab, mine: myCalcNumbers(lift) };
+    calc.v = { ...calc.mine };
+    openModal(`<div class="modal-title-row"><h2>Calculators</h2><button class="modal-close" data-action="close-modal">${CLOSE_ICON_SVG}</button></div>
+      <div class="f-scroll"><div class="f-chips calc-tabs" role="radiogroup" aria-label="Calculator">${CALC_TABS.map(([k, l]) => `<button type="button" class="f-chip" role="radio" aria-checked="${k === tab}" data-calc-tab="${k}">${l}</button>`).join('')}</div></div>
+      <p class="muted-text calc-note">Try any numbers. Nothing here changes your data.</p>
+      <div class="calc-in" id="calcIn"></div>
+      <div class="calc-res" id="calcRes" aria-live="polite"></div>
+      <button type="button" class="btn btn-secondary btn-block" data-calc-mine>Back to my numbers</button>`, { tall: true });
+    const sheet = modalSheet();
+    sheet.querySelector('.calc-tabs').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-calc-tab]');
+      if (!b) return;
+      calc.tab = b.dataset.calcTab;
+      sheet.querySelectorAll('[data-calc-tab]').forEach((x) => x.setAttribute('aria-checked', String(x === b)));
+      drawCalcInputs();
+    });
+    sheet.querySelector('[data-calc-mine]').addEventListener('click', () => { calc.v = { ...calc.mine }; calc.heightFt = null; drawCalcInputs(); });
+    sheet.querySelector('#calcIn').addEventListener('input', (e) => { if (e.target.dataset.k) { calc.v[e.target.dataset.k] = e.target.value; drawCalcResult(); } });
+    sheet.querySelector('#calcIn').addEventListener('change', (e) => { if (e.target.dataset.k) { calc.v[e.target.dataset.k] = e.target.value; drawCalcResult(); } });
+    sheet.querySelector('.calc-tabs [aria-checked="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    drawCalcInputs();
+  }
+  function drawCalcInputs() {
+    const v = calc.v;
+    const wu = Units.weightUnitLabel();
+    const num = (k, label, step = 'any') => `<label class="field"><span class="field-label">${label}</span><input type="number" inputmode="decimal" step="${step}" min="0" data-k="${k}" value="${escapeHtml(String(v[k] ?? ''))}" /></label>`;
+    const sel = (k, label, opts, wide) => `<label class="field${wide ? ' is-wide' : ''}"><span class="field-label">${label}</span><select data-k="${k}">${opts.map(([val, l]) => `<option value="${val}"${String(v[k]) === String(val) ? ' selected' : ''}>${escapeHtml(l)}</option>`).join('')}</select></label>`;
+    const sex = sel('sex', 'Sex', [['male', 'Male'], ['female', 'Female']]);
+    const metric = state.settings.lengthUnit === 'cm';
+    if (calc.heightFt == null) { const fi = v.heightCm ? cmToFtIn(v.heightCm) : { ft: '', inch: '' }; calc.heightFt = fi.ft; calc.heightIn = fi.inch; }
+    const height = metric ? `<label class="field"><span class="field-label">Height (cm)</span><input type="number" inputmode="decimal" step="any" min="0" data-h="cm" value="${v.heightCm ? round(v.heightCm, 1) : ''}" /></label>`
+      : `<label class="field"><span class="field-label">Height (ft, in)</span><span class="calc-pair"><input type="number" inputmode="numeric" min="0" data-h="ft" value="${calc.heightFt}" aria-label="Feet" /><input type="number" inputmode="decimal" min="0" step="any" data-h="in" value="${calc.heightIn}" aria-label="Inches" /></span></label>`;
+    const lifts = S.STRENGTH_KEYS.map((k) => [k, S.STRENGTH[k].label]).sort((a, b) => a[1].localeCompare(b[1]));
+    const html = {
+      bmi: num('weight', `Body weight (${wu})`) + height,
+      strength: sel('lift', 'Exercise', lifts, true) + sex + num('weight', `Body weight (${wu})`) + num('liftWeight', `Your lift (${wu}), optional`) + num('liftReps', 'Reps', '1'),
+      onerm: num('oneWeight', `Weight (${wu})`) + num('oneReps', 'Reps', '1'),
+      running: num('dist', `Distance (${Units.distanceUnitLabel()})`) + `<label class="field"><span class="field-label">Time (mm:ss or h:mm:ss)</span><input type="text" inputmode="numeric" data-k="time" value="${escapeHtml(v.time)}" /></label>` + sex + num('age', 'Age', '1'),
+      water: num('weight', `Body weight (${wu})`) + height + sel('water', 'Activity', Object.entries(S.WATER_ACTIVITY).map(([k, a]) => [k, a.label])),
+      calories: num('weight', `Body weight (${wu})`) + height + num('age', 'Age', '1') + sex + sel('activity', 'Activity', Object.entries(S.ACTIVITY_LEVELS).map(([k, a]) => [k, a.label])) + sel('goal', 'Goal', [['lose', 'Lose weight'], ['maintain', 'Keep weight'], ['gain', 'Gain weight']]),
+      plates: num('plates', `Total on the bar (${wu})`) + num('bar', `Bar (${wu})`),
+    }[calc.tab];
+    const host = byId('calcIn');
+    host.innerHTML = html;
+    host.querySelectorAll('[data-h]').forEach((el) => el.addEventListener('input', () => {
+      if (el.dataset.h === 'cm') v.heightCm = parseFloat(el.value) || null;
+      else {
+        calc[el.dataset.h === 'ft' ? 'heightFt' : 'heightIn'] = el.value;
+        const ft = parseFloat(calc.heightFt) || 0, inch = parseFloat(calc.heightIn) || 0;
+        v.heightCm = ft || inch ? (ft * 12 + inch) * 2.54 : null;
+      }
+      drawCalcResult();
+    }));
+    drawCalcResult();
+  }
+  function drawCalcResult() {
+    const v = calc.v;
+    const wu = Units.weightUnitLabel();
+    const lb = (x) => { const n = parseFloat(x); return n > 0 ? Units.displayToLb(n) : null; };
+    const w = (x) => `${round(Units.lbToDisplay(x), 1)} ${wu}`;
+    const res = (big, lines = [], label = '') => `${label ? `<span class="calc-label">${label}</span>` : ''}<span class="calc-big num">${big}</span>${lines.map((l) => `<span class="calc-line">${l}</span>`).join('')}`;
+    const need = (what) => `<span class="calc-line">Enter ${what} to see the result.</span>`;
+    const weightLb = lb(v.weight);
+    const out = (() => {
+      if (calc.tab === 'bmi') {
+        if (!weightLb || !v.heightCm) return need('a body weight and height');
+        // S.LB_PER_KG is kilograms in a pound.
+        const bmi = S.bmiFromKgCm(weightLb * S.LB_PER_KG, v.heightCm);
+        const m = v.heightCm / 100;
+        const lo = (18.5 * m * m) / S.LB_PER_KG, hi = (24.9 * m * m) / S.LB_PER_KG;
+        return res(round(bmi, 1), [S.bmiCategory(bmi), `Healthy weight at this height: ${w(lo)} to ${w(hi)}`], 'BMI');
+      }
+      if (calc.tab === 'strength') {
+        const std = S.STRENGTH[v.lift];
+        const reps = std.metric === 'reps';
+        const t = weightLb && S.strengthThresholds(v.lift, v.sex, weightLb);
+        if (!t) return need('a body weight');
+        const fmt = (x) => (reps ? `${x} reps` : w(x));
+        const lines = S.TIER_LABELS.slice(1).map((l, i) => `<span class="calc-row"><span>${l}</span><b class="num">${fmt(t[i])}</b></span>`);
+        const lw = reps ? parseFloat(v.liftReps) : lb(v.liftWeight);
+        let you = '';
+        if (lw) {
+          const est = reps ? lw : S.estimateOneRM(lw, parseInt(v.liftReps, 10) || 1)?.value;
+          if (est) you = `${reps ? `${est} reps` : `Est. 1RM ${w(est)}`} · ${S.TIER_LABELS[S.tierIndex(est, t)]}`;
+        }
+        return res(std.label, [...(you ? [you] : []), ...lines], reps ? 'Reps at this body weight' : 'One-rep max at this body weight');
+      }
+      if (calc.tab === 'onerm') {
+        const wt = lb(v.oneWeight), r = parseInt(v.oneReps, 10);
+        const e = wt && S.estimateOneRM(wt, r);
+        if (!e) return need(`a weight and 1 to ${S.ONE_RM_MAX_REPS} reps`);
+        const rows = [2, 3, 5, 8, 10].map((n) => `<span class="calc-row"><span>${n} reps</span><b class="num">${w(e.value / (1 + n / 30))}</b></span>`);
+        return res(w(e.value), ['Epley: weight × (1 + reps ÷ 30)', ...rows], 'Estimated one-rep max');
+      }
+      if (calc.tab === 'running') {
+        const d = parseFloat(v.dist), parts = String(v.time).split(':').map(Number);
+        const sec = parts.some(Number.isNaN) ? 0 : parts.reduce((t, n) => t * 60 + n, 0);
+        const mi = Units.distanceUnitLabel() === 'km' ? d / 1.609344 : d;
+        if (!(mi > 0) || !(sec > 0)) return need('a distance and time');
+        const lvl = S.runLevel(v.sex, parseFloat(v.age) || null, mi, sec);
+        const per = sec / (Units.distanceUnitLabel() === 'km' ? d : mi);
+        const clock = (x) => { x = Math.round(x); const h = Math.floor(x / 3600), m = Math.floor((x % 3600) / 60), s2 = x % 60; return (h ? `${h}:${String(m).padStart(2, '0')}` : m) + ':' + String(s2).padStart(2, '0'); };
+        const lines = [`Pace ${clock(per)} per ${Units.distanceUnitLabel()}`, `5K equivalent ${clock(S.fiveKEquivalentSec(mi, sec))}`];
+        if (lvl) lvl.thresholds.forEach((t, i) => lines.push(`<span class="calc-row"><span>${S.RUN_TIER_LABELS[i + 1]}</span><b class="num">${clock(t)}</b></span>`));
+        return res(lvl ? S.RUN_TIER_LABELS[lvl.tier] : '—', lvl ? lines : [...lines, 'Levels cover one mile to a marathon.'], 'Running level');
+      }
+      if (calc.tab === 'water') {
+        if (!weightLb || !v.heightCm) return need('a body weight and height');
+        const t = S.waterTarget(weightLb, v.heightCm, v.water);
+        return res(fmtVolume(t.ml), [`Body surface area ${t.bsa} m² × 1,500 ml, plus activity`], 'Water a day');
+      }
+      if (calc.tab === 'calories') {
+        if (!weightLb || !v.heightCm || !(parseFloat(v.age) > 0)) return need('a body weight, height and age');
+        const t = S.nutritionTargets(weightLb, v.heightCm, parseFloat(v.age), v.sex, v.activity, v.goal);
+        const rest = Math.round(S.restingEnergy(weightLb, v.heightCm, parseFloat(v.age), v.sex));
+        return res(`${t.calories.toLocaleString()} cal`, [`Protein ${t.protein} g`, `Resting ${rest.toLocaleString()} cal · with activity ${t.tdee.toLocaleString()} cal`, 'Mifflin-St Jeor'], 'Calories a day');
+      }
+      const total = parseFloat(v.plates), bar = parseFloat(v.bar);
+      if (!(total > 0) || !(bar > 0)) return need('a total and a bar');
+      const p = window.FitCalc.platesPerSide(total, bar, S.PLATES[wu] || S.PLATES.lb);
+      return res(p.perSide.length ? p.perSide.join(' + ') : 'Just the bar', [`Each side · loads ${p.loaded} ${wu}`, ...(p.short ? [`${p.short} ${wu} short of the total with these plates`] : [])], 'Plates per side');
+    })();
+    byId('calcRes').innerHTML = out;
+  }
+
   function reviewSession(ex,host) {
     // Review counts typed-in sets as done, and leaves them as they were if it is closed.
     const ticked = [...host.querySelectorAll('.set-row')].filter((r) => !r.classList.contains('finished') && setRowFilled(r));
@@ -992,18 +1206,21 @@
     const fields = readDynamicFields(host,ex);
     if (fields?.error) { untick(); warn(fields.error); return; }
     if (count && (!fields || fields.sets.length !== count)) { untick(); warn('Enter the completed sets before saving.'); return; }
-    const summary =
-      fields?.sets
-        .map((s) => `<li>${s.warmup ? 'Warm-up · ' : ''}${sessionSetText(ex, s)}${s.rpe ? ' · RPE ' + s.rpe : ''}</li>`)
-        .join('') || '';
+    const setRows = (fields?.sets || [])
+      .map((x, i) => `<li><span>${i + 1} · ${sessionSetText(ex, x)}</span><span>${x.warmup ? 'Warm-up' : x.rpe ? 'RPE ' + x.rpe : ''}</span></li>`)
+      .join('');
+    const sameEntry = pending ? state.entries.find((e) => e.id === pending.entryId)
+      : state.entries.filter((e) => e.exerciseId === ex.id && e.date === date && sessionKey(e) === fields?.training && e.sets?.length).pop();
+    const nextTime = !planned && count && fields?.training === 'main' && showPlan(ex) ? nextTimeChoices(ex, date, sameEntry, fields.sets) : null;
     openModal(`<div class="modal-title-row"><h2>Review sets</h2><button class="modal-close" data-action="close-modal">${CLOSE_ICON_SVG}</button></div>
-      <strong>${escapeHtml(exerciseLabel(ex))} · ${escapeHtml(fmtDateShort(date))}</strong>
-      <div class="review-count">${count} complete · ${planned} planned</div>
-      ${summary ? '<ol class="review-sets">' + summary + '</ol>' : ''}
-      <p class="muted-text">${planned ? 'Only checked sets count. Remaining sets stay in your draft.' : 'All listed sets will be saved.'}</p>
-      <div class="btn-row"><button class="btn btn-secondary" data-action="close-modal">Keep lifting</button>
-      ${planned ? '<button id="markAll" class="btn btn-secondary">Mark all done</button>' : ''}</div>
-      ${count ? '<button class="btn btn-primary" id="commitSets">Save ' + plural(count, 'set') + '</button>' : ''}`);
+      <p class="review-sub">${escapeHtml(exerciseLabel(ex))} · ${escapeHtml(fmtDateShort(date))} · ${count} of ${plural(rows.length, 'set')} done</p>
+      ${setRows ? `<ol class="review-sets">${setRows}</ol>` : ''}
+      ${planned ? '<p class="muted-text">Only checked sets count. The rest stay in your draft.</p>' : ''}
+      ${nextTime ? nextTime.html : ''}
+      ${planned && count ? '<button id="markAll" class="btn btn-secondary btn-block">Mark all done</button>' : ''}
+      <div class="review-actions"><button class="btn btn-secondary" data-action="close-modal">Keep lifting</button>
+      ${count ? '<button class="btn btn-primary" id="commitSets">Save ' + plural(count, 'set') + '</button>' : planned ? '<button id="markAll" class="btn btn-primary">Mark all done</button>' : ''}</div>`);
+    if (nextTime) nextTime.wire(modalSheet());
     afterModalClose = untick;
     const mark = document.getElementById('markAll');
     if (mark) mark.onclick = () => {
@@ -1032,6 +1249,11 @@
       if (entry.note?.length > 2000) { warn('Shorten the combined session notes to 2,000 characters.'); return; }
       if (fields.sets.some(s => s.primary)) entry.sets = entry.sets.map(s => ({...s,primary:undefined}));
       entry.sets.push(...fields.sets);
+      if (nextTime) {
+        const pick = nextTime.picked();
+        if (pick) entry.next = pick;
+        else delete entry.next;
+      }
       const remaining = draft.rows.filter(r => !r.done);
       if (remaining.length && remaining.every(r => r.warmup)) remaining.push({reps:'',rpe:''});
       state.pendingLifts = (Array.isArray(prior) ? prior : []).filter((p) => p?.exerciseId !== ex.id);
@@ -1065,7 +1287,8 @@
     const simple = container.dataset.simple === '1';
     const live = !simple && coached('showSuggestions') && date === todayISO() && state.settings.showRpe && tip.options.live && tip.options.method === 'adaptive' && session === 'main' && plan.reps.length;
     const logged = entriesFor(exercise.id).some((e) => e.id !== pending?.entryId && e.date === date && e.training === session && e.sets?.some((s) => !s.warmup));
-    box.querySelector('.suggestion-label').textContent = (logged ? 'Next session' : 'Target') + (simple ? '' : ' · ' + Progression.methods[tip.options.method]);
+    box.querySelector('.suggestion-label').textContent = plan.picked ? (logged ? 'Next session · Your pick' : 'Your pick')
+      : (logged ? 'Next session' : 'Target') + (simple ? '' : ' · ' + Progression.methods[tip.options.method]);
     const hint = container.querySelector('.work-rpe-hint');
     if (hint) hint.textContent = live && !logged ? 'Rate each set for live suggestions. RPE 8 = two reps left.' : 'Rate the last work set. RPE 8 = two reps left.';
     box.querySelector('.suggestion-headline').textContent = headline;
@@ -2070,7 +2293,6 @@
     handlingPopState = true;
     try {
       if (!modalRoot().hidden) { closeModal(); return; }
-      if (openLogSheet()) { history.pushState({ nav: NAV_TAB }, ''); closeOpenLogSheet(); return; }
       if (!document.getElementById('view-settings').hidden) {
         closeSettings();
         return;
@@ -2128,10 +2350,10 @@
     afterModalClose = null;
     const notice = document.getElementById('toast');
     if (!notice.querySelector('.toast-action')) notice.hidden = true;
-    document.querySelectorAll('.modal-root.is-leaving').forEach((el) => el.remove());
+    document.querySelectorAll('.sheet-leaving').forEach((el) => el.remove());
     // Opening a modal over an open one replaces its content, so Back still sees one level.
     const wasOpen = !modalRoot().hidden;
-    if(wasOpen) parkPreferences();
+    if (wasOpen) { parkPreferences(); parkLogPage(); }
     const sheet = modalSheet();
     sheet.style.transform = '';
     sheet.style.minHeight = '';
@@ -2142,6 +2364,7 @@
     sheet.dataset.fullOnly = String(tall);
     sheet.classList.toggle('is-split-sheet', split);
     sheet.innerHTML = `<div class="modal-handle"></div>${html}`;
+    sheet.querySelectorAll('.f-scroll > .f-chips').forEach(refreshFScroll);
     if (!wasOpen) markEntering(sheet);
     // Icon-only close buttons need a name for screen readers, and a bare <button> would
     // default to type=submit. Done here once instead of on every template.
@@ -2188,6 +2411,20 @@
       }
       settingsPage = '';
     }
+    const closedPage = logPage;
+    if (logPage) {
+      if (!parkLogPage()) {
+        if (handlingPopState) history.pushState({ nav: NAV_MODAL }, '');
+        const after = afterModalClose;
+        afterModalClose = null;
+        after?.();
+        const page = logPage;
+        logPage = null;
+        showLogPage(page);
+        return;
+      }
+      logPage = null;
+    }
     leave?.();
     modalRoot().hidden = true;
     modalSheet().innerHTML = '';
@@ -2198,39 +2435,56 @@
     if (modalLastFocusedEl && document.body.contains(modalLastFocusedEl)) modalLastFocusedEl.focus();
     modalLastFocusedEl = null;
     navPopModal();
+    if (closedPage) logPageClosed(closedPage);
   }
 
-  /* Leaving: a sheet slides back down from where it is and its backdrop fades. */
-  function slideAway(root) {
+  /* Leaving: a sheet slides back down from where it is and its backdrop fades. `gone` is what
+     to remove afterwards, when that is not the sheet's own root. */
+  function slideAway(root, gone = root) {
     const sheet = root.querySelector('.modal-sheet, .pick-sheet');
-    if (!calm() || !sheet) { root.remove(); return; }
-    root.inert = true;
+    if (!calm() || !sheet) { gone.remove(); return; }
+    gone.inert = true;
     root.classList.add('is-leaving');
     const timing = { duration: MOTION.leave, easing: MOTION.leaving, fill: 'forwards' };
     const at = getComputedStyle(sheet).transform;
     root.querySelector('.modal-backdrop, .pick-backdrop')?.animate([{ opacity: 1 }, { opacity: 0 }], timing);
     sheet.animate([{ transform: at === 'none' ? 'translateY(0)' : at }, { transform: 'translateY(100%)' }], timing)
-      .finished.then(() => root.remove(), () => root.remove());
+      .finished.then(() => gone.remove(), () => gone.remove());
   }
-  // The copy keeps what was typed and where it was scrolled, and has no ids or names that
-  // could be mistaken for the real ones. It is taken before a Settings page moves its
-  // content back, and sent off once the sheet really closes.
+  // The sheet is reused at once, so a copy of it leaves in its place. The copy lives in a
+  // shadow tree with the page's styles and classes, so it looks exactly the same while its ids
+  // and names stay out of the page's way. It is taken before a page in the sheet goes home.
+  let copiedStyles = null;
+  function pageStyles() {
+    if (!copiedStyles) {
+      copiedStyles = new CSSStyleSheet();
+      const rules = [...document.styleSheets].flatMap((sh) => { try { return [...sh.cssRules]; } catch (e) { return []; } });
+      copiedStyles.replaceSync(rules.map((r) => r.cssText).join('\n'));
+    }
+    return copiedStyles;
+  }
   function modalLeaving() {
     const root = modalRoot();
-    if (root.hidden || !calm()) return null;
+    if (root.hidden || !calm() || !('adoptedStyleSheets' in Document.prototype)) return null;
     const copy = root.cloneNode(true);
-    copy.removeAttribute('id');
-    copy.setAttribute('aria-hidden', 'true');
-    copy.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
-    copy.querySelectorAll('[name]').forEach((el) => el.removeAttribute('name'));
     copy.querySelector('.modal-sheet').classList.remove('is-entering');
     const fields = root.querySelectorAll('select');
     copy.querySelectorAll('select').forEach((el, i) => { el.value = fields[i].value; });
     const top = modalSheet().scrollTop;
+    const looks = document.body.className;
     return () => {
-      root.before(copy);
+      const host = document.createElement('div');
+      host.className = 'sheet-leaving';
+      host.setAttribute('aria-hidden', 'true');
+      const shadow = host.attachShadow({ mode: 'open' });
+      shadow.adoptedStyleSheets = [pageStyles()];
+      const scope = document.createElement('div');
+      scope.className = looks;
+      scope.append(copy);
+      shadow.append(scope);
+      document.body.append(host);
       copy.querySelector('.modal-sheet').scrollTop = top;
-      slideAway(copy);
+      slideAway(copy, host);
     };
   }
 
@@ -2240,7 +2494,7 @@
   // whole screen. Dragging up opens a sheet to full screen; dragging a full sheet down part
   // way returns it to 80%; dragging further, or a short sheet down, closes it.
   function sheetDragMove(sheet, dy, base) {
-    if (dy >= 0 || sheet.classList.contains('as-sheet') || sheet.classList.contains('is-full')) {
+    if (dy >= 0 || sheet.classList.contains('is-full')) {
       sheet.style.transform = `translateY(${Math.max(0, dy)}px)`;
       return;
     }
@@ -2250,14 +2504,14 @@
   function sheetDragEnd(sheet, dy, flick) {
     const full = sheet.classList.contains('is-full');
     sheet.style.height = sheet.style.maxHeight = '';
-    if (dy < -50 && !full && !sheet.classList.contains('as-sheet')) {
+    if (dy < -50 && !full) {
       sheet.classList.remove('is-dragging');
       sheet.style.transform = '';
       sheet.classList.add('is-full');
       return;
     }
     const tall = sheet.getBoundingClientRect().height;
-    if (full && sheet.dataset.fullOnly !== 'true' && !sheet.classList.contains('as-sheet') && dy > 80 && dy < innerHeight * 0.35 && !flick) {
+    if (full && sheet.dataset.fullOnly !== 'true' && dy > 80 && dy < innerHeight * 0.35 && !flick) {
       sheet.classList.remove('is-dragging', 'is-full');
       sheet.style.transform = '';
       return;
@@ -2330,7 +2584,7 @@
   function swipePage(step) {
     const view = document.querySelector('.view:not([hidden])');
     const typing = document.activeElement && document.activeElement.matches('input, textarea');
-    if (!view || typing || document.body.classList.contains('log-sheet')) return;
+    if (!view || typing) return;
     if (hasUnsavedTyping(view)) { warn('Save or clear what you typed before swiping away'); return; }
     if (view.dataset.view === 'settings') {
       if (step < 0) closeSettings();
@@ -2358,7 +2612,7 @@
     if (!g.decided) {
       if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
       g.decided = true;
-      const up = !g.lift && !g.sheet.classList.contains('is-full') && -dy > Math.abs(dx);
+      const up = !g.sheet.classList.contains('is-full') && -dy > Math.abs(dx);
       g.drag = g.atTop && (dy > Math.abs(dx) || up);
       g.base = g.sheet.getBoundingClientRect().height;
       if (g.drag) g.sheet.classList.add('is-dragging');
@@ -2375,7 +2629,6 @@
     if (!close) return;
     setTimeout(() => {
       if (sheet.matches('dialog')) { sheet.close(); sheet.style.transform = ''; }
-      else if (sheet.classList.contains('as-sheet')) closeOpenLogSheet();
       else if (!modalRoot().hidden) closeModal();
     }, 200);
   }
@@ -2502,15 +2755,10 @@
       // A sheet is the modal sheet or the plate calculator, which opens above everything.
       const modal = el.closest('#modalSheet, dialog[open]');
       if (!modal && !modalRoot().hidden) return;
-      // An open Workout or Body entry is a sheet over its list: pulled down from its top, it closes.
-      const logSheet = !modal && !el.closest('.session-bar') ? el.closest('.as-sheet') : null;
-      const lift = !!logSheet;
-      const sheet = modal || logSheet;
       const t = ev.touches[0];
-      gesture = { x: t.clientX, y: t.clientY, at: ev.timeStamp, el, sheet, lift, atTop: !!sheet && sheetScroller(el, sheet).scrollTop <= 0, decided: false, drag: false, dy: 0 };
+      gesture = { x: t.clientX, y: t.clientY, at: ev.timeStamp, el, sheet: modal, atTop: !!modal && sheetScroller(el, modal).scrollTop <= 0, decided: false, drag: false, dy: 0 };
     }, { passive: true });
     modalRoot().addEventListener('touchmove', onSheetTouchMove, { passive: false });
-    byId('app').addEventListener('touchmove', onSheetTouchMove, { passive: false });
     document.addEventListener('touchend', (ev) => {
       const s = gesture;
       gesture = null;
@@ -2523,10 +2771,9 @@
         sheetDragEnd(s.sheet, s.dy, s.dy > 48 && s.dy / ms > 0.5);
         return;
       }
-      if (s.lift) return;
       const sideways = Math.abs(dx) >= SWIPE_MIN && Math.abs(dx) > Math.abs(dy) * 1.5 && ms < 700;
       if (!sideways || s.x < SWIPE_EDGE || s.x > window.innerWidth - SWIPE_EDGE) return;
-      if (s.el.closest('.chart-box, .bmi-bar') || scrollsSideways(s.el, s.sheet || document.body)) return;
+      if (s.el.closest('.chart-box, .bmi-bar, .goal-read') || scrollsSideways(s.el, s.sheet || document.body)) return;
       if (s.sheet) {
         const back = dx > 0 && s.sheet.querySelector('.modal-back-link');
         if (back) back.click();
@@ -3563,7 +3810,8 @@
           ${goal ? `<div class="ex-card-goal">/ ${goalLabelForExercise(ex, metric).replace('Goal ', '')}</div>` : ''}
         </div>
         ${goal ? `
-          <div class="meter"><div class="meter-fill ${achieved ? 'is-complete' : ''}" style="--fill:${fillPct}%"></div></div>
+          ${ex.kind === 'weight' && !metric ? `<div class="meter goal-read"${liftMeterRead(ex)}><div class="meter-fill ${achieved ? 'is-complete' : ''}" style="--fill:${fillPct}%"></div>${GOAL_READ_PARTS}</div>`
+            : `<div class="meter"><div class="meter-fill ${achieved ? 'is-complete' : ''}" style="--fill:${fillPct}%"></div></div>`}
           ${achieved ? '<div class="ex-card-foot"><span class="ex-card-pct is-complete">✓ Goal reached</span></div>' : ''}` : ''}
       </div>`;
   }
@@ -3584,7 +3832,7 @@
   function strengthStandardsDetailHtml(ex) {
     const info = strengthLevelInfo(ex);
     if (!info) return '';
-    const head = '<div class="section-head"><div class="setting-row-label"><span class="setting-icon">'+STATIC_ICONS.trophy+'</span><h2>Strength level</h2></div></div>';
+    const head = `<div class="section-head"><div class="setting-row-label"><span class="setting-icon">${STATIC_ICONS.trophy}</span><h2>Strength level</h2></div>${calcBtnHtml('strength', ` data-calc-lift="${exStandardKey(ex) || ''}"`)}</div>`;
     if (info.missing === 'bodyweight') return `<div class="card">${head}<p class="muted-text">Log your body weight to see your strength level.</p></div>`;
     if (info.missing === 'sex') return `<div class="card">${head}<p class="muted-text">Set your sex in Settings > Profile &amp; units to see your strength level.</p></div>`;
     const logged = entriesFor(ex.id).length > 0;
@@ -3641,7 +3889,7 @@
   function runStandardsDetailHtml(ex) {
     const info = runLevelInfo(ex);
     if (!info) return '';
-    const head = '<div class="section-head"><div class="setting-row-label"><span class="setting-icon">'+STATIC_ICONS.trophy+'</span><h2>Running level</h2></div></div>';
+    const head = `<div class="section-head"><div class="setting-row-label"><span class="setting-icon">${STATIC_ICONS.trophy}</span><h2>Running level</h2></div>${calcBtnHtml('running')}</div>`;
     if (info.needsSex) return `<div class="card">${head}<p class="muted-text">Set your sex in Settings > Profile &amp; units to see your running level.</p></div>`;
     if (!info.hasRuns) return '';
     if (!info.best) return `<div class="card">${head}<p class="muted-text">Log a run of 1 mile to a marathon with a time to see your running level.</p></div>`;
@@ -3667,11 +3915,11 @@
   // with a colored dot and range per category. The current one gets `.is-selected`.
   function bmiDetailHtml() {
     if (!state.profile.heightCm) {
-      return `<div class="card"><div class="section-head"><h2>BMI</h2></div><p class="muted-text">Set your height in Settings > Profile &amp; units to see your BMI.</p></div>`;
+      return `<div class="card"><div class="section-head"><h2>BMI</h2>${calcBtnHtml('bmi')}</div><p class="muted-text">Set your height in Settings > Profile &amp; units to see your BMI.</p></div>`;
     }
     const insights = weightInsights();
     if (!insights || !insights.bmi) {
-      return `<div class="card"><div class="section-head"><h2>BMI</h2></div><p class="muted-text">Log your body weight to see your BMI.</p></div>`;
+      return `<div class="card"><div class="section-head"><h2>BMI</h2>${calcBtnHtml('bmi')}</div><p class="muted-text">Log your body weight to see your BMI.</p></div>`;
     }
     const { value } = insights.bmi;
     return `
@@ -4517,11 +4765,17 @@
     if (state.settings.coach === false || state.settings.coachLater === todayISO()) return null;
     const today = todayISO();
     if (state.settings.trackWorkout && coached('showSuggestions')) {
+      // The lifts take turns: the one left longest goes next (one never done counts as longest),
+      // from the starred lifts when there are any.
       const lifts = trainingExercises().filter((ex) => showPlan(ex) && !entriesFor(ex.id).some((e) => e.date === today));
-      const ex = lifts.find(isFavoriteExercise) || lifts[0];
+      const pool = lifts.some(isFavoriteExercise) ? lifts.filter(isFavoriteExercise) : lifts;
+      const lastDone = (ex) => entriesFor(ex.id).reduce((d, e) => (e.date > d ? e.date : d), '');
+      const ex = pool.slice().sort((a, b) => lastDone(a).localeCompare(lastDone(b)))[0];
       if (ex) {
         const tip = liftTip(ex);
-        if (tip.headline) return { key: 'lift', big: `${escapeHtml(ex.name)} ${escapeHtml(tip.headline)}`, say: escapeHtml(tip.detail || 'Your next session, worked out from the last one.'), act: 'Start', run: () => openLogFor(ex.id) };
+        const last = lastDone(ex);
+        const why = last ? ` Next in turn: last done ${relDay(last)}.` : '';
+        if (tip.headline) return { key: 'lift', big: `${escapeHtml(ex.name)} ${escapeHtml(tip.headline)}`, say: escapeHtml((tip.detail || 'Your next session, worked out from the last one.') + why), act: 'Start', run: () => openLogFor(ex.id) };
       }
     }
     const goal = state.water.goalMl;
@@ -4655,13 +4909,87 @@
       <button type="button" class="cc-goal${g.met ? ' is-complete' : ''}" data-goal-i="${i}">
         <span class="cc-goal-line"><span class="cc-goal-name">${escapeHtml(g.name)}</span>
           ${g.met ? '<span class="tag tag-good">Goal met</span>' : `<span class="cc-goal-value">${g.cur}<span class="muted-text"> ${g.arrow ? '→' : '/'} ${g.goal}</span></span>`}</span>
-        ${(g.type === 'lift' && liftLadderHtml(g)) || `<span class="meter meter-sm"><span class="meter-fill${g.met ? ' is-complete' : ''}" style="--fill:${Math.min(100, g.pct || 0)}%"></span></span>`}
+        ${(g.type === 'lift' && liftLadderHtml(g)) || `<span class="meter meter-sm${g.type === 'lift' && g.ex.kind === 'weight' ? ' goal-read' : ''}"${g.type === 'lift' && g.ex.kind === 'weight' ? liftMeterRead(g.ex, true) : ''}><span class="meter-fill${g.met ? ' is-complete' : ''}" style="--fill:${Math.min(100, g.pct || 0)}%"></span>${g.type === 'lift' && g.ex.kind === 'weight' ? GOAL_READ_PARTS : ''}</span>`}
       </button>`).join('')}</div>`;
   }
 
   // A lift goal drawn on its strength levels: six bands from Untrained to Elite for your sex
   // and body weight, a dot at your best estimated 1RM and a dashed line at the goal. Null
   // when the lift has no 1RM table or Profile lacks sex or weight; the plain bar shows then.
+  /* Workout goals to read along, like the BMI bar: press and slide on a lift goal's bar, or focus
+     it and use the arrow keys, to read any weight on it: its level, what it is in body weights,
+     and how far it is from your best and your goal. It snaps to your best, your goal and each
+     level. */
+  const GOAL_READ_PARTS = '<span class="chart-tip" hidden></span><span class="read-hair" hidden></span>';
+  // Inside a goal row's button the bar stays out of the tab order; the row already reads its numbers.
+  const goalReadAttrs = ({ lo, hi, now, nowLabel, goal, cuts, name, inRow }) => (inRow ? ' aria-hidden="true"' : ` tabindex="0" role="img" aria-label="${escapeHtml(name)} goal. Press and slide along the bar, or use the arrow keys, to read any weight."`)
+    + ` data-read-lo="${lo}" data-read-hi="${hi}" data-read-now="${now ?? ''}" data-read-now-label="${nowLabel}" data-read-goal="${goal ?? ''}"${cuts ? ` data-read-cuts="${cuts.join(',')}"` : ''}`;
+  function liftMeterRead(ex, inRow = false) {
+    const goal = Number(ex.goal) || 0;
+    if (!goal) return '';
+    const { best } = progressPct(ex);
+    const oneRM = ex.goalMode === 'standard';
+    return goalReadAttrs({ lo: 0, hi: Math.max(goal, best || 0), now: best || null, nowLabel: oneRM ? 'Your est. 1RM' : 'Your best', goal, name: ex.name, inRow });
+  }
+  let goalRead = null;
+  function goalReadout(el, raw, snap = true) {
+    const d = el.dataset;
+    const lo = Number(d.readLo), hi = Number(d.readHi);
+    const now = d.readNow === '' ? null : Number(d.readNow), goal = d.readGoal === '' ? null : Number(d.readGoal);
+    const cuts = d.readCuts ? d.readCuts.split(',').map(Number) : [];
+    const marks = [...(now != null ? [[now, d.readNowLabel]] : []), ...(goal ? [[goal, 'Your goal']] : []), ...cuts.map((c, i) => [c, `${S.TIER_LABELS[i + 1]} starts`])];
+    const tol = (hi - lo) * (snap ? 0.03 : 0.001);
+    const near = marks.filter(([v]) => Math.abs(v - raw) <= tol).sort((a, b) => Math.abs(a[0] - raw) - Math.abs(b[0] - raw))[0];
+    const v = Math.min(hi, Math.max(lo, near ? near[0] : Units.displayToLb(Math.round(Units.lbToDisplay(raw)))));
+    goalRead = { el, v };
+    const bw = currentBodyWeightLb();
+    const rows = [];
+    if (cuts.length && !(near && /starts$/.test(near[1]))) rows.push([S.TIER_LABELS[S.tierIndex(v, cuts)], 'level']);
+    if (bw) rows.push([`${round(v / bw, 2)}×`, 'body weight']);
+    if (now != null && near?.[1] !== d.readNowLabel) { const diff = v - now; rows.push([Math.abs(diff) < 0.5 ? 'Same' : `${diff > 0 ? '+' : '−'}${fmtWeight(Math.round(Math.abs(diff)))}`, d.readNowLabel === 'Your best' ? 'from your best' : 'from your est. 1RM']); }
+    if (goal && near?.[1] !== 'Your goal') rows.push([fmtWeight(Math.round(Math.abs(goal - v))), v < goal ? 'to your goal' : 'past your goal']);
+    const tip = el.querySelector('.chart-tip');
+    tip.innerHTML = `<b>${escapeHtml(`${fmtWeight(Math.round(v))}${near ? ' · ' + near[1] : ''}`)}</b>${rows.map(([a, b]) => `<span class="tip-row"><span class="tip-v">${a}</span> <span class="tip-n">${b}</span></span>`).join('')}`;
+    tip.hidden = false;
+    const x = ((v - lo) / (hi - lo || 1)) * el.clientWidth;
+    const hair = el.querySelector('.read-hair');
+    hair.hidden = false;
+    hair.style.left = `${x}px`;
+    tip.style.left = `${Math.max(0, Math.min(el.clientWidth - tip.offsetWidth, x - tip.offsetWidth / 2))}px`;
+  }
+  function goalReadHide() {
+    if (!goalRead) return;
+    goalRead.el.querySelector('.chart-tip').hidden = true;
+    goalRead.el.querySelector('.read-hair').hidden = true;
+    goalRead = null;
+  }
+  function wireGoalReads() {
+    const valueAt = (el, clientX) => { const r = el.getBoundingClientRect(); return Number(el.dataset.readLo) + ((clientX - r.left) / r.width) * (Number(el.dataset.readHi) - Number(el.dataset.readLo)); };
+    let down = false;
+    document.addEventListener('pointerdown', (e) => { const el = e.target.closest('.goal-read'); if (!el) return; down = true; goalReadout(el, valueAt(el, e.clientX)); });
+    document.addEventListener('pointermove', (e) => {
+      const el = e.target.closest('.goal-read');
+      if (el && (down || e.pointerType === 'mouse')) goalReadout(el, valueAt(el, e.clientX));
+      else if (!el && e.pointerType === 'mouse' && !down) goalReadHide();
+    });
+    const up = (e) => { down = false; if (e.pointerType !== 'mouse') goalReadHide(); };
+    document.addEventListener('pointerup', up);
+    document.addEventListener('pointercancel', up);
+    // Reading the bar does not open the goal it sits in.
+    document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('.goal-read')) { e.preventDefault(); e.stopPropagation(); } }, true);
+    document.addEventListener('focusout', (e) => { if (e.target.closest && e.target.closest('.goal-read')) goalReadHide(); });
+    document.addEventListener('keydown', (e) => {
+      const el = e.target.closest && e.target.closest('.goal-read');
+      if (!el) return;
+      if (e.key === 'Escape' && goalRead) { e.stopImmediatePropagation(); goalReadHide(); return; }
+      const dir = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+      if (!dir) return;
+      e.preventDefault();
+      const from = goalRead?.el === el ? goalRead.v : Number(el.dataset.readNow || el.dataset.readGoal || el.dataset.readLo);
+      goalReadout(el, from + dir * Units.displayToLb(Units.weightUnitLabel() === 'kg' ? 1 : 5), false);
+    });
+  }
+
   function liftLadderHtml(g) {
     if (!coached('showStrengthLevel') || g.ex.kind !== 'weight') return null;
     const info = strengthLevelInfo(g.ex);
@@ -4682,7 +5010,7 @@
     const tier = r.tier,
       next = cuts[tier];
     const note = `${S.TIER_LABELS[tier]} · est. 1RM ${fmtWeight(Math.round(r.value))}${next != null ? ` · ${fmtWeight(Math.ceil(next - r.value))} to ${S.TIER_LABELS[tier + 1]}` : ''}`;
-    return `<span class="ladder" aria-hidden="true">${bands}${goal ? `<span class="ladder-goal" style="left:${at(goal)}%"></span>` : ''}<span class="ladder-now" style="left:${at(r.value)}%"></span></span>
+    return `<span class="ladder goal-read"${goalReadAttrs({ lo, hi, now: r.value, nowLabel: 'Your est. 1RM', goal, cuts, name: g.ex.name, inRow: true })}>${bands}${goal ? `<span class="ladder-goal" style="left:${at(goal)}%"></span>` : ''}<span class="ladder-now" style="left:${at(r.value)}%"></span>${GOAL_READ_PARTS}</span>
       <span class="ladder-ticks" aria-hidden="true">${ticks}</span><span class="ladder-note">${note}</span>`;
   }
 
@@ -5811,7 +6139,7 @@
     document.addEventListener('keydown', (e) => {
       const bar = e.target.closest && e.target.closest('.bmi-bar');
       if (!bar) return;
-      if (e.key === 'Escape' && bmiRead.bar) { e.stopPropagation(); bmiHide(); return; }
+      if (e.key === 'Escape' && bmiRead.bar) { e.stopImmediatePropagation(); bmiHide(); return; }
       const step = { ArrowLeft: -0.1, ArrowRight: 0.1 }[e.key];
       if (!step) return;
       e.preventDefault();
@@ -5846,11 +6174,11 @@
     const adult = !(state.profile.age != null && state.profile.age < 20);
     const history = bmi ? bmiHistory() : null;
     if (!bmi)
-      return `<div class="card bmi-card"><div class="bmi-title">BMI</div><p class="muted-text">${state.profile.heightCm ? 'Log your weight to see your BMI.' : 'Your height is needed for BMI. <button type="button" class="link-btn" data-open-profile>Add your height</button>'}</p></div>`;
+      return `<div class="card bmi-card"><div class="bmi-head"><div class="bmi-title">BMI</div>${calcBtnHtml('bmi')}</div><p class="muted-text">${state.profile.heightCm ? 'Log your weight to see your BMI.' : 'Your height is needed for BMI. <button type="button" class="link-btn" data-open-profile>Add your height</button>'}</p></div>`;
     const since = history ? new Date(history.startDate + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : '';
     return `<div class="card bmi-card">
       <div class="bmi-head"><div><div class="bmi-title">BMI</div><div class="cc-sub">At ${heightText()}</div></div>
-        <div class="bmi-now"><b>${bmi.value}</b>${adult ? `<span class="${BMI_CATEGORY_CLASS[bmi.category]}">${bmi.category}</span>` : ''}</div></div>
+        <div class="bmi-now"><b>${bmi.value}</b>${adult ? `<span class="${BMI_CATEGORY_CLASS[bmi.category]}">${bmi.category}</span>` : ''}</div>${calcBtnHtml('bmi')}</div>
       ${bmiBarHtml(bmi.value, adult, history)}
       <div class="bmi-key"><span><i class="bmi-key-now"></i>Today</span>${history && history.max - history.min >= 0.1 ? `<span><i class="bmi-key-range"></i>Your range ${round(history.min, 1)}–${round(history.max, 1)} since ${since}</span>` : ''}</div>
       ${adult ? bmiRangesHtml(bmi.category) : '<p class="muted-text">Adult ranges start at age 20.</p>'}
@@ -6542,7 +6870,10 @@
   function refreshFScroll(chipsEl) {
     const wrap = chipsEl.closest('.f-scroll');
     if (!wrap) return;
-    const update = () => wrap.classList.toggle('at-end', chipsEl.scrollLeft + chipsEl.clientWidth >= chipsEl.scrollWidth - 4);
+    const update = () => {
+      wrap.classList.toggle('at-start', chipsEl.scrollLeft <= 4);
+      wrap.classList.toggle('at-end', chipsEl.scrollLeft + chipsEl.clientWidth >= chipsEl.scrollWidth - 4);
+    };
     update();
     requestAnimationFrame(update);
   }
@@ -6552,6 +6883,7 @@
   window.addEventListener('resize', () => {
     fScrollEls.forEach((el) => { if (el.isConnected) refreshFScroll(el); else fScrollEls.delete(el); });
   });
+  document.addEventListener('scroll', (e) => { if (e.target.matches?.('.f-scroll > .f-chips')) refreshFScroll(e.target); }, { capture: true, passive: true });
   function wireFScroll(chipsEl) {
     const wrap = chipsEl.closest('.f-scroll');
     if (!wrap) return;
@@ -7583,11 +7915,14 @@
     const formShown = on && !!ex && !logEx.pickerOpen;
     const form = document.getElementById('logForm');
     document.getElementById('logExercisePicker').hidden = !pickerShown;
-    if (formShown) showLogSheet(form);
-    else { form.hidden = true; form.classList.remove('as-sheet', 'is-full'); }
+    // The entry opens only where it can be seen: on Log, not while Log is out of sight.
+    if (formShown) { if (!byId('view-log').hidden) showLogPage(form); }
+    else if (logPage === form) dropLogPage();
+    else form.hidden = true;
     // From the list, the way back to a lift only shows while it has sets waiting to be saved.
     const unsaved = !!ex && (!!pendingSession(ex.id) || !!setDrafts.get(ex.id)?.rows?.some((r) => r.edited && (r.reps || r.weight != null || r.addedWeight != null)));
-    document.getElementById('logSwitchCard').hidden = !(on && ex) || formShown || !unsaved;
+    // The way back to an exercise in progress is its row on the bottom bar.
+    document.getElementById('logSwitchCard').hidden = true;
     if (on) renderLogGlance();
     if (pickerShown) renderLogExercisePicker();
     if (formShown) renderLogExerciseHead();
@@ -8119,12 +8454,81 @@
   }
   function dropDraft(id) {
     setDrafts.delete(id);
+    queueMicrotask(renderActiveStack);
     writeDrafts();
   }
+  /* Active exercises
+     An exercise with sets typed in and not saved stays in progress, up to three at once, until it
+     is saved or cancelled. They stack on top of the bottom bar, newest at the bottom, each a tap
+     from where it was left. */
+  const ACTIVE_MAX = 3;
+  let activeSeen = [];
+  function activeLifts() {
+    const ids = new Set();
+    setDrafts.forEach((d, id) => { if (typedRows(d) || d.rows?.some((r) => r.done)) ids.add(id); });
+    (state.pendingLifts || []).forEach((p) => ids.add(p.exerciseId));
+    const rank = (id) => (activeSeen.includes(id) ? activeSeen.indexOf(id) : activeSeen.length);
+    return [...ids].filter((id) => { const ex = exerciseById(id); return ex && !ex.archived; }).sort((a, b) => rank(a) - rank(b));
+  }
+  const seenActive = (id) => { activeSeen = [id, ...activeSeen.filter((x) => x !== id)]; renderActiveStack(); };
+  function activeProgress(id) {
+    const pending = pendingSession(id);
+    const entry = pending && state.entries.find((e) => e.id === pending.entryId);
+    const saved = entry ? entry.sets.filter((x) => !x.warmup).length : 0;
+    const rows = (setDrafts.get(id)?.rows || pending?.rows || []).filter((r) => !r.warmup);
+    const total = saved + rows.length;
+    return total ? `${saved + rows.filter((r) => r.done).length} of ${plural(total, 'set')}` : 'In progress';
+  }
+  function renderActiveStack() {
+    const host = byId('activeStack');
+    const ids = activeLifts();
+    host.hidden = !ids.length;
+    document.body.classList.toggle('has-active', ids.length > 0);
+    host.innerHTML = ids.slice().reverse().map((id) => {
+      const ex = exerciseById(id);
+      return `<div class="active-row"><button type="button" class="active-open" data-active="${id}">${exerciseIconHtml(ex)}<span class="active-name">${exerciseLabelHtml(ex)}</span><span class="active-sets">${activeProgress(id)}</span>${CHEVRON_RIGHT_SVG}</button>
+        <button type="button" class="active-x" data-active-cancel="${id}" aria-label="Cancel ${escapeHtml(ex.name)}">${CLOSE_ICON_SVG}</button></div>`;
+    }).join('');
+    document.documentElement.style.setProperty('--active-h', `${host.hidden ? 0 : host.offsetHeight}px`);
+  }
+  function cancelActive(id) {
+    const ex = exerciseById(id);
+    const pending = pendingSession(id);
+    confirmDialog(`Cancel ${ex.name}?`, pending ? 'Its unsaved sets are discarded. The sets you already saved stay.' : 'Its unsaved sets are discarded.', 'Discard sets', () => {
+      if (pending) {
+        const prior = state.pendingLifts;
+        state.pendingLifts = prior.filter((p) => p.exerciseId !== id);
+        if (!save()) { state.pendingLifts = prior; return; }
+      }
+      const host = byId('logDynamicFields');
+      if (host.dataset.exercise === id) resetSession(ex, host);
+      else dropDraft(id);
+      activeSeen = activeSeen.filter((x) => x !== id);
+      renderActiveStack();
+      renderLogView();
+    }, { danger: true });
+  }
+  // A fourth exercise needs room: the oldest of the three can be put away first.
+  function roomForActive(id, go) {
+    const ids = activeLifts();
+    if (!focusedSets(exerciseById(id)) || ids.includes(id) || ids.length < ACTIVE_MAX) return true;
+    const oldest = exerciseById(ids[ids.length - 1]);
+    confirmDialog('Three exercises in progress', `Save or cancel one to start another, or put away the oldest, ${oldest.name}. Its unsaved sets are discarded.`, `Put away ${oldest.name}`, () => {
+      const host = byId('logDynamicFields');
+      if (host.dataset.exercise === oldest.id) resetSession(oldest, host);
+      else dropDraft(oldest.id);
+      const p = state.pendingLifts || [];
+      if (p.some((x) => x.exerciseId === oldest.id)) { state.pendingLifts = p.filter((x) => x.exerciseId !== oldest.id); save(); }
+      renderActiveStack();
+      go();
+    }, { danger: true, closeSheet: false });
+    return false;
+  }
+
   function restoreDrafts() {
     let kept = null;
     try { kept = JSON.parse(localStorage.getItem(DRAFTS_KEY)); } catch (e) { return; }
-    if (!kept || typeof kept.drafts !== 'object' || !/^\d{4}-\d{2}-\d{2}$/.test(kept.at) || dayGap(kept.at, todayISO()) > 2) return;
+    if (!kept || typeof kept.drafts !== 'object') return;
     let first = null;
     Object.entries(kept.drafts).forEach(([id, d]) => {
       const ex = exerciseById(id);
@@ -8585,16 +8989,8 @@
     document.getElementById('logAllOffHint').hidden = !allOff;
     // Which of the workout pieces (picker / form / switch row) show is decided in syncLogWorkoutUI().
     if (allOff || logCategory !== 'workout') {
-      const form = document.getElementById('logForm');
-      form.hidden = true;
-      form.classList.remove('as-sheet', 'is-full');
       document.getElementById('logExercisePicker').hidden = true;
       document.getElementById('logSwitchCard').hidden = true;
-    }
-    if (allOff || logCategory !== 'measurements') {
-      const body = document.getElementById('logMeasurementForm');
-      body.hidden = true;
-      body.classList.remove('as-sheet', 'is-full');
     }
     document.getElementById('logTrackerChipsWrap').hidden = allOff || logCategory !== 'measurements' || activeTrackers().length === 0;
     document.getElementById('logWaterPanel').hidden = allOff || logCategory !== 'water';
@@ -11334,7 +11730,7 @@
     trackWaterSwitch: 'trackWater', trackFoodSwitch: 'trackFood', trackHabitsSwitch: 'trackHabits', trackCardioSwitch: 'trackCardio',
     showWeightInsightsSwitch: 'showWeightInsights', showStrengthLevelSwitch: 'showStrengthLevel',
     showPaceLevelSwitch: 'showPaceLevel', showSleepInsightsSwitch: 'showSleepInsights',
-    showMacroGuidanceSwitch: 'showMacroGuidance', showRpeSwitch: 'showRpe', simpleLiftFormSwitch: 'simpleLiftForm',
+    showMacroGuidanceSwitch: 'showMacroGuidance',
     showSuggestionsSwitch: 'showSuggestions', showMuscleSetsSwitch: 'showMuscleSets', showRecoverySwitch: 'showRecovery', dailyWorkoutGoalSwitch: 'dailyWorkoutGoal', workoutGoalWeeklySwitch: 'workoutGoalWeekly',
     showChartTablesSwitch: 'showChartTables', coachSwitch: 'coach',
   };
@@ -11343,8 +11739,16 @@
     homeChecklistSwitch: 'checklist', homeTrainingSwitch: 'training', homeNutritionSwitch: 'nutrition',
     homeMiniSwitch: 'mini', homeGoalsSwitch: 'goals',
   };
+  // How sets are rated: RPE numbers, Easy / Good / Hard (written as RPE 6, 7 or 9), or not at all.
+  const rateSets = () => (!state.settings.showRpe ? 'off' : state.settings.simpleLiftForm ? 'feel' : 'rpe');
+  function setRateSets(v) {
+    state.settings.showRpe = v !== 'off';
+    state.settings.simpleLiftForm = v === 'feel';
+    state.settings.simpleLiftFormKeep = true;
+  }
   function syncSwitches() {
     Object.entries(settingSwitches).forEach(([id, key]) => document.getElementById(id).setAttribute('aria-checked', String(state.settings[key])));
+    document.querySelectorAll('#rateSets [data-rate]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.rate === rateSets())));
     Object.entries(homeSwitches).forEach(([id, key]) => document.getElementById(id).setAttribute('aria-checked', String(homeSectionOn(key))));
   }
 
@@ -11362,6 +11766,7 @@
       ['profile','person','Profile & units','']]],
     ['Data & help',[
       ['backup','download','Backup & restore','Export, import or erase data'],
+      ['calc','calculator','Calculators','BMI, strength, 1RM, running, water, calories, plates'],
       ['info','gauge','About the numbers','Formulas and references']]]
   ];
   const byId = (id) => document.getElementById(id);
@@ -11397,7 +11802,7 @@
     const s = state.settings;
     const w = workoutWeeks();
     byId('subtitle-week').textContent = plural(w.goal, 'day') + ' a week · ' + weekSources[workoutSource()];
-    byId('subtitle-lifting').textContent = !s.trackWorkout ? 'Off' : 'RPE ' + (s.showRpe ? 'on' : 'off') + (s.simpleLiftForm ? ' · Easy, Good or Hard' : '');
+    byId('subtitle-lifting').textContent = !s.trackWorkout ? 'Off' : { rpe: 'Sets rated by RPE', feel: 'Sets rated Easy, Good or Hard', off: 'Sets not rated' }[rateSets()];
     byId('subtitle-profile').textContent = [s.weightUnit, s.distanceUnit, s.lengthUnit, Units.volumeUnitLabel()].join(', ');
     // Settings for an area that is off stay out of the way; Tracking areas turns it on.
     const link = (id) => document.querySelector(`#view-settings .pref-link[data-pref="${id}"]`);
@@ -11436,6 +11841,10 @@
         link.innerHTML = `<span class="setting-icon">${STATIC_ICONS[icon] || itemIconSvg(icon)}</span><span>${escapeHtml(title)}<small id="subtitle-${id}">${sub}</small></span>${CHEVRON_RIGHT_SVG}`;
         links.append(link);
         link.setAttribute('aria-haspopup', 'dialog');
+        if (id === 'calc') {
+          link.dataset.calc = 'bmi';
+          continue;
+        }
         if (id === 'info') {
           byId('aboutNumbersBtn').removeAttribute('id');
           link.id = 'aboutNumbersBtn';
@@ -11455,9 +11864,9 @@
       const group = document.createElement('div');
       group.className = 'card card-list';
       parts[id].append(group);
-      ids.forEach((key) => group.append(byId(key + 'Switch').closest('.setting-row')));
+      ids.forEach((key) => group.append((byId(key + 'Switch') || byId(key)).closest('.setting-row')));
     }
-    relocate('lifting', ['trackWorkout', 'showRpe', 'simpleLiftForm']);
+    relocate('lifting', ['trackWorkout', 'rateSets']);
     relocate('cardio', ['trackCardio']);
     relocate('areas', ['trackHabits', 'dailyWorkoutGoal', 'workoutGoalWeekly', 'trackMeasurements', 'trackWater', 'trackFood']);
     parts.areas.insertAdjacentHTML('beforeend', '<h3 class="areas-add-head">Add more</h3><div class="card card-list" id="areasAddList"></div>');
@@ -11620,8 +12029,7 @@
       .forEach((el) => el.setAttribute('aria-checked', byId(el.dataset.mirror).getAttribute('aria-checked')));
     document.querySelectorAll('.pref-page [data-sub-of]').forEach((row) => {
       row.hidden = !state.settings[row.dataset.subOf] || (row.dataset.needs === 'sleep' && !activeTrackers().some((t) => t.kind === 'sleep'))
-        || (row.dataset.needs === 'workoutGoal' && !state.settings.dailyWorkoutGoal)
-        || (row.dataset.needs === 'simpleLift' && !state.settings.simpleLiftForm && !state.settings.simpleLiftFormKeep);
+        || (row.dataset.needs === 'workoutGoal' && !state.settings.dailyWorkoutGoal);
     });
     // Coach's own switches show while Coach is on, under the areas in use.
     const coachOn = state.settings.coach !== false;
@@ -12349,6 +12757,8 @@
   }
   const goalInputHtml = (attr, label, unit, value, aria) => `<label class="field"><span class="field-label">${label}</span>
     <div class="input-unit"><input type="number" step="any" min="0" inputmode="decimal" ${attr} value="${escapeHtml(value)}" aria-label="${escapeHtml(aria)}" /><span class="u">${unit}</span></div></label>`;
+  // How sets are rated, asked with experience: new lifters start on Easy / Good / Hard.
+  const setupRate = (a) => a.rateSets || (a.experience === 'new' ? 'feel' : 'rpe');
   const setupSegHtml = (attr, label, options, current, extra = '') => `<div class="segmented segmented-fill${extra}" ${attr} role="radiogroup" aria-label="${label}">
     ${options.map(([v, l]) => `<button type="button" data-choice="${v}" role="radio" aria-checked="${current === v}">${l}</button>`).join('')}</div>`;
 
@@ -12418,6 +12828,9 @@
         <div class="setup-card-head"><span class="setup-card-title">${itemIconHtml('trophy', true)}<span class="lbl">Your experience</span></span></div>
         ${setupSegHtml('data-lift-level', 'Lifting experience', LIFT_LEVELS, LIFT_LEVELS[liftLevel()][0])}
         <div class="why">${uiIconInfo()}<span>${LIFT_LEVEL_HINTS[liftLevel()]}</span></div>
+        <span class="field-label setup-rate-label">Rate each set by</span>
+        ${setupSegHtml('data-rate-sets', 'Rate each set by', [['feel', 'Easy, Good, Hard'], ['rpe', 'RPE 1–10']], setupRate(a))}
+        <div class="why">${uiIconInfo()}<span>${setupRate(a) === 'rpe' ? 'RPE is effort out of 10: 8 means about two reps left.' : 'Pick how the last set felt. Easy, Good and Hard count as RPE 6, 7 and 9.'} You can change it in Settings.</span></div>
       </div>` : ''}
       <div class="card pad setup-card">
         <div class="setup-card-head"><span class="setup-card-title"><span class="item-icon item-icon-sm" aria-hidden="true">${STATIC_ICONS.calendar}</span><span class="lbl">Days a week</span></span></div>
@@ -12451,6 +12864,9 @@
       captureSetupStep(); a.experience = b.dataset.choice;
       Object.values(a.liftGoals).forEach((g) => { g.tier = EXPERIENCE_TIER[a.experience]; });
       renderSetupStepLifting();
+    }));
+    document.querySelectorAll('#setupContent [data-rate-sets] button').forEach((b) => b.addEventListener('click', () => {
+      captureSetupStep(); a.rateSets = b.dataset.choice; renderSetupStepLifting();
     }));
     document.querySelectorAll('#setupContent [data-lift-days] button').forEach((b) => b.addEventListener('click', () => {
       captureSetupStep(); a.workoutDays = b.dataset.choice; renderSetupStepLifting();
@@ -12830,7 +13246,7 @@
       set.trackWorkout = true;
       set.weekTarget = Number(a.workoutDays);
       set.workoutGoalWeekly = true;
-      set.simpleLiftForm = a.coach && a.experience === 'new';
+      set.simpleLiftForm = a.coach && setupRate(a) === 'feel';
       set.simpleLiftFormKeep = true;
       CATALOG.packs.filter((pk) => pk.id !== 'running').forEach((pk) => pack(pk.id));
     } else if (key === 'cardio') {
@@ -12971,6 +13387,7 @@
     if (state.profile.age) { a.age = String(state.profile.age); a.askedOn.age = 'profile'; }
     if (state.profile.sex) { a.sex = state.profile.sex; a.askedOn.sex = 'profile'; }
     a.experience = s.simpleLiftForm ? 'new' : 'some';
+    a.rateSets = s.showRpe && s.simpleLiftForm ? 'feel' : 'rpe';
     a.workoutDays = String(Math.min(5, Math.max(2, Number(s.weekTarget) || 3)));
     return a;
   }
@@ -13083,6 +13500,7 @@
   // and re-render it. Settings has no tab button (it opens from the header gear),
   // so no tab is highlighted for it.
   function switchTab(tab) {
+    if (tab !== 'log') dropLogPage();
     navOnSwitchTab(tab);
     if (tab !== 'log') pruneTrials(null);
     const shown = document.querySelector('.view:not([hidden])');
@@ -13146,6 +13564,7 @@
   // unit change, adding or archiving items). Cheap at this data size.
   function renderAll() {
     applyTheme();
+    renderActiveStack();
     renderDashboard();
     renderLogView();
     renderHistory();
@@ -13171,6 +13590,7 @@
   function wireEvents() {
     arrangeLists();
     wireBmiBars();
+    wireGoalReads();
     buildSettings();
     byId('multiMeasure').onclick = () => openBatch();
     byId('logTrackerSearch').addEventListener('input', renderLogTrackerList);
@@ -13199,6 +13619,9 @@
         ev.target.value = '';
         return;
       }
+      const id = ev.target.value;
+      if (!roomForActive(id, () => { ev.target.value = id; ev.target.dispatchEvent(new Event('change')); })) { ev.target.value = byId('logDynamicFields').dataset.exercise || ''; return; }
+      if (focusedSets(exerciseById(id))) seenActive(id);
       logEx.pickerOpen = false;
       logWorkoutBorrowed = isDailyEx(exerciseById(ev.target.value));
       showLogFields(document.getElementById('logDynamicFields'), exerciseById(ev.target.value));
@@ -13338,11 +13761,17 @@
         const area = AREAS.find((x) => x.setting === key);
         if (area) { if (state.settings[key]) turnAreaOff(area.key); else turnAreaOn(area.key); return; }
         state.settings[key] = !state.settings[key];
-        if (key === 'simpleLiftForm') state.settings.simpleLiftFormKeep = true;
         if (!save()) return;
         renderAll();
         if (key === 'coach' && state.settings.coach && coachNeeds().length) openCoachSheet(coachNeeds());
       });
+    });
+
+    byId('rateSets').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-rate]');
+      if (!b || b.dataset.rate === rateSets()) return;
+      setRateSets(b.dataset.rate);
+      if (save()) renderAll();
     });
 
     Object.entries(homeSwitches).forEach(([id, key]) => {
