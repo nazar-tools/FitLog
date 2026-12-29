@@ -1037,6 +1037,8 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; marg
 .modal-sheet.is-full { height: 100dvh; max-height: 100dvh; border-radius: 0; transition: transform 0.2s ease, height 0.2s ease; padding-top: calc(var(--sp-24) + var(--sp-8) + env(safe-area-inset-top)); }
 .modal-sheet.is-full .modal-handle { top: calc(var(--sp-8) + env(safe-area-inset-top)); }
 .title-with-icon { display: flex; align-items: center; gap: var(--sp-8); }
+.title-stack { display: flex; flex-direction: column; min-width: 0; }
+.title-stack small { font-size: var(--fs-sm); font-weight: 600; color: var(--text-secondary); }
 /* The title row's action icons (Edit, then close), so an item page offers Edit beside its
    title instead of a full-width button further down, without the two 44px buttons touching or
    wrapping. */
@@ -2309,10 +2311,6 @@ b.is-out { color: var(--critical); }
 .body-group .bmi-card { margin: 0; border: 0; border-top: 1px solid var(--gridline); border-radius: 0; background: none; box-shadow: none; padding: var(--sp-16) var(--sp-14); }
 .bmi-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-12); }
 .bmi-title { font-size: var(--fs-input); font-weight: 600; }
-.bmi-now { display: grid; justify-items: end; gap: var(--sp-6); }
-.bmi-now b { font-size: var(--fs-2xl); font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
-.bmi-now span { font-size: var(--fs-sm); font-weight: 600; }
-.bmi-now span { color: color-mix(in srgb, var(--bmi, var(--text-secondary)) 55%, var(--text-secondary)); }
 .bmi-bar { position: relative; padding-top: var(--sp-12); margin-top: var(--sp-4); }
 .bmi-bar { touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; cursor: crosshair; border-radius: var(--radius-sm); }
 .bmi-bar:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
@@ -2335,7 +2333,13 @@ b.is-out { color: var(--critical); }
 .bmi-key-now { width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 7px solid var(--text-primary); }
 .bmi-key-range { width: 18px; height: 3px; border-radius: 2px; background: var(--text-secondary); }
 .bmi-table { margin-top: var(--sp-4); }
-.bmi-table .standards-preview-row { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 0.9fr) minmax(0, 1.2fr); white-space: nowrap; gap: var(--sp-8); font-variant-numeric: tabular-nums; }
+/* Fixed number columns line up from row to row; the category name wraps on a narrow phone
+   instead of running into them. */
+.bmi-table .standards-preview-row { display: grid; grid-template-columns: minmax(0, 1fr) 4.2em 6em; white-space: nowrap; gap: var(--sp-6); font-variant-numeric: tabular-nums; }
+.bmi-table .standards-preview-row > span:first-child, .bmi-table .bmi-table-head > span { white-space: normal; overflow-wrap: normal; }
+@media (max-width: 360px) {
+  .standards-preview.bmi-table .standards-preview-row { padding-inline: var(--sp-8); font-size: var(--fs-xs); }
+}
 .bmi-table .standards-preview-row > span:not(:first-child) { text-align: right; }
 .bmi-table .bmi-table-head { font-size: var(--fs-xs); color: var(--muted); font-weight: 600; padding-block: var(--sp-6); }
 .bmi-table .standards-preview-row.is-selected { background: var(--surface-2); font-weight: 600; }
@@ -2408,9 +2412,16 @@ b.is-out { color: var(--critical); }
 @media (max-width: 359px) { .setup-view .segmented-fill button { flex: 1 1 auto; font-size: var(--fs-sm); padding-left: var(--sp-4); padding-right: var(--sp-4); } }
 
 /* Log > Workout: the whole exercise list under the user's own. */
-#logExList .cat-tier { padding: var(--sp-12) var(--sp-4) var(--sp-4); }
-#logExList .lib-more { display: inline-flex; align-items: center; gap: var(--sp-4); margin: var(--sp-8) var(--sp-4); }
-#logExList .lib-create { margin: var(--sp-12) var(--sp-4) var(--sp-4); }
+/* Section heads in the exercise list read like Manage's groups: a bold name and its count, in
+   line with the rows' text. */
+#logExList .cat-tier {
+  display: flex; align-items: baseline; gap: var(--sp-8); padding: var(--sp-14) var(--sp-16) var(--sp-8);
+  font-size: var(--fs-base); font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--text-primary);
+}
+#logExList .cat-tier .n { font-size: var(--fs-sm); font-weight: 400; color: var(--text-secondary); }
+#logExList .cat-tier:not(:first-child) { border-top: 1px solid var(--gridline); }
+#logExList .lib-more { display: inline-flex; align-items: center; gap: var(--sp-4); margin: var(--sp-8) var(--sp-16) var(--sp-12); }
+#logExList .lib-create { margin: var(--sp-12) var(--sp-16) var(--sp-16); }
 
 /* Lift screen: the exercise picture above the sets, small beside its muscles or large above them. */
 .lift-pic { display: flex; align-items: center; gap: var(--sp-12); margin: 0 0 var(--sp-12); padding: var(--sp-8); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-1); }
@@ -2562,10 +2573,13 @@ b.is-out { color: var(--critical); }
 .ask-actions .btn { flex: 1 1 0; min-height: 48px; }
 
 /* Calculator buttons beside worked-out numbers, and the Calculators sheet. */
-.calc-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; margin-left: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); color: var(--text-secondary); cursor: pointer; }
-.calc-btn .icon { width: 18px; height: 18px; }
+.calc-btn { flex: none; width: 32px; height: 32px; margin-left: auto; color: var(--text-secondary); }
+.calc-btn .icon { width: 16px; height: 16px; }
 .section-head:has(> .calc-btn) { display: flex; align-items: center; gap: var(--sp-8); }
-.bmi-head .calc-btn { margin-left: var(--sp-10); align-self: center; }
+.cc-goals-head:has(> .calc-btn) { align-items: center; }
+.cc-goals-met { margin-left: auto; }
+.cc-goals-met + .calc-btn { margin-left: var(--sp-8); }
+.calc-title { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); min-width: 0; }
 .calc-note { margin: 0; font-size: var(--fs-sm); }
 .calc-in { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-10); }
 .calc-in .field { min-width: 0; }
@@ -2573,12 +2587,15 @@ b.is-out { color: var(--critical); }
 .calc-in select, .calc-in input { width: 100%; }
 .calc-pair { display: flex; gap: var(--sp-6); }
 .calc-pair input { min-width: 0; }
-.calc-res { display: flex; flex-direction: column; gap: var(--sp-6); padding: var(--sp-14); border-radius: var(--radius-md); background: var(--surface-2); }
-.calc-label { font-size: var(--fs-sm); color: var(--text-secondary); }
-.calc-big { font-size: var(--fs-2xl); font-weight: 800; }
-.calc-line { font-size: var(--fs-sm); color: var(--text-secondary); }
-.calc-row { display: flex; justify-content: space-between; gap: var(--sp-12); color: var(--text-primary); }
-.calc-row b { font-variant-numeric: tabular-nums; }
+/* The answer card: label, number and what it means, then the chart and table as elsewhere. */
+.calc-res { display: flex; flex-direction: column; gap: var(--sp-12); padding: var(--sp-16); }
+.calc-res > .insight-line { margin: 0; }
+.calc-res .standards-preview { margin: 0; }
+.calc-head { display: flex; flex-direction: column; gap: var(--sp-2); }
+.calc-label { font-size: var(--fs-sm); font-weight: 600; color: var(--text-secondary); }
+.calc-now, .bmi-now { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--sp-8); }
+.calc-now b, .bmi-now b { font-size: var(--fs-2xl); font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.calc-now span, .bmi-now span { font-size: var(--fs-sm); font-weight: 600; color: color-mix(in srgb, var(--bmi, var(--text-secondary)) 55%, var(--text-secondary)); }
 
 /* A lift goal's bar can be read along (goalReadout in app.js). */
 .goal-read { position: relative; cursor: pointer; touch-action: pan-y; }
@@ -2588,3 +2605,8 @@ b.is-out { color: var(--critical); }
 .goal-read:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 .goal-read .chart-tip { top: -6px; }
 .read-hair { position: absolute; top: -6px; bottom: -6px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--text-primary); pointer-events: none; }
+/* In a full-screen sheet the form fills the height, so its actions sit at the foot even when
+   the content is short. */
+.modal-sheet.is-full > #logForm, .modal-sheet.is-full > #logMeasurementForm, .modal-sheet.is-full > .pref-page { flex-grow: 1; }
+.standards-title { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-8); margin-top: var(--sp-8); font-size: var(--fs-sm); }
+.standards-ladder { margin: var(--sp-4) 0 var(--sp-8); }
