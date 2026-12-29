@@ -1048,10 +1048,12 @@
 
   /* Calculators
      Every number the app works out from a formula has a calculator button beside it. It opens
-     this sheet on its tab, filled with your own numbers; change any of them (another body
-     weight, someone else) and the answer follows. Nothing here is saved. */
-  const CALC_TABS = [['bmi', 'BMI'], ['strength', 'Strength'], ['onerm', '1RM'], ['running', 'Running'], ['water', 'Water'], ['calories', 'Calories'], ['plates', 'Plates']];
-  const calcBtnHtml = (tab, extra = '') => `<button type="button" class="calc-btn" data-calc="${tab}"${extra} aria-label="Open the ${(CALC_TABS.find((t) => t[0] === tab) || ['', tab])[1]} calculator">${STATIC_ICONS.calculator}</button>`;
+     this sheet on that calculator, filled with your own numbers; change any of them (another
+     body weight, someone else) and the answer follows. Nothing here is saved. The answers are
+     drawn the way the app draws them elsewhere: the BMI bar, the strength ladder, the plate
+     bar and the same level tables. */
+  const CALC_TABS = [['bmi', 'BMI'], ['strength', 'Strength level'], ['onerm', 'One-rep max'], ['running', 'Running level'], ['water', 'Water'], ['calories', 'Calories and protein'], ['plates', 'Plates']];
+  const calcBtnHtml = (tab, extra = '') => `<button type="button" class="icon-btn-sm calc-btn" data-calc="${tab}"${extra} aria-label="Open the ${(CALC_TABS.find((t) => t[0] === tab) || ['', tab])[1]} calculator">${STATIC_ICONS.calculator}</button>`;
   let calc = null;
   function myCalcNumbers(lift) {
     const w = latestMeasurement(BODY_WEIGHT_TRACKER_ID);
@@ -1066,25 +1068,22 @@
   function openCalculators(tab = 'bmi', lift) {
     calc = { tab, mine: myCalcNumbers(lift) };
     calc.v = { ...calc.mine };
-    openModal(`<div class="modal-title-row"><h2>Calculators</h2><button class="modal-close" data-action="close-modal">${CLOSE_ICON_SVG}</button></div>
-      <div class="f-scroll"><div class="f-chips calc-tabs" role="radiogroup" aria-label="Calculator">${CALC_TABS.map(([k, l]) => `<button type="button" class="f-chip" role="radio" aria-checked="${k === tab}" data-calc-tab="${k}">${l}</button>`).join('')}</div></div>
+    openModal(`<div class="modal-title-row"><div class="calc-title"><h2>Calculators</h2>
+        <label class="range-menu"><select data-calc-pick aria-label="Calculator">${CALC_TABS.map(([k, l]) => `<option value="${k}"${k === tab ? ' selected' : ''}>${l}</option>`).join('')}</select>${uiIcon('chevron-down')}</label></div>
+        <button class="modal-close" data-action="close-modal">${CLOSE_ICON_SVG}</button></div>
       <p class="muted-text calc-note">Try any numbers. Nothing here changes your data.</p>
       <div class="calc-in" id="calcIn"></div>
-      <div class="calc-res" id="calcRes" aria-live="polite"></div>
-      <button type="button" class="btn btn-secondary btn-block" data-calc-mine>Back to my numbers</button>`, { tall: true });
+      <div class="card calc-res" id="calcRes" aria-live="polite"></div>
+      <button type="button" class="btn btn-secondary btn-block" data-calc-mine>Back to my numbers</button>`);
     const sheet = modalSheet();
-    sheet.querySelector('.calc-tabs').addEventListener('click', (e) => {
-      const b = e.target.closest('[data-calc-tab]');
-      if (!b) return;
-      calc.tab = b.dataset.calcTab;
-      sheet.querySelectorAll('[data-calc-tab]').forEach((x) => x.setAttribute('aria-checked', String(x === b)));
-      drawCalcInputs();
-    });
+    sheet.querySelector('[data-calc-pick]').addEventListener('change', (e) => { calc.tab = e.target.value; drawCalcInputs(); });
     sheet.querySelector('[data-calc-mine]').addEventListener('click', () => { calc.v = { ...calc.mine }; calc.heightFt = null; drawCalcInputs(); });
-    sheet.querySelector('#calcIn').addEventListener('input', (e) => { if (e.target.dataset.k) { calc.v[e.target.dataset.k] = e.target.value; drawCalcResult(); } });
-    sheet.querySelector('#calcIn').addEventListener('change', (e) => { if (e.target.dataset.k) { calc.v[e.target.dataset.k] = e.target.value; drawCalcResult(); } });
-    sheet.querySelector('.calc-tabs [aria-checked="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const take = (e) => { if (e.target.dataset.k) { calc.v[e.target.dataset.k] = e.target.value; drawCalcResult(); } };
+    sheet.querySelector('#calcIn').addEventListener('input', take);
+    sheet.querySelector('#calcIn').addEventListener('change', take);
     drawCalcInputs();
+    // Focus starts on Close, not on the calculator menu, so nothing is outlined on opening.
+    sheet.querySelector('.modal-close').focus({ preventScroll: true });
   }
   function drawCalcInputs() {
     const v = calc.v;
@@ -1092,18 +1091,21 @@
     const num = (k, label, step = 'any') => `<label class="field"><span class="field-label">${label}</span><input type="number" inputmode="decimal" step="${step}" min="0" data-k="${k}" value="${escapeHtml(String(v[k] ?? ''))}" /></label>`;
     const sel = (k, label, opts, wide) => `<label class="field${wide ? ' is-wide' : ''}"><span class="field-label">${label}</span><select data-k="${k}">${opts.map(([val, l]) => `<option value="${val}"${String(v[k]) === String(val) ? ' selected' : ''}>${escapeHtml(l)}</option>`).join('')}</select></label>`;
     const sex = sel('sex', 'Sex', [['male', 'Male'], ['female', 'Female']]);
+    // Height is entered as in Profile, in its length unit.
     const metric = state.settings.lengthUnit === 'cm';
     if (calc.heightFt == null) { const fi = v.heightCm ? cmToFtIn(v.heightCm) : { ft: '', inch: '' }; calc.heightFt = fi.ft; calc.heightIn = fi.inch; }
     const height = metric ? `<label class="field"><span class="field-label">Height (cm)</span><input type="number" inputmode="decimal" step="any" min="0" data-h="cm" value="${v.heightCm ? round(v.heightCm, 1) : ''}" /></label>`
       : `<label class="field"><span class="field-label">Height (ft, in)</span><span class="calc-pair"><input type="number" inputmode="numeric" min="0" data-h="ft" value="${calc.heightFt}" aria-label="Feet" /><input type="number" inputmode="decimal" min="0" step="any" data-h="in" value="${calc.heightIn}" aria-label="Inches" /></span></label>`;
     const lifts = S.STRENGTH_KEYS.map((k) => [k, S.STRENGTH[k].label]).sort((a, b) => a[1].localeCompare(b[1]));
+    // The field is already called Activity, so the options drop the word.
+    const activity = Object.entries(S.ACTIVITY_LEVELS).map(([k, a]) => [k, a.label.replace(/ activity$/, '')]);
     const html = {
       bmi: num('weight', `Body weight (${wu})`) + height,
       strength: sel('lift', 'Exercise', lifts, true) + sex + num('weight', `Body weight (${wu})`) + num('liftWeight', `Your lift (${wu}), optional`) + num('liftReps', 'Reps', '1'),
       onerm: num('oneWeight', `Weight (${wu})`) + num('oneReps', 'Reps', '1'),
-      running: num('dist', `Distance (${Units.distanceUnitLabel()})`) + `<label class="field"><span class="field-label">Time (mm:ss or h:mm:ss)</span><input type="text" inputmode="numeric" data-k="time" value="${escapeHtml(v.time)}" /></label>` + sex + num('age', 'Age', '1'),
-      water: num('weight', `Body weight (${wu})`) + height + sel('water', 'Activity', Object.entries(S.WATER_ACTIVITY).map(([k, a]) => [k, a.label])),
-      calories: num('weight', `Body weight (${wu})`) + height + num('age', 'Age', '1') + sex + sel('activity', 'Activity', Object.entries(S.ACTIVITY_LEVELS).map(([k, a]) => [k, a.label])) + sel('goal', 'Goal', [['lose', 'Lose weight'], ['maintain', 'Keep weight'], ['gain', 'Gain weight']]),
+      running: num('dist', `Distance (${Units.distanceUnitLabel()})`) + `<label class="field"><span class="field-label">Time (m:ss or h:mm:ss)</span><input type="text" inputmode="numeric" data-k="time" value="${escapeHtml(v.time)}" /></label>` + sex + num('age', 'Age', '1'),
+      water: num('weight', `Body weight (${wu})`) + height + sel('water', 'Activity', Object.entries(S.WATER_ACTIVITY).map(([k, a]) => [k, a.label]), true),
+      calories: num('weight', `Body weight (${wu})`) + height + num('age', 'Age', '1') + sex + sel('activity', 'Activity', activity) + sel('goal', 'Goal', [['lose', 'Lose'], ['maintain', 'Maintain'], ['gain', 'Gain']]),
       plates: num('plates', `Total on the bar (${wu})`) + num('bar', `Bar (${wu})`),
     }[calc.tab];
     const host = byId('calcIn');
@@ -1119,44 +1121,54 @@
     }));
     drawCalcResult();
   }
+  const tableHtml = (rows, head) => `<div class="standards-preview">${head ? `<div class="standards-preview-row bmi-table-head">${head.map((h) => `<span>${h}</span>`).join('')}</div>` : ''}
+      ${rows.map((r) => `<div class="standards-preview-row${r.on ? ' is-selected' : ''}">${r.cells.map((c) => `<span>${c}</span>`).join('')}</div>`).join('')}</div>`;
   function drawCalcResult() {
     const v = calc.v;
     const wu = Units.weightUnitLabel();
     const lb = (x) => { const n = parseFloat(x); return n > 0 ? Units.displayToLb(n) : null; };
-    const w = (x) => `${round(Units.lbToDisplay(x), 1)} ${wu}`;
-    const res = (big, lines = [], label = '') => `${label ? `<span class="calc-label">${label}</span>` : ''}<span class="calc-big num">${big}</span>${lines.map((l) => `<span class="calc-line">${l}</span>`).join('')}`;
-    const need = (what) => `<span class="calc-line">Enter ${what} to see the result.</span>`;
+    const w = fmtWeight;
+    // The answer first: what it is, then the number, then what it means.
+    const head = (label, big, note = '', cls = '') => `<div class="calc-head"><span class="calc-label">${label}</span><div class="calc-now"><b class="num">${big}</b>${note ? `<span class="${cls}">${note}</span>` : ''}</div></div>`;
+    const line = (t, muted) => `<p class="insight-line${muted ? ' muted-text' : ''}">${t}</p>`;
+    const need = (what) => line(`Enter ${what} to see the result.`, true);
     const weightLb = lb(v.weight);
     const out = (() => {
       if (calc.tab === 'bmi') {
         if (!weightLb || !v.heightCm) return need('a body weight and height');
         // S.LB_PER_KG is kilograms in a pound.
-        const bmi = S.bmiFromKgCm(weightLb * S.LB_PER_KG, v.heightCm);
-        const m = v.heightCm / 100;
-        const lo = (18.5 * m * m) / S.LB_PER_KG, hi = (24.9 * m * m) / S.LB_PER_KG;
-        return res(round(bmi, 1), [S.bmiCategory(bmi), `Healthy weight at this height: ${w(lo)} to ${w(hi)}`], 'BMI');
+        const bmi = round(S.bmiFromKgCm(weightLb * S.LB_PER_KG, v.heightCm), 1);
+        const cat = S.bmiCategory(bmi);
+        return head('BMI', bmi, cat, BMI_CATEGORY_CLASS[cat]) +
+          bmiBarHtml(bmi, true, null, { weightLb, heightCm: v.heightCm }) +
+          bmiRangesHtml(cat, v.heightCm, 'At this height') +
+          line('Ranges are the CDC adult ones. Press and slide on the bar to read any BMI.', true);
       }
       if (calc.tab === 'strength') {
         const std = S.STRENGTH[v.lift];
         const reps = std.metric === 'reps';
         const t = weightLb && S.strengthThresholds(v.lift, v.sex, weightLb);
         if (!t) return need('a body weight');
-        const fmt = (x) => (reps ? `${x} reps` : w(x));
-        const lines = S.TIER_LABELS.slice(1).map((l, i) => `<span class="calc-row"><span>${l}</span><b class="num">${fmt(t[i])}</b></span>`);
+        const fmt = (x) => (reps ? `${x} rep${x === 1 ? '' : 's'}` : w(x));
         const lw = reps ? parseFloat(v.liftReps) : lb(v.liftWeight);
-        let you = '';
-        if (lw) {
-          const est = reps ? lw : S.estimateOneRM(lw, parseInt(v.liftReps, 10) || 1)?.value;
-          if (est) you = `${reps ? `${est} reps` : `Est. 1RM ${w(est)}`} · ${S.TIER_LABELS[S.tierIndex(est, t)]}`;
-        }
-        return res(std.label, [...(you ? [you] : []), ...lines], reps ? 'Reps at this body weight' : 'One-rep max at this body weight');
+        const est = lw ? (reps ? lw : S.estimateOneRM(lw, parseInt(v.liftReps, 10) || 1)?.value) : null;
+        const tier = est ? S.tierIndex(est, t) : null;
+        const rows = S.TIER_LABELS.map((l, j) => ({ cells: [l, j ? `${fmt(t[j - 1])}+` : `Under ${fmt(t[0])}`], on: j === tier }));
+        const big = est ? S.TIER_LABELS[tier] : std.label;
+        const note = est ? (reps ? `${fmt(est)} at body weight` : `Est. 1RM ${w(est)}`) : `${reps ? 'Reps' : 'One-rep max'} for each level`;
+        return head(est ? std.label : `${v.sex === 'female' ? 'Women' : 'Men'} at ${w(weightLb)}`, big, note) +
+          ladderHtml({ cuts: t, now: est, nowLabel: reps ? 'These reps' : 'This est. 1RM', name: std.label, bw: weightLb, readable: !reps }) +
+          tableHtml(rows) +
+          line(reps ? 'Best reps in one set at body weight.' : `One-rep max at this body weight. Your lift is turned into a one-rep max with the Epley formula, on ${S.ONE_RM_MAX_REPS} reps or fewer.`, true);
       }
       if (calc.tab === 'onerm') {
         const wt = lb(v.oneWeight), r = parseInt(v.oneReps, 10);
         const e = wt && S.estimateOneRM(wt, r);
         if (!e) return need(`a weight and 1 to ${S.ONE_RM_MAX_REPS} reps`);
-        const rows = [2, 3, 5, 8, 10].map((n) => `<span class="calc-row"><span>${n} reps</span><b class="num">${w(e.value / (1 + n / 30))}</b></span>`);
-        return res(w(e.value), ['Epley: weight × (1 + reps ÷ 30)', ...rows], 'Estimated one-rep max');
+        const rows = [1, 2, 3, 5, 8, 10].map((n) => ({ cells: [`${n} rep${n === 1 ? '' : 's'}`, w(n === 1 ? e.value : e.value / (1 + n / 30)), `${Math.round(100 / (n === 1 ? 1 : 1 + n / 30))}%`], on: n === r }));
+        return head('Estimated one-rep max', w(e.value), `from ${w(wt)} × ${r}`) +
+          tableHtml(rows, ['Reps', 'Weight', 'Of 1RM']) +
+          line('Epley: weight × (1 + reps ÷ 30).', true);
       }
       if (calc.tab === 'running') {
         const d = parseFloat(v.dist), parts = String(v.time).split(':').map(Number);
@@ -1165,26 +1177,41 @@
         if (!(mi > 0) || !(sec > 0)) return need('a distance and time');
         const lvl = S.runLevel(v.sex, parseFloat(v.age) || null, mi, sec);
         const per = sec / (Units.distanceUnitLabel() === 'km' ? d : mi);
-        const clock = (x) => { x = Math.round(x); const h = Math.floor(x / 3600), m = Math.floor((x % 3600) / 60), s2 = x % 60; return (h ? `${h}:${String(m).padStart(2, '0')}` : m) + ':' + String(s2).padStart(2, '0'); };
-        const lines = [`Pace ${clock(per)} per ${Units.distanceUnitLabel()}`, `5K equivalent ${clock(S.fiveKEquivalentSec(mi, sec))}`];
-        if (lvl) lvl.thresholds.forEach((t, i) => lines.push(`<span class="calc-row"><span>${S.RUN_TIER_LABELS[i + 1]}</span><b class="num">${clock(t)}</b></span>`));
-        return res(lvl ? S.RUN_TIER_LABELS[lvl.tier] : '—', lvl ? lines : [...lines, 'Levels cover one mile to a marathon.'], 'Running level');
+        const facts = `Pace ${fmtDuration(Math.round(per))} per ${Units.distanceUnitLabel()} · 5K equivalent ${fmtDuration(Math.round(S.fiveKEquivalentSec(mi, sec)))}`;
+        if (!lvl) return head('Running level', 'Out of range') + line(facts) + line('Levels cover one mile to a marathon.', true);
+        const rows = S.RUN_TIER_LABELS.map((l, j) => ({ cells: [l, j ? `${fmtDuration(lvl.thresholds[j - 1])} or faster` : `Slower than ${fmtDuration(lvl.thresholds[0])}`], on: j === lvl.tier }));
+        return head('Running level', S.RUN_TIER_LABELS[lvl.tier]) + line(facts) + tableHtml(rows, ['Level', '5K time']) +
+          line(`5K times for ${v.sex === 'female' ? 'women' : 'men'}${parseFloat(v.age) > 0 ? ` aged ${parseInt(v.age, 10)}` : ''}. Other distances are turned into a 5K with Riegel's formula.`, true);
       }
       if (calc.tab === 'water') {
         if (!weightLb || !v.heightCm) return need('a body weight and height');
         const t = S.waterTarget(weightLb, v.heightCm, v.water);
-        return res(fmtVolume(t.ml), [`Body surface area ${t.bsa} m² × 1,500 ml, plus activity`], 'Water a day');
+        const rows = Object.entries(S.WATER_ACTIVITY).map(([k, a]) => ({ cells: [a.label, fmtVolume(S.waterTarget(weightLb, v.heightCm, k).ml)], on: k === v.water }));
+        return head('Water a day', fmtVolume(t.ml)) + tableHtml(rows, ['Activity', 'A day']) +
+          line(`Body surface area ${t.bsa} m² × 1,500 ml, plus a little for activity.`, true);
       }
       if (calc.tab === 'calories') {
         if (!weightLb || !v.heightCm || !(parseFloat(v.age) > 0)) return need('a body weight, height and age');
         const t = S.nutritionTargets(weightLb, v.heightCm, parseFloat(v.age), v.sex, v.activity, v.goal);
         const rest = Math.round(S.restingEnergy(weightLb, v.heightCm, parseFloat(v.age), v.sex));
-        return res(`${t.calories.toLocaleString()} cal`, [`Protein ${t.protein} g`, `Resting ${rest.toLocaleString()} cal · with activity ${t.tdee.toLocaleString()} cal`, 'Mifflin-St Jeor'], 'Calories a day');
+        const a = S.ACTIVITY_LEVELS[v.activity];
+        const goal = { lose: 'Lose weight', maintain: 'Keep weight', gain: 'Gain weight' }[v.goal];
+        const cal = (n) => `${n.toLocaleString()} cal`;
+        const rows = [
+          { cells: ['Resting', cal(rest)] },
+          { cells: [`With activity × ${a.multiplier}`, cal(t.tdee)] },
+          { cells: [goal, cal(t.calories)], on: true },
+          { cells: ['Protein', fmtMacroValue('protein', t.protein)] },
+        ];
+        return head('Calories a day', cal(t.calories), `${fmtMacroValue('protein', t.protein)} protein`) + tableHtml(rows) +
+          line(`Resting energy by Mifflin-St Jeor. ${a.label.replace(/ activity$/, '')}: ${a.hint.toLowerCase()}.`, true);
       }
       const total = parseFloat(v.plates), bar = parseFloat(v.bar);
       if (!(total > 0) || !(bar > 0)) return need('a total and a bar');
       const p = window.FitCalc.platesPerSide(total, bar, S.PLATES[wu] || S.PLATES.lb);
-      return res(p.perSide.length ? p.perSide.join(' + ') : 'Just the bar', [`Each side · loads ${p.loaded} ${wu}`, ...(p.short ? [`${p.short} ${wu} short of the total with these plates`] : [])], 'Plates per side');
+      return head('Plates per side', p.perSide.length ? p.perSide.join(' + ') : 'Just the bar', `loads ${p.loaded} ${wu}`) +
+        `<div class="plate-bar">${plateBarSvg(p.perSide, wu, bar)}</div>` +
+        (p.short ? line(`${p.short} ${wu} short of ${total} ${wu} with these plates.`, true) : '');
     })();
     byId('calcRes').innerHTML = out;
   }
@@ -2388,11 +2415,28 @@
     sheet.scrollTop = 0;
     if (!wasOpen) navPushModal();
   }
-  // Every sheet opens at its content's height, up to 80% of the screen, and dragging it up
-  // makes it full screen (sheetDragMove). Detail pages open full screen straight away.
+  // Every sheet opens at its content's height. Content taller than 80% of the screen takes the
+  // whole screen instead of scrolling inside a sheet that nearly fills it, and so does a sheet
+  // that grows past that while open (sets added, a fold opened). Detail pages open full screen
+  // straight away; dragging up makes any sheet full screen (sheetDragMove).
+  const sheetGrowth = new ResizeObserver(() => fullWhenTall());
+  function fullWhenTall() {
+    const sheet = modalSheet();
+    if (modalRoot().hidden || sheet.dataset.sized || sheet.classList.contains('is-full') || sheet.classList.contains('is-dragging')) return;
+    if (sheet.scrollHeight > sheet.clientHeight + 1) sheet.classList.add('is-full');
+  }
   function fitSheet() {
     const sheet = modalSheet();
+    delete sheet.dataset.sized;
     sheet.classList.toggle('is-full', sheet.dataset.fullOnly === 'true');
+    sheetGrowth.disconnect();
+    [...sheet.children].forEach((el) => sheetGrowth.observe(el));
+  }
+  function watchSheetGrowth() {
+    new MutationObserver((changes) => {
+      changes.forEach((c) => c.addedNodes.forEach((n) => n.nodeType === 1 && sheetGrowth.observe(n)));
+      fullWhenTall();
+    }).observe(modalSheet(), { childList: true });
   }
   // `force` closes without asking about unsaved changes.
   function closeModal(force) {
@@ -2512,6 +2556,7 @@
     }
     const tall = sheet.getBoundingClientRect().height;
     if (full && sheet.dataset.fullOnly !== 'true' && dy > 80 && dy < innerHeight * 0.35 && !flick) {
+      sheet.dataset.sized = '1';
       sheet.classList.remove('is-dragging', 'is-full');
       sheet.style.transform = '';
       return;
@@ -2663,10 +2708,17 @@
       root = null;
       lastFocus?.focus?.({ preventScroll: true });
     };
+    // The label's own words, without the option names of a <select> inside it.
+    const labelText = (el) => {
+      if (!el) return '';
+      const copy = el.cloneNode(true);
+      copy.querySelectorAll('select').forEach((x) => x.remove());
+      return copy.textContent.replace(/\s+/g, ' ').trim();
+    };
     const label = (sel) =>
       sel.getAttribute('aria-label') ||
-      (sel.labels && sel.labels[0] && sel.labels[0].textContent.trim()) ||
       sel.closest('label')?.querySelector('.field-label')?.textContent.trim() ||
+      labelText(sel.labels && sel.labels[0]) ||
       'Choose';
     function openPicker(sel) {
       close();
@@ -2741,6 +2793,30 @@
       },
       true,
     );
+  }
+
+  // A menu like "Main lift ⌄" is as wide as the option shown, so its chevron sits right after
+  // the words instead of after the longest option.
+  function wireRangeMenus() {
+    const ruler = document.createElement('canvas').getContext('2d');
+    const fit = (sel) => {
+      const o = sel.options[sel.selectedIndex];
+      if (!o) return;
+      const cs = getComputedStyle(sel);
+      ruler.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      const w = ruler.measureText(o.textContent.trim()).width + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
+      sel.style.width = `${Math.ceil(w) + 2}px`;
+    };
+    let queued = false;
+    const fitAll = () => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => { queued = false; document.querySelectorAll('.range-menu select').forEach(fit); });
+    };
+    new MutationObserver(fitAll).observe(document.body, { childList: true, subtree: true });
+    document.addEventListener('change', (e) => { if (e.target.closest?.('.range-menu')) fit(e.target); }, true);
+    document.fonts?.ready.then(fitAll);
+    fitAll();
   }
 
   function wireGestures() {
@@ -3832,7 +3908,8 @@
   function strengthStandardsDetailHtml(ex) {
     const info = strengthLevelInfo(ex);
     if (!info) return '';
-    const head = `<div class="section-head"><div class="setting-row-label"><span class="setting-icon">${STATIC_ICONS.trophy}</span><h2>Strength level</h2></div>${calcBtnHtml('strength', ` data-calc-lift="${exStandardKey(ex) || ''}"`)}</div>`;
+    const calcBtn = calcBtnHtml('strength', ` data-calc-lift="${exStandardKey(ex) || ''}"`);
+    const head = `<div class="section-head"><div class="setting-row-label"><span class="setting-icon">${STATIC_ICONS.trophy}</span><h2>Strength level</h2></div></div>`;
     if (info.missing === 'bodyweight') return `<div class="card">${head}<p class="muted-text">Log your body weight to see your strength level.</p></div>`;
     if (info.missing === 'sex') return `<div class="card">${head}<p class="muted-text">Set your sex in Settings > Profile &amp; units to see your strength level.</p></div>`;
     const logged = entriesFor(ex.id).length > 0;
@@ -3868,7 +3945,9 @@
         sub = `Calculated from body weight plus ${fmtWeight(r.detail.addedWeight)} &times; ${r.detail.reps}.`;
       }
       const title = info.results.length > 1 ? `<div class="insight-line"><strong>${r.mode === 'reps' ? 'Reps at body weight' : 'With added weight'}</strong></div>` : '';
-      return `<div class="standards-block">${title}<div class="insight-line">${line}</div>${sub ? `<div class="insight-line muted-text">${sub}</div>` : ''}
+      // The same ladder as the lift's goal in Charts, for the one-rep max and for reps.
+      const ladder = r.value != null && r.mode !== 'added' ? ladderHtml({ cuts: r.thresholds, now: r.value, goal: r.mode === '1rm' ? Number(ex.goal) || null : null, nowLabel: 'Your est. 1RM', name: ex.name, readable: r.mode === '1rm' }) : '';
+      return `<div class="standards-block">${title}<div class="insight-line">${line}</div>${sub ? `<div class="insight-line muted-text">${sub}</div>` : ''}${ladder ? `<div class="standards-ladder">${ladder}</div>` : ''}
         <div class="standards-preview">
           ${rows.map((row) => `<div class="standards-preview-row${row.isCurrent ? ' is-selected' : ''}"><span>${row.label}</span><span>${row.rightText}</span></div>`).join('')}
         </div></div>`;
@@ -3878,7 +3957,7 @@
     return `
       <div class="card">
         ${head}
-        <div class="insight-line"><strong>${escapeHtml(info.label)}</strong></div>
+        <div class="standards-title"><strong>${escapeHtml(info.label)}</strong>${calcBtn}</div>
         ${blocks}
         <p class="muted-text field-hint">${how}${loadNote} Compared with Strength Level's tables for your sex and body weight: each tier means stronger than about 5%, 20%, 50%, 80% and 95% of lifters. See About the numbers in Settings.</p>
       </div>`;
@@ -3889,7 +3968,7 @@
   function runStandardsDetailHtml(ex) {
     const info = runLevelInfo(ex);
     if (!info) return '';
-    const head = `<div class="section-head"><div class="setting-row-label"><span class="setting-icon">${STATIC_ICONS.trophy}</span><h2>Running level</h2></div>${calcBtnHtml('running')}</div>`;
+    const head = `<div class="section-head"><div class="setting-row-label"><span class="setting-icon">${STATIC_ICONS.trophy}</span><h2>Running level</h2></div></div>`;
     if (info.needsSex) return `<div class="card">${head}<p class="muted-text">Set your sex in Settings > Profile &amp; units to see your running level.</p></div>`;
     if (!info.hasRuns) return '';
     if (!info.best) return `<div class="card">${head}<p class="muted-text">Log a run of 1 mile to a marathon with a time to see your running level.</p></div>`;
@@ -3903,7 +3982,7 @@
     return `
       <div class="card">
         ${head}
-        <div class="insight-line">Best run ${fmtDistance(entry.distance)} in ${fmtDuration(entry.duration)} &middot; 5K equivalent ${fmtDuration(Math.round(level.equivalentSec))} &middot; <strong>${labels[level.tier]}</strong></div>
+        <div class="standards-title"><span>Best run ${fmtDistance(entry.distance)} in ${fmtDuration(entry.duration)} &middot; 5K equivalent ${fmtDuration(Math.round(level.equivalentSec))} &middot; <strong>${labels[level.tier]}</strong></span>${calcBtnHtml('running')}</div>
         <div class="standards-preview">
           ${rows.map((r) => `<div class="standards-preview-row${r.isCurrent ? ' is-selected' : ''}"><span>${r.label}</span><span>${r.rightText}</span></div>`).join('')}
         </div>
@@ -3932,9 +4011,10 @@
   }
   // The BMI categories as a table that is also the bar's legend: colour, name, BMI and the
   // matching weight at your height. Your row is highlighted.
-  function bmiRangesHtml(category) {
-    const h = state.profile.heightCm / 100;
-    const weight = (b) => fmtWeight(Math.round((b * h * h) / LB_PER_KG));
+  function bmiRangesHtml(category, heightCm = state.profile.heightCm, heightLabel) {
+    const h = heightCm / 100;
+    // Whole numbers in the unit shown, so the columns stay narrow in kilograms too.
+    const weight = (b) => fmtWeight(Units.displayToLb(Math.round(Units.lbToDisplay((b * h * h) / LB_PER_KG))));
     const rows = BMI_CATEGORIES.map((c, i) => {
       const lo = i ? BMI_CATEGORIES[i - 1].max : null,
         hi = c.max === Infinity ? null : c.max;
@@ -3947,7 +4027,7 @@
       };
     });
     return `<div class="standards-preview bmi-table">
-        <div class="standards-preview-row bmi-table-head"><span>Category</span><span>BMI</span><span>At ${h ? heightText() : 'your height'}</span></div>
+        <div class="standards-preview-row bmi-table-head"><span>Category</span><span>BMI</span><span>${heightLabel || `At ${h ? heightText() : 'your height'}`}</span></div>
         ${rows.map((r) => `<div class="standards-preview-row${r.isCurrent ? ' is-selected' : ''}"><span><span class="category-dot ${r.className}"></span>${r.label}</span><span>${r.bmi}</span><span>${r.weight}</span></div>`).join('')}
       </div>`;
   }
@@ -4902,10 +4982,10 @@
   }
 
   // A card's long-term goals (collectGoals rows), as compact meters under its chart.
-  function cardGoalsHtml(goals) {
+  function cardGoalsHtml(goals, calcTab) {
     if (!goals || !goals.length) return '';
     const met = goals.filter((g) => g.met).length;
-    return `<div class="cc-goals"><div class="cc-goals-head"><span>Goals</span>${met ? `<span>${met} of ${goals.length} met</span>` : ''}</div>${goals.map((g, i) => `
+    return `<div class="cc-goals"><div class="cc-goals-head"><span>Goals</span>${met ? `<span class="cc-goals-met">${met} of ${goals.length} met</span>` : ''}${calcTab ? calcBtnHtml(calcTab) : ''}</div>${goals.map((g, i) => `
       <button type="button" class="cc-goal${g.met ? ' is-complete' : ''}" data-goal-i="${i}">
         <span class="cc-goal-line"><span class="cc-goal-name">${escapeHtml(g.name)}</span>
           ${g.met ? '<span class="tag tag-good">Goal met</span>' : `<span class="cc-goal-value">${g.cur}<span class="muted-text"> ${g.arrow ? '→' : '/'} ${g.goal}</span></span>`}</span>
@@ -4922,8 +5002,8 @@
      level. */
   const GOAL_READ_PARTS = '<span class="chart-tip" hidden></span><span class="read-hair" hidden></span>';
   // Inside a goal row's button the bar stays out of the tab order; the row already reads its numbers.
-  const goalReadAttrs = ({ lo, hi, now, nowLabel, goal, cuts, name, inRow }) => (inRow ? ' aria-hidden="true"' : ` tabindex="0" role="img" aria-label="${escapeHtml(name)} goal. Press and slide along the bar, or use the arrow keys, to read any weight."`)
-    + ` data-read-lo="${lo}" data-read-hi="${hi}" data-read-now="${now ?? ''}" data-read-now-label="${nowLabel}" data-read-goal="${goal ?? ''}"${cuts ? ` data-read-cuts="${cuts.join(',')}"` : ''}`;
+  const goalReadAttrs = ({ lo, hi, now, nowLabel, goal, cuts, name, inRow, bw }) => (inRow ? ' aria-hidden="true"' : ` tabindex="0" role="img" aria-label="${escapeHtml(name)}${goal ? ' goal' : ' levels'}. Press and slide along the bar, or use the arrow keys, to read any weight."`)
+    + ` data-read-lo="${lo}" data-read-hi="${hi}" data-read-now="${now ?? ''}" data-read-now-label="${nowLabel}" data-read-goal="${goal ?? ''}"${cuts ? ` data-read-cuts="${cuts.join(',')}"` : ''}${bw ? ` data-read-bw="${bw}"` : ''}`;
   function liftMeterRead(ex, inRow = false) {
     const goal = Number(ex.goal) || 0;
     if (!goal) return '';
@@ -4942,11 +5022,11 @@
     const near = marks.filter(([v]) => Math.abs(v - raw) <= tol).sort((a, b) => Math.abs(a[0] - raw) - Math.abs(b[0] - raw))[0];
     const v = Math.min(hi, Math.max(lo, near ? near[0] : Units.displayToLb(Math.round(Units.lbToDisplay(raw)))));
     goalRead = { el, v };
-    const bw = currentBodyWeightLb();
+    const bw = Number(d.readBw) || currentBodyWeightLb();
     const rows = [];
     if (cuts.length && !(near && /starts$/.test(near[1]))) rows.push([S.TIER_LABELS[S.tierIndex(v, cuts)], 'level']);
     if (bw) rows.push([`${round(v / bw, 2)}×`, 'body weight']);
-    if (now != null && near?.[1] !== d.readNowLabel) { const diff = v - now; rows.push([Math.abs(diff) < 0.5 ? 'Same' : `${diff > 0 ? '+' : '−'}${fmtWeight(Math.round(Math.abs(diff)))}`, d.readNowLabel === 'Your best' ? 'from your best' : 'from your est. 1RM']); }
+    if (now != null && near?.[1] !== d.readNowLabel) { const diff = v - now; rows.push([Math.abs(diff) < 0.5 ? 'Same' : `${diff > 0 ? '+' : '−'}${fmtWeight(Math.round(Math.abs(diff)))}`, `from ${d.readNowLabel.charAt(0).toLowerCase()}${d.readNowLabel.slice(1)}`]); }
     if (goal && near?.[1] !== 'Your goal') rows.push([fmtWeight(Math.round(Math.abs(goal - v))), v < goal ? 'to your goal' : 'past your goal']);
     const tip = el.querySelector('.chart-tip');
     tip.innerHTML = `<b>${escapeHtml(`${fmtWeight(Math.round(v))}${near ? ' · ' + near[1] : ''}`)}</b>${rows.map(([a, b]) => `<span class="tip-row"><span class="tip-v">${a}</span> <span class="tip-n">${b}</span></span>`).join('')}`;
@@ -4990,15 +5070,11 @@
     });
   }
 
-  function liftLadderHtml(g) {
-    if (!coached('showStrengthLevel') || g.ex.kind !== 'weight') return null;
-    const info = strengthLevelInfo(g.ex);
-    const r = info && info.results && info.results.find((x) => x.mode === '1rm');
-    if (!r || r.value == null) return null;
-    const cuts = r.thresholds,
-      goal = Number(g.ex.goal) || null;
-    const lo = cuts[0] * 0.6,
-      hi = Math.max(cuts[4] * 1.08, (goal || 0) * 1.04, r.value * 1.04);
+  /* A strength ladder: six bands from Untrained to Elite to scale, a dot at `now` and a dashed
+     line at `goal`. Readable along its length unless it counts reps. */
+  function ladderHtml({ cuts, now = null, goal = null, nowLabel, name, inRow, bw, readable = true }) {
+    const lo = Math.max(0, cuts[0] * 0.6),
+      hi = Math.max(cuts[4] * 1.08, (goal || 0) * 1.04, (now || 0) * 1.04);
     const at = (v) => round((100 * (Math.min(Math.max(v, lo), hi) - lo)) / (hi - lo), 2);
     const edges = [lo, ...cuts, hi];
     const bands = edges
@@ -5007,11 +5083,20 @@
       .join('');
     const short = ['Beg', 'Nov', 'Int', 'Adv', 'Elite'];
     const ticks = cuts.map((c, i) => `<span style="left:${at(c)}%">${short[i]}</span>`).join('');
+    const attrs = readable ? goalReadAttrs({ lo, hi, now, nowLabel, goal, cuts, name, inRow, bw }) : ' aria-hidden="true"';
+    return `<span class="ladder${readable ? ' goal-read' : ''}"${attrs}>${bands}${goal ? `<span class="ladder-goal" style="left:${at(goal)}%"></span>` : ''}${now != null ? `<span class="ladder-now" style="left:${at(now)}%"></span>` : ''}${readable ? GOAL_READ_PARTS : ''}</span>
+      <span class="ladder-ticks" aria-hidden="true">${ticks}</span>`;
+  }
+  function liftLadderHtml(g) {
+    if (!coached('showStrengthLevel') || g.ex.kind !== 'weight') return null;
+    const info = strengthLevelInfo(g.ex);
+    const r = info && info.results && info.results.find((x) => x.mode === '1rm');
+    if (!r || r.value == null) return null;
+    const cuts = r.thresholds;
     const tier = r.tier,
       next = cuts[tier];
     const note = `${S.TIER_LABELS[tier]} · est. 1RM ${fmtWeight(Math.round(r.value))}${next != null ? ` · ${fmtWeight(Math.ceil(next - r.value))} to ${S.TIER_LABELS[tier + 1]}` : ''}`;
-    return `<span class="ladder goal-read"${goalReadAttrs({ lo, hi, now: r.value, nowLabel: 'Your est. 1RM', goal, cuts, name: g.ex.name, inRow: true })}>${bands}${goal ? `<span class="ladder-goal" style="left:${at(goal)}%"></span>` : ''}<span class="ladder-now" style="left:${at(r.value)}%"></span>${GOAL_READ_PARTS}</span>
-      <span class="ladder-ticks" aria-hidden="true">${ticks}</span><span class="ladder-note">${note}</span>`;
+    return `${ladderHtml({ cuts, now: r.value, goal: Number(g.ex.goal) || null, nowLabel: 'Your est. 1RM', name: g.ex.name, inRow: true })}<span class="ladder-note">${note}</span>`;
   }
 
   // One chart card: { id, icon, name, sub, range, open, extra, plot, table, legend, note, goals, empty: { text, have, need } }.
@@ -6059,7 +6144,7 @@
   // like the strength ladder: the four CDC adult bands to scale on a 15 to 40 bar, a pointer
   // above at today's BMI and, under it, the range you have been in.
   const BMI_SCALE = { min: 15, max: 40 };
-  function bmiBarHtml(value, adult, history) {
+  function bmiBarHtml(value, adult, history, own) {
     const at = (v) => round((100 * (Math.min(Math.max(v, BMI_SCALE.min), BMI_SCALE.max) - BMI_SCALE.min)) / (BMI_SCALE.max - BMI_SCALE.min), 2);
     const bands = adult
       ? BMI_CATEGORIES.map((c, i) => {
@@ -6074,20 +6159,26 @@
       history && history.max - history.min >= 0.1
         ? `<span class="bmi-range" style="left:${at(history.min)}%;width:${round(at(history.max) - at(history.min), 2)}%"></span>`
         : '';
-    return `<div class="bmi-bar" tabindex="0" role="img" aria-label="BMI ${value}. Press and slide along the bar, or use the arrow keys, to read any point."><span class="bmi-pointer" style="left:${at(value)}%"></span><span class="bmi-bands">${bands}</span>${range}<span class="bmi-ticks">${ticks}</span><span class="bmi-hair" hidden></span><div class="chart-tip" aria-live="polite" hidden></div></div>`;
+    const data = own ? ` data-weight-lb="${own.weightLb}" data-height-cm="${own.heightCm}"` : '';
+    return `<div class="bmi-bar"${data} tabindex="0" role="img" aria-label="BMI ${value}. Press and slide along the bar, or use the arrow keys, to read any point."><span class="bmi-pointer" style="left:${at(value)}%"></span><span class="bmi-bands">${bands}</span>${range}<span class="bmi-ticks">${ticks}</span><span class="bmi-hair" hidden></span><div class="chart-tip" aria-live="polite" hidden></div></div>`;
   }
 
   // Press and slide on a BMI bar, or focus it and use the arrow keys: the BMI under the finger,
   // its range and the weight it means at your height. It snaps to today's mark, your lowest
   // and highest, and the edges between ranges.
   const bmiRead = { bar: null, bmi: null };
-  function bmiReadout(bar, raw, snap = true) {
+  // The bar's weight and height: a calculator's own, else today's weight at your height.
+  function bmiBase(bar) {
+    if (bar.dataset.heightCm) return { weightLb: Number(bar.dataset.weightLb), h: Number(bar.dataset.heightCm) / 100, own: true };
     const latest = latestMeasurement(BODY_WEIGHT_TRACKER_ID);
-    const h = state.profile.heightCm / 100;
-    if (!latest || !h) return;
-    const today = (latest.value * LB_PER_KG) / (h * h);
-    const hist = bmiHistory();
-    const marks = [[today, 'Today']];
+    return { weightLb: latest ? latest.value : null, h: state.profile.heightCm / 100, own: false };
+  }
+  function bmiReadout(bar, raw, snap = true) {
+    const { weightLb, h, own } = bmiBase(bar);
+    if (!weightLb || !h) return;
+    const today = (weightLb * LB_PER_KG) / (h * h);
+    const hist = own ? null : bmiHistory();
+    const marks = [[today, own ? 'This weight' : 'Today']];
     if (hist) marks.push([hist.min, `Your lowest, ${fmtDateShort(hist.minDate)}`], [hist.max, `Your highest, ${fmtDateShort(hist.maxDate)}`]);
     BMI_CATEGORIES.slice(0, -1).forEach((c, i) => marks.push([c.max, `${BMI_CATEGORIES[i + 1].label} starts`]));
     const near = marks.filter(([v]) => Math.abs(v - raw) <= (snap ? 0.3 : 0.05)).sort((a, b) => Math.abs(a[0] - raw) - Math.abs(b[0] - raw))[0];
@@ -6095,11 +6186,11 @@
     bmiRead.bar = bar;
     bmiRead.bmi = bmi;
     const lb = bmi * h * h / LB_PER_KG;
-    const diff = Math.round(lb - latest.value);
+    const diff = Math.round(lb - weightLb);
     const adult = !(state.profile.age != null && state.profile.age < 20);
     const title = `BMI ${round(bmi, 1).toFixed(1)} · ${near ? near[1] : adult ? bmiCategory(bmi) : 'At your height'}`;
-    const rows = [[fmtWeight(Math.round(lb)), 'at your height']];
-    if (!near || near[1] !== 'Today') rows.push([diff ? `${diff > 0 ? '+' : '−'}${fmtWeight(Math.abs(diff))}` : 'Same', 'as today']);
+    const rows = [[fmtWeight(Math.round(lb)), own ? 'at this height' : 'at your height']];
+    if (!near || near[0] !== today) rows.push([diff ? `${diff > 0 ? '+' : '−'}${fmtWeight(Math.abs(diff))}` : 'Same', own ? 'from this weight' : 'as today']);
     const tip = bar.querySelector('.chart-tip');
     tip.innerHTML = `<b>${escapeHtml(title)}</b>${rows.map(([v, n]) => `<span class="tip-row"><span class="tip-v">${v}</span> <span class="tip-n">${n}</span></span>`).join('')}`;
     tip.hidden = false;
@@ -6143,16 +6234,15 @@
       const step = { ArrowLeft: -0.1, ArrowRight: 0.1 }[e.key];
       if (!step) return;
       e.preventDefault();
-      const latest = latestMeasurement(BODY_WEIGHT_TRACKER_ID);
-      const h = state.profile.heightCm / 100;
-      const from = bmiRead.bar === bar ? bmiRead.bmi : latest && h ? (latest.value * LB_PER_KG) / (h * h) : 22;
+      const { weightLb, h } = bmiBase(bar);
+      const from = bmiRead.bar === bar ? bmiRead.bmi : weightLb && h ? (weightLb * LB_PER_KG) / (h * h) : 22;
       bmiReadout(bar, Math.round((from + step) * 10) / 10, false);
     });
   }
-  // Height as it is entered in Profile: feet and inches with pounds, centimetres with kilograms.
+  // Height in the length unit Profile shows it in.
   function heightText() {
     const cm = state.profile.heightCm;
-    if (Units.weightUnitLabel() !== 'lb') return Math.round(cm) + ' cm';
+    if (state.settings.lengthUnit === 'cm') return Math.round(cm) + ' cm';
     const inches = Math.round(cm / 2.54);
     return `${Math.floor(inches / 12)}′${inches % 12}″`;
   }
@@ -6177,8 +6267,8 @@
       return `<div class="card bmi-card"><div class="bmi-head"><div class="bmi-title">BMI</div>${calcBtnHtml('bmi')}</div><p class="muted-text">${state.profile.heightCm ? 'Log your weight to see your BMI.' : 'Your height is needed for BMI. <button type="button" class="link-btn" data-open-profile>Add your height</button>'}</p></div>`;
     const since = history ? new Date(history.startDate + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : '';
     return `<div class="card bmi-card">
-      <div class="bmi-head"><div><div class="bmi-title">BMI</div><div class="cc-sub">At ${heightText()}</div></div>
-        <div class="bmi-now"><b>${bmi.value}</b>${adult ? `<span class="${BMI_CATEGORY_CLASS[bmi.category]}">${bmi.category}</span>` : ''}</div>${calcBtnHtml('bmi')}</div>
+      <div class="bmi-head"><div><div class="bmi-title">BMI</div><div class="cc-sub">At ${heightText()}</div></div>${calcBtnHtml('bmi')}</div>
+      <div class="bmi-now"><b>${bmi.value}</b>${adult ? `<span class="${BMI_CATEGORY_CLASS[bmi.category]}">${bmi.category}</span>` : ''}</div>
       ${bmiBarHtml(bmi.value, adult, history)}
       <div class="bmi-key"><span><i class="bmi-key-now"></i>Today</span>${history && history.max - history.min >= 0.1 ? `<span><i class="bmi-key-range"></i>Your range ${round(history.min, 1)}–${round(history.max, 1)} since ${since}</span>` : ''}</div>
       ${adult ? bmiRangesHtml(bmi.category) : '<p class="muted-text">Adult ranges start at age 20.</p>'}
@@ -6231,8 +6321,10 @@
     // No summary tiles here: each repeated the headline of the card under it.
     let content = `<div class="domain-tabs progress-tabs" role="radiogroup" aria-label="Chart area">${domainTabsHtml(available, current)}</div>`;
     if (current === 'water' || current === 'food') content += todayHtml(current);
+    // Lift goals and the calorie target come from formulas, so their cards open the calculator.
+    const goalCalc = current === 'workout' && goals.some((g) => g.type === 'lift' && g.ex.kind === 'weight') ? 'strength' : current === 'food' ? 'calories' : null;
     const goalList = () =>
-      '<div class="card group-goals">' + cardGoalsHtml(goals).replace('<span>Goals</span>', '<span>' + DOMAIN_LABELS[current] + ' goals</span>') + '</div>';
+      '<div class="card group-goals">' + cardGoalsHtml(goals, goalCalc).replace('<span>Goals</span>', '<span>' + DOMAIN_LABELS[current] + ' goals</span>') + '</div>';
     if (goals.length && current !== 'measurements') content += goalList();
     // The body maps wait for three workout days; one set on a map of every muscle says little.
     const liftDays = new Set(state.entries.filter((e) => { const ex = exerciseById(e.exerciseId); return ex && countsForMuscles(ex) && !isDailyEx(ex); }).map((e) => e.date)).size;
@@ -7698,7 +7790,7 @@
     if (!list.length) return '';
     const shown = list.slice(0, logEx.libShown);
     const rest = list.length - shown.length;
-    return `<div class="cat-tier">${title}</div>${shown.map((m) => libRowHtml(m, eq)).join('')}` +
+    return `<div class="cat-tier">${title}<span class="n">${list.length.toLocaleString()}</span></div>${shown.map((m) => libRowHtml(m, eq)).join('')}` +
       (rest ? `<button type="button" class="link-btn lib-more" data-lib-more="1">Show ${Math.min(rest, LIB_PAGE)} more of ${rest} ${uiIcon('chevron-right')}</button>` : '');
   }
 
@@ -7794,7 +7886,7 @@
       else msg = 'No exercises in this group.';
       list.innerHTML = `<p class="muted-text org-empty">${msg}</p>` + (searching ? `<button type="button" class="btn btn-secondary btn-sm" data-org-add="exercise">Create your own</button>` : '');
     } else {
-      list.innerHTML = (shown.length && (libHtml || searching) ? `<div class="cat-tier">Yours</div>` : '') + rows + libHtml +
+      list.innerHTML = (shown.length && (libHtml || searching) ? `<div class="cat-tier">Yours<span class="n">${filtered.length}</span></div>` : '') + rows + libHtml +
         (searching ? `<button type="button" class="btn btn-secondary btn-sm lib-create" data-org-add="exercise">Not here? Create your own</button>` : '');
     }
     const more = document.getElementById('logExShowAll');
@@ -10350,7 +10442,10 @@
     const ex = exerciseById(exId);
     if (!ex) return;
     const habit = ex.kind === 'habit';
-    openItemSheet(exerciseIconHtml(ex, 'lg'), exerciseLabelHtml(ex), habit ? 'Edit habit' : 'Edit exercise', (body, repaint) => {
+    // The equipment goes under the name, as on the Log sheet, so a long name wraps whole.
+    const eq = labelEquipment(ex);
+    const title = eq ? `<span class="title-stack">${escapeHtml(ex.name)}<small>${escapeHtml(eq)}</small></span>` : escapeHtml(ex.name);
+    openItemSheet(exerciseIconHtml(ex, 'lg'), title, habit ? 'Edit habit' : 'Edit exercise', (body, repaint) => {
       const routine = isRoutine(ex);
       const unpicked = awaitsStretches(ex);
       const finished = routine && entriesToday(ex).length > 0;
@@ -11915,6 +12010,10 @@
       row.className = 'order-row';
       row.dataset.block = k;
       row.querySelector('.setting-row-label>span:last-child').textContent = homeBlocks[k][0];
+      // Each section shows its area's icon, as on the area tabs.
+      const icon = { checklist: DOMAIN_TAB_ICONS.daily, training: DOMAIN_TAB_ICONS.workout, nutrition: DOMAIN_TAB_ICONS.food, mini: DOMAIN_TAB_ICONS.water, goals: STATIC_ICONS.trophy }[k];
+      const spot = row.querySelector('.setting-icon');
+      if (icon && spot) { spot.removeAttribute('data-icon'); spot.innerHTML = icon; }
       row.insertAdjacentHTML(
         'afterbegin',
         `<button class="drag-home" type="button" aria-label="Move ${homeBlocks[k][0]} with up or down arrows">${grip}</button>`,
@@ -13663,6 +13762,8 @@
     document.addEventListener('change', (ev) => { if (ev.target.matches && ev.target.matches('[data-range-menu]')) onRangeChange(ev.target.value); });
     wireGestures();
     wireSelectPicker();
+    watchSheetGrowth();
+    wireRangeMenus();
     // The X empties a search field and lists everything again; a tap anywhere else in the
     // field puts the cursor in it. Holding focus on the input keeps the keyboard up.
     document.addEventListener('mousedown', (ev) => { if (ev.target.closest && ev.target.closest('.search-clear')) ev.preventDefault(); });
