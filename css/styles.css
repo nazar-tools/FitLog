@@ -32,6 +32,11 @@
   --on-critical:     #ffffff;
   --dot-body:        #8b5cf6;   /* History calendar's "body measurement logged" dot (workout reuses --good, water reuses --accent) */
   --dot-food:        #d9852b;   /* History calendar's "food logged" dot */
+  --coach:           #0c7276;   /* Coach only: its mark, its notes and coached numbers */
+  --coach-ink:       #075457;   /* Coach text on --coach-soft or a surface; 4.5:1 or better */
+  --coach-soft:      #e2f1f0;   /* the tint behind a Coach note */
+  --coach-line:      #b4dcd8;   /* a Coach note's border */
+  --on-coach:        #ffffff;   /* text on a filled Coach button */
   --dot-daily:       #e87ba4;   /* History calendar's "daily check-in logged" dot (checked against the other dots for color-blind separation) */
   --streak:          #e8622c;   /* the Home streak card's flame, number and glow */
   --streak-ink:      #c4450c;   /* streak text on a plain surface; 4.5:1 or better */
@@ -96,6 +101,11 @@
     --critical-fill:   #c62f2f;
     --dot-body:        #a78bfa;
     --dot-food:        #e69a4a;
+    --coach:           #2aa7a6;
+    --coach-ink:       #7fd8d2;
+    --coach-soft:      #102a2a;
+    --coach-line:      #1f4a49;
+    --on-coach:        #062a2a;
     --dot-daily:       #d55181;
     --streak:          #e8622c;
     --streak-ink:      var(--streak);
@@ -135,6 +145,11 @@
   --critical-fill:   #c62f2f;
   --dot-body:        #a78bfa;
   --dot-food:        #e69a4a;
+  --coach:           #2aa7a6;
+  --coach-ink:       #7fd8d2;
+  --coach-soft:      #102a2a;
+  --coach-line:      #1f4a49;
+  --on-coach:        #062a2a;
   --dot-daily:       #d55181;
   --streak:          #e8622c;
   --streak-ink:      var(--streak);
@@ -2397,3 +2412,61 @@ b.is-out { color: var(--critical); }
 .link-list .entry-row[aria-pressed="true"] { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--accent); }
 .link-pick { display: flex; flex-direction: column; gap: var(--sp-8); margin-top: var(--sp-12); padding-top: var(--sp-12); border-top: 1px solid var(--gridline); }
 .link-hint .link-btn { font-size: inherit; }
+
+/* Coach: one mark, one note style and coached numbers, all in its own teal. */
+.coach-mark { flex: none; display: inline-flex; align-items: center; justify-content: center; background: var(--coach); color: #fff; border-radius: 9px; width: 30px; height: 30px; }
+.coach-mark svg { width: 17px; height: 17px; }
+.coach-mark.is-xs { width: 18px; height: 18px; border-radius: 6px; }
+.coach-mark.is-xs svg { width: 11px; height: 11px; }
+.coach-mark.is-sm { width: 22px; height: 22px; border-radius: 7px; }
+.coach-mark.is-sm svg { width: 13px; height: 13px; }
+.coach-mark.is-lg { width: 44px; height: 44px; border-radius: 14px; }
+.coach-mark.is-lg svg { width: 24px; height: 24px; }
+.coach-note { display: flex; gap: var(--sp-12); align-items: flex-start; padding: var(--sp-14) var(--sp-16); border-radius: var(--radius-lg); background: var(--coach-soft); border: 1px solid var(--coach-line); }
+.coach-note .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.coach-who { font-size: var(--fs-xs); font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--coach-ink); }
+.coach-big { font-size: var(--fs-xl); font-weight: 800; color: var(--text-primary); }
+.coach-say { font-size: var(--fs-md); line-height: 1.4; color: var(--text-secondary); }
+.coach-acts { display: flex; gap: var(--sp-8); margin-top: var(--sp-8); align-items: center; }
+.coach-btn { min-height: 40px; padding: var(--sp-8) var(--sp-14); border-radius: var(--radius-sm); border: 1px solid var(--coach-line); background: var(--surface-1); color: var(--coach-ink); font: inherit; font-size: var(--fs-sm); font-weight: 700; cursor: pointer; }
+.coach-btn.is-fill { background: var(--coach); border-color: var(--coach); color: var(--on-coach); }
+.coach-num { display: inline-flex; align-items: center; gap: var(--sp-6); color: var(--coach-ink); font-weight: 700; }
+.home-coach { margin-top: var(--sp-12); }
+.lift-target.is-coach { background: var(--coach-soft); border: 1px solid var(--coach-line); }
+.lift-target.is-coach .last-time-head { gap: var(--sp-12); }
+.lift-target.is-coach .last-time-head > div { flex: 1; min-width: 0; }
+.lift-target.is-coach .suggestion-label { color: var(--coach-ink); }
+.lift-target.is-coach .btn { color: var(--coach-ink); border-color: var(--coach-line); }
+.setup-hero.is-coach { background: var(--coach); color: #fff; }
+
+/* Setup: Coach me or Just log */
+.help-opts { display: flex; flex-direction: column; gap: var(--sp-12); }
+.help-opt { position: relative; display: flex; gap: var(--sp-14); align-items: flex-start; width: 100%; text-align: left; padding: var(--sp-16) 48px var(--sp-16) var(--sp-16); border-radius: var(--radius-lg); border: 1.5px solid var(--border); background: var(--surface-1); color: inherit; font: inherit; cursor: pointer; }
+.help-opt.is-on { border-color: var(--accent); background: var(--accent-soft); }
+.help-opt .t { display: block; font-size: var(--fs-lg); font-weight: 800; }
+.help-opt .d { display: block; margin-top: var(--sp-2); color: var(--text-secondary); font-size: var(--fs-md); line-height: 1.4; }
+.help-opt ul { margin: var(--sp-8) 0 0; padding-left: var(--sp-16); color: var(--text-secondary); font-size: var(--fs-sm); line-height: 1.5; }
+.help-ico { flex: none; width: 44px; height: 44px; border-radius: 14px; background: var(--surface-2); display: inline-flex; align-items: center; justify-content: center; }
+.help-ico svg { width: 22px; height: 22px; }
+.help-radio { position: absolute; top: var(--sp-14); right: var(--sp-14); width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--border-strong); }
+.help-opt.is-on .help-radio { border: 7px solid var(--accent-fill); }
+.setup-ready-head { justify-content: flex-start; }
+.gs-step.is-static { cursor: default; }
+.fold-chev { flex: none; color: var(--muted); display: inline-flex; }
+.fold-chev svg { width: 18px; height: 18px; }
+/* A personal answer borrowed from an earlier card, with Change. */
+.from { display: flex; align-items: center; gap: var(--sp-8); font-size: var(--fs-sm); color: var(--text-secondary); }
+.from b { color: var(--text-primary); }
+.from .link-btn { margin-left: auto; flex: none; }
+
+/* Adding an area later: its setup card in a sheet. */
+.sheet-lead { display: flex; gap: var(--sp-12); align-items: center; margin-bottom: var(--sp-14); }
+.sheet-lead p { margin: 0; color: var(--text-secondary); font-size: var(--fs-md); line-height: 1.4; }
+.area-card > #setupContent { display: flex; flex-direction: column; gap: var(--sp-12); }
+.area-actions { display: flex; flex-direction: column; gap: var(--sp-6); margin-top: var(--sp-16); }
+.areas-lead { margin: 0 0 var(--sp-12); }
+.areas-add-head, .coach-group h3 { margin: var(--sp-16) 0 var(--sp-8); font-size: var(--fs-md); }
+.area-add-row .btn { flex: none; }
+.coach-off-note { margin: var(--sp-12) 0; }
+#coachNumbersBtn { margin-top: var(--sp-16); }
+@media (max-width: 389px) { .setup-card .segmented-fill button { font-size: var(--fs-sm); padding-left: var(--sp-4); padding-right: var(--sp-4); } }

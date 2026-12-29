@@ -71,6 +71,11 @@
     <section id="view-dashboard" class="view" data-view="dashboard">
       <div class="section-head home-head"><h2>Today</h2><span class="muted-text" id="todayDate"></span></div>
 
+      <!-- The streak always leads Home; Coach's note sits right under it. -->
+      <button type="button" id="streakCard" class="streak-card"></button>
+      <div id="homeCoach" class="home-coach" hidden></div>
+      <div id="gettingStarted" class="card getting-started" hidden></div>
+
       <div id="setupReviewBanner" class="card" hidden>
         <h3>New tracking options are available</h3>
         <p class="muted-text">Fit Log has added extra macros, insight cards, and an on/off switch for each area since you started. Take a look?</p>
@@ -89,9 +94,6 @@
         </div>
       </div>
 
-      <div id="gettingStarted" class="card getting-started" hidden></div>
-
-      <button type="button" id="streakCard" class="streak-card"></button>
 
       <div class="section-head" id="dailyTargetsHead" hidden><h2>Routine</h2><span class="muted-text" id="checklistCount"></span></div>
       <div id="dailyTargetsWrap" class="card card-list" hidden></div>
@@ -551,6 +553,10 @@
         <div class="setting-row is-sub" data-sub-of="trackWorkout">
           <span class="setting-row-label"><span class="setting-icon" data-icon="timer"></span><span>Recovery <span class="muted-text">Show in Charts</span></span></span>
           <button type="button" class="switch" id="showRecoverySwitch" role="switch" aria-checked="false" aria-label="Recovery"><span class="switch-track"><span class="switch-thumb"></span></span></button>
+        </div>
+        <div class="setting-row coach-master">
+          <span class="setting-row-label"><span class="setting-icon" data-icon="coach"></span><span>Coach <span class="muted-text">Suggestions, levels and calculators, worked out from what you log</span></span></span>
+          <button type="button" class="switch" id="coachSwitch" role="switch" aria-checked="false" aria-label="Coach"><span class="switch-track"><span class="switch-thumb"></span></span></button>
         </div>
         <div class="setting-row is-sub" data-sub-of="trackWorkout">
           <button type="button" class="setting-row-label settings-link" id="liftSettingsBtn" aria-haspopup="dialog"><span class="setting-icon" data-icon="target"></span><span>Next session tips<span class="settings-caption">Adjust progression ›</span></span></button>

@@ -116,6 +116,15 @@
     // Set once the "Review your tracking" prompt has been answered or dismissed (see
     // shouldOfferSetupReview()). It only stops repeats; it does not decide when to show it.
     setupReviewPromptSeen: false,
+    // Coach: every suggestion, level and calculator, on or off together (each keeps its own switch).
+    coach: true,
+    // Areas whose card has been answered (setup or Add), so turning one back on asks nothing; the
+    // area added last ({ key, from, done }) for its first-steps card; when Home's Coach note was put off.
+    areasSetUp: {}, areaAdded: null, coachLater: null,
+    // Body extras picked on its card: show tape measurements and lab results in Log before the first one.
+    bodyParts: false, bodyLabs: false,
+    // The water goal came from Coach's guide (cleared when the goal is typed in by hand).
+    waterGuide: false,
   };
 
   // A new install's starting Food state is empty; there are no starter foods.
@@ -238,6 +247,8 @@
   const F = window.FitFeatures;
   const habitsTracked = () => F.habitsTracked(state.settings);
   const cardioTracked = () => F.cardioTracked(state.settings);
+  // A coaching feature is shown only while Coach is on and its own switch is on too.
+  const coached = (key) => state.settings.coach !== false && !!state.settings[key];
   function activeExercises() { return state.exercises.filter((e) => F.exerciseTracked(state.settings, e)); }
   function exerciseById(id) { return state.exercises.find((e) => e.id === id); }
   function entriesFor(exId) { return state.entries.filter((e) => e.exerciseId === exId); }
@@ -467,7 +478,7 @@
       ? fmtWeight(s.weight) + ' × ' + s.reps
       : fmtCount(ex, s.reps) + (s.addedWeight ? ' + ' + fmtWeight(s.addedWeight) : '');
   }
-  const showPlan = (ex) => plannedLift(ex) && !manualKey(pendingSession(ex.id)?.session || setDrafts.get(ex.id)?.session) && (state.settings.showSuggestions ||
+  const showPlan = (ex) => plannedLift(ex) && !manualKey(pendingSession(ex.id)?.session || setDrafts.get(ex.id)?.session) && (coached('showSuggestions') ||
     !!pendingSession(ex.id) || !!setDrafts.get(ex.id)?.session);
 
   // The small step uses a pair of 1.25 lb plates or 0.5 kg plates.
@@ -980,18 +991,20 @@
     const { headline, detail, plan } = tip;
     const pending = pendingSession(exercise.id);
     const simple = container.dataset.simple === '1';
-    const live = !simple && state.settings.showSuggestions && date === todayISO() && state.settings.showRpe && tip.options.live && tip.options.method === 'adaptive' && session === 'main' && plan.reps.length;
+    const live = !simple && coached('showSuggestions') && date === todayISO() && state.settings.showRpe && tip.options.live && tip.options.method === 'adaptive' && session === 'main' && plan.reps.length;
     const logged = entriesFor(exercise.id).some((e) => e.id !== pending?.entryId && e.date === date && e.training === session && e.sets?.some((s) => !s.warmup));
     box.querySelector('.suggestion-label').textContent = (logged ? 'Next session' : 'Target') + (simple ? '' : ' · ' + Progression.methods[tip.options.method]);
     const hint = container.querySelector('.work-rpe-hint');
     if (hint) hint.textContent = live && !logged ? 'Rate each set for live suggestions. RPE 8 = two reps left.' : 'Rate the last work set. RPE 8 = two reps left.';
     box.querySelector('.suggestion-headline').textContent = headline;
+    box.classList.add('is-coach');
+    if (!box.querySelector('.coach-mark')) box.querySelector('.last-time-head').insertAdjacentHTML('afterbegin', coachMarkHtml('md'));
     const reason = box.querySelector('.suggestion-detail');
     reason.textContent = detail;
     // With no history and no starting weight the plan works up from the empty bar. Someone who
     // already lifts can give a weight instead.
     const tips = state.settings.liftTips && state.settings.liftTips[exStandardKey(exercise)];
-    const askStart = !!tips && plan.weight == null && !logged && session === 'main' && !entriesFor(exercise.id).length;
+    const askStart = !!tips && state.settings.coach !== false && plan.weight == null && !logged && session === 'main' && !entriesFor(exercise.id).length;
     let start = box.querySelector('.start-weight');
     if (askStart && !start) {
       box.insertAdjacentHTML('beforeend', `<div class="start-weight"><label class="field-label" for="startWeightInput">Already lift? A weight you can do 8 to 10 times</label>
@@ -1010,9 +1023,9 @@
     reason.hidden = !!plan.weight && state.settings.showRpe && !logged && session === 'main';
     container.querySelector('[data-action="lift-info"]').onclick = () => openLiftReport(exercise, tip);
     const use = box.querySelector('[data-action="use-target"]');
-    use.hidden = !state.settings.showSuggestions || !plan.reps.length || logged || ['short', 'missed'].includes(session);
+    use.hidden = !coached('showSuggestions') || !plan.reps.length || logged || ['short', 'missed'].includes(session);
     use.dataset.available = String(!use.hidden);
-    if (!state.settings.showSuggestions) {
+    if (!coached('showSuggestions')) {
       box.querySelector('.suggestion-label').textContent = 'In progress';
       box.querySelector('.suggestion-headline').textContent = 'Review your sets';
       reason.hidden = true;
@@ -3754,12 +3767,12 @@
     `, { tall: true });
 
     const rerender = () => openSetupReviewModal();
-    wireSetupBoolRow('review_trackWorkout', (v) => { s.trackWorkout = v; if (!save()) return; renderAll(); rerender(); });
-    wireSetupBoolRow('review_trackCardio', (v) => { s.trackCardio = v; if (!save()) return; renderAll(); rerender(); });
-    wireSetupBoolRow('review_trackHabits', (v) => { s.trackHabits = v; if (!save()) return; renderAll(); rerender(); });
-    wireSetupBoolRow('review_trackMeasurements', (v) => { s.trackMeasurements = v; if (!save()) return; renderAll(); rerender(); });
-    wireSetupBoolRow('review_trackWater', (v) => { s.trackWater = v; if (!save()) return; renderAll(); rerender(); });
-    wireSetupBoolRow('review_trackFood', (v) => { s.trackFood = v; if (!save()) return; renderAll(); rerender(); });
+    wireSetupBoolRow('review_trackWorkout', (v) => { if (v) { turnAreaOn('lifting'); return; } turnAreaOff('lifting'); rerender(); });
+    wireSetupBoolRow('review_trackCardio', (v) => { if (v) { turnAreaOn('cardio'); return; } turnAreaOff('cardio'); rerender(); });
+    wireSetupBoolRow('review_trackHabits', (v) => { if (v) { turnAreaOn('habits'); return; } turnAreaOff('habits'); rerender(); });
+    wireSetupBoolRow('review_trackMeasurements', (v) => { if (v) { turnAreaOn('body'); return; } turnAreaOff('body'); rerender(); });
+    wireSetupBoolRow('review_trackWater', (v) => { if (v) { turnAreaOn('water'); return; } turnAreaOff('water'); rerender(); });
+    wireSetupBoolRow('review_trackFood', (v) => { if (v) { turnAreaOn('food'); return; } turnAreaOff('food'); rerender(); });
     ['sugar', 'sodium', 'caffeine'].forEach((k) => {
       if (document.getElementById(`review_macro_${k}`)) {
         wireSetupBoolRow(`review_macro_${k}`, (v) => { macroGoalInfo(k).enabled = v; if (!save()) return; renderAll(); rerender(); });
@@ -3896,8 +3909,10 @@
     if (planned.length) {
       const targets = favs.map(ex => {
         const last = entriesFor(ex.id).sort((a, b) => b.date.localeCompare(a.date))[0];
-        const text = pickTarget(ex) || (last ? lastResultText(ex,last) : 'Log');
-        return line(ex, `data-quick-ex="${ex.id}"`, `<span class="glance-count">${escapeHtml(text)}</span>${CHEVRON_RIGHT_SVG}`);
+        const target = pickTarget(ex);
+        const text = target || (last ? lastResultText(ex,last) : 'Log');
+        const coachedText = target && !target.startsWith('Resume');
+        return line(ex, `data-quick-ex="${ex.id}"`, `<span class="glance-count">${coachedText ? coachNumHtml(escapeHtml(text)) : escapeHtml(text)}</span>${CHEVRON_RIGHT_SVG}`);
       }).join('');
       body = targets + (doneToday.length ? '<div class="mini-title">Logged today</div>'+body : '');
     }
@@ -4032,7 +4047,7 @@
       itemIconHtml('apple', true),
       'Food',
       missing ? '—' : v.toLocaleString() + ' cal',
-      missing ? 'Calories not logged' : goal ? `of ${goal.toLocaleString()} cal` : protein,
+      missing ? 'Calories not logged' : goal ? (state.settings.nutritionCalc.enabled && state.settings.coach !== false ? coachNumHtml(`of ${goal.toLocaleString()} cal`) : `of ${goal.toLocaleString()} cal`) : protein,
       goal && !missing ? glanceMeter((v / goal) * 100, v > goal ? ' is-over' : '') : '',
     );
     wrap.querySelector('.snap-main').onclick = () => goCharts('food');
@@ -4074,6 +4089,7 @@
       const goalMl = blank ? null : input.value === shown ? state.water.goalMl : Units.displayToMl(raw);
       if (goalMl != null && tooBigWater(goalMl)) { toast(WATER_TOO_BIG); return; }
       state.water.goalMl = goalMl;
+      state.settings.waterGuide = false;
       if (!save()) return;
       closeModal();
       toast(blank ? 'Water goal removed' : 'Water goal saved');
@@ -4093,7 +4109,7 @@
       itemIconHtml('droplets', true),
       'Water',
       fmtVolume(total),
-      goal ? 'of ' + fmtVolume(goal) : 'Today',
+      goal ? (state.settings.waterGuide && state.settings.coach !== false ? coachNumHtml('of ' + fmtVolume(goal)) : 'of ' + fmtVolume(goal)) : 'Today',
       goal ? glanceMeter(pct, total >= goal ? ' is-complete' : '') : '',
       'Log',
       quick,
@@ -4243,33 +4259,109 @@
         ? { text: "Log last night's sleep", done: state.measurements.some((m) => m.trackerId === SLEEP_TRACKER_ID) }
         : { text: 'Log your first measurement', done: state.measurements.length > 0 };
     const steps = [
-      s.trackWorkout && { text: 'Log your first workout', done: logged('lift') || logged('cardio'), run: go('workout') },
-      !s.trackWorkout && cardioTracked() && { text: 'Log your first run or ride', done: logged('cardio'), run: go('workout') },
-      domainTracked('daily') && { text: 'Add a habit, stretches or a daily target', done: activeExercises().some(isDailyEx), run: () => openExerciseForm(null, { section: 'daily' }) },
-      domainTracked('measurements') && { ...bodyStep, run: go('measurements') },
+      s.trackWorkout && { area: 'workout', text: 'Log your first workout', done: logged('lift') || logged('cardio'), run: go('workout') },
+      !s.trackWorkout && cardioTracked() && { area: 'workout', text: 'Log your first run or ride', done: logged('cardio'), run: go('workout') },
+      domainTracked('daily') && { area: 'habits', text: 'Add a habit, stretches or a daily target', done: activeExercises().some(isDailyEx), run: () => openExerciseForm(null, { section: 'daily' }) },
+      domainTracked('measurements') && { area: 'body', ...bodyStep, run: go('measurements') },
       domainTracked('water') && { text: 'Log a glass of water', done: state.waterEntries.length > 0, run: go('water') },
       domainTracked('food') && { text: 'Log something you ate', done: state.food.entries.length > 0, run: go('food') },
     ].filter(Boolean);
     if (days >= 3) steps.push({ text: 'Make your first backup', done: !!s.lastBackupAt, run: exportBackup });
     return steps;
   }
+  // An area added later gets its own short first steps for a week, under its name.
+  function areaFirstSteps(key, from) {
+    const since = (list) => list.some((e) => e.date >= from);
+    const lifts = (cardio) => since(state.entries.filter((e) => { const ex = exerciseById(e.exerciseId); return ex && !isDailyEx(ex) && (ex.kind === 'cardio') === cardio; }));
+    const go = (cat) => () => { if (cat === 'workout') logEx.pickerOpen = true; openLogCategory(cat); };
+    const body = activeTrackers();
+    const weight = body.find((t) => t.id === BODY_WEIGHT_TRACKER_ID);
+    const weighIns = (id) => since(state.measurements.filter((m) => m.trackerId === id && !m.fromSetup));
+    const steps = {
+      lifting: [{ text: 'Log your first lift', done: lifts(false), run: go('workout') }],
+      cardio: [{ text: 'Log your first run or ride', done: lifts(true), run: go('workout') }],
+      habits: [{ text: 'Add a habit, stretches or a daily target', done: activeExercises().some(isDailyEx), run: () => openExerciseForm(null, { section: 'daily' }) },
+        { text: 'Check off something today', done: since(state.entries.filter(isDailyEntry)), run: go('daily') }],
+      body: [weight ? { text: "Log today's weight", done: weighIns(weight.id), run: go('measurements') }
+        : body.some((t) => t.kind === 'sleep') ? { text: "Log last night's sleep", done: weighIns(SLEEP_TRACKER_ID), run: go('measurements') }
+          : { text: 'Log your first measurement', done: since(state.measurements.filter((m) => !m.fromSetup)), run: go('measurements') },
+      weight && { text: 'Set a target weight (optional)', done: weight.goal != null, run: () => openTrackerForm(weight.id, { goalOnly: true }) }],
+      water: [{ text: 'Log a glass of water', done: since(state.waterEntries), run: go('water') }],
+      food: [{ text: 'Log something you ate', done: since(state.food.entries), run: go('food') }],
+    }[key] || [];
+    return steps.filter(Boolean);
+  }
   function renderGettingStarted() {
     const host = byId('gettingStarted');
     const from = state.settings.gettingStartedFrom;
-    const steps = from && !state.settings.gettingStartedDone && dayGap(from, todayISO()) < 7 ? gettingStartedSteps() : [];
+    let steps = from && !state.settings.gettingStartedDone && dayGap(from, todayISO()) < 7 ? gettingStartedSteps() : [];
+    let title = 'Getting started';
+    const added = state.settings.areaAdded;
+    if ((!steps.length || steps.every((x) => x.done)) && added && !added.done && dayGap(added.from, todayISO()) < 7 && areaByKey(added.key) && state.settings[areaByKey(added.key).setting]) {
+      steps = areaFirstSteps(added.key, added.from);
+      title = `${areaByKey(added.key).name} is on`;
+    }
     host.hidden = !steps.length || steps.every((x) => x.done);
     if (host.hidden) { host.innerHTML = ''; return; }
-    host.innerHTML = `<div class="gs-head"><h3>Getting started</h3><span class="muted-text">${steps.filter((x) => x.done).length} of ${steps.length}</span>
+    host.innerHTML = `<div class="gs-head"><h3>${escapeHtml(title)}</h3><span class="muted-text">${steps.filter((x) => x.done).length} of ${steps.length}</span>
         <button type="button" class="icon-btn-sm" data-gs-close aria-label="Close Getting started">${CLOSE_ICON_SVG}</button></div>
       ${steps.map((x, i) => `<button type="button" class="gs-step${x.done ? ' is-done' : ''}" data-gs="${i}"${x.done ? ' disabled' : ''}>
         <span class="daily-cb${x.done ? ' is-on' : ''}" aria-hidden="true">${x.done ? CHECK_ICON_SVG : ''}</span><span class="grow">${x.text}</span>${x.done ? '' : CHEVRON_RIGHT_SVG}</button>`).join('')}`;
     host.querySelectorAll('[data-gs]').forEach((b) => b.addEventListener('click', () => steps[Number(b.dataset.gs)].run()));
-    host.querySelector('[data-gs-close]').addEventListener('click', () => { state.settings.gettingStartedDone = true; if (save()) renderHome(); });
+    host.querySelector('[data-gs-close]').addEventListener('click', () => {
+      if (title === 'Getting started') state.settings.gettingStartedDone = true; else state.settings.areaAdded = { ...added, done: true };
+      if (save()) renderHome();
+    });
+  }
+
+  // Coach's mark beside a coached number, and its note: the one place Coach speaks on a screen.
+  const coachMarkHtml = (size = 'sm') => `<span class="coach-mark is-${size}" aria-hidden="true">${STATIC_ICONS.coach}</span>`;
+  const coachNumHtml = (text) => `<span class="coach-num" title="Suggested by Coach">${coachMarkHtml('xs')}<span>${text}</span></span>`;
+  function coachNoteHtml(who, say, opts = {}) {
+    return `<div class="coach-note">${coachMarkHtml('md')}<div class="grow"><span class="coach-who">${escapeHtml(who)}</span>
+      ${opts.big ? `<span class="coach-big num">${opts.big}</span>` : ''}<span class="coach-say">${say}</span>${opts.acts ? `<div class="coach-acts">${opts.acts}</div>` : ''}</div></div>`;
+  }
+
+  // Home's Coach note sits under the streak: the next planned lift and why, or how water is
+  // going late in the day. Later puts it away until tomorrow.
+  function coachMessage() {
+    if (state.settings.coach === false || state.settings.coachLater === todayISO()) return null;
+    const today = todayISO();
+    if (state.settings.trackWorkout && coached('showSuggestions')) {
+      const lifts = trainingExercises().filter((ex) => showPlan(ex) && !entriesFor(ex.id).some((e) => e.date === today));
+      const ex = lifts.find(isFavoriteExercise) || lifts[0];
+      if (ex) {
+        const tip = liftTip(ex);
+        if (tip.headline) return { key: 'lift', big: `${escapeHtml(ex.name)} ${escapeHtml(tip.headline)}`, say: escapeHtml(tip.detail || 'Your next session, worked out from the last one.'), act: 'Start', run: () => openLogFor(ex.id) };
+      }
+    }
+    const goal = state.water.goalMl;
+    const hour = new Date().getHours();
+    if (domainTracked('water') && goal && hour >= 14) {
+      const total = waterTotalForDate(today);
+      const due = goal * Math.min(1, (hour - 7) / 14);
+      const cup = state.water.cups[0];
+      if (cup && total + cup.amountMl < due) {
+        const behind = Math.max(1, Math.round((due - total) / cup.amountMl));
+        return { key: 'water', say: `${escapeHtml(fmtVolume(total))} of ${escapeHtml(fmtVolume(goal))} so far: about ${plural(behind, cup.name.toLowerCase())} behind for this time of day.`, act: `+ ${escapeHtml(cup.name)}`, run: () => logWaterAmount(cup.amountMl, cup.id) };
+      }
+    }
+    return null;
+  }
+  function renderHomeCoach() {
+    const host = byId('homeCoach');
+    const m = coachMessage();
+    host.hidden = !m;
+    if (!m) { host.innerHTML = ''; return; }
+    host.innerHTML = coachNoteHtml('Coach', m.say, { big: m.big, acts: `<button type="button" class="coach-btn is-fill" data-coach-go>${m.act}</button><button type="button" class="coach-btn" data-coach-later>Later</button>` });
+    host.querySelector('[data-coach-go]').onclick = m.run;
+    host.querySelector('[data-coach-later]').onclick = () => { state.settings.coachLater = todayISO(); if (save()) renderHome(); };
   }
 
   function renderHome() {
     renderSetupReviewBanner();
     renderHomeNotice();
+    renderHomeCoach();
     renderGettingStarted();
     renderSummary();
     renderChecklist(activeExercises());
@@ -4382,7 +4474,7 @@
   // and body weight, a dot at your best estimated 1RM and a dashed line at the goal. Null
   // when the lift has no 1RM table or Profile lacks sex or weight; the plain bar shows then.
   function liftLadderHtml(g) {
-    if (!state.settings.showStrengthLevel || g.ex.kind !== 'weight') return null;
+    if (!coached('showStrengthLevel') || g.ex.kind !== 'weight') return null;
     const info = strengthLevelInfo(g.ex);
     const r = info && info.results && info.results.find((x) => x.mode === '1rm');
     if (!r || r.value == null) return null;
@@ -4809,7 +4901,7 @@
   }
 
   function muscleSetsCard() {
-    if (!domainTracked('workout') || !state.settings.showMuscleSets) return null;
+    if (!domainTracked('workout') || !coached('showMuscleSets')) return null;
     const weeks = rangeWeeks();
     const { muscles, direct, areas } = muscleSetsByWeek(weeks);
     const groups = MAP_GROUPS.filter((g) => areas[g]);
@@ -4899,7 +4991,7 @@
   const recoveryKey = () => `<div class="mm-key"><span>Just trained${keyScale(['r3', 'r2', 'r1', 'l0'])}Ready</span></div>`;
 
   function recoveryCard() {
-    if (!domainTracked('workout') || !state.settings.showRecovery) return null;
+    if (!domainTracked('workout') || !coached('showRecovery')) return null;
     if (!state.entries.some((e) => { const ex = exerciseById(e.exerciseId); return ex && countsForMuscles(ex); })) return null;
     const now = new Date();
     const rec = recoveryByMuscle(now);
@@ -5560,7 +5652,7 @@
     return { start: values[0], startDate: list[0].date, min: values[lo], minDate: list[lo].date, max: values[hi], maxDate: list[hi].date };
   }
   function bmiCardHtml() {
-    if (!state.settings.showWeightInsights) return '';
+    if (!coached('showWeightInsights')) return '';
     const bmi = weightInsights()?.bmi;
     const adult = !(state.profile.age != null && state.profile.age < 20);
     const history = bmi ? bmiHistory() : null;
@@ -6042,7 +6134,7 @@
     const suggestion = calc.enabled ? computeNutritionTargets(calc.activityLevel, calc.goal) : null;
     const trackedKeys = trackedMacroKeys();
     // With guidance on, the %DV is appended to each row instead of a second table.
-    const guidanceOn = state.settings.showMacroGuidance;
+    const guidanceOn = coached('showMacroGuidance');
     let anyDvShown = false;
     const rows = trackedKeys.map((k) => {
       const goalInfo = macroGoalInfo(k);
@@ -6165,6 +6257,7 @@
     'chevron-right': '<path d="m9 18 6-6-6-6"/>',
     'chevron-down': '<path d="m6 9 6 6 6-6"/>',
     'chevron-up': '<path d="m18 15-6-6-6 6"/>',
+    pencil: '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/>',
     plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
     minus: '<path d="M5 12h14"/>',
   };
@@ -7629,6 +7722,8 @@
   const CHEVRON_RIGHT_SVG = lucide('<path d="m9 18 6-6-6-6"/>');
   const CHECK_ICON_SVG = lucide('<path d="M20 6 9 17l-5-5"/>');
   const STATIC_ICONS = {
+    // Coach's mark: a clipboard, a coach's tool rather than a face.
+    coach: lucide('<rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/>'),
     layers: lucide('<path d="M12 3 2 8l10 5 10-5zM2 12l10 5 10-5M2 16l10 5 10-5"/>'),
     table: lucide('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14h18M10 9v11"/>'),
     disclosure: CHEVRON_RIGHT_SVG,
@@ -8007,13 +8102,13 @@
       `<button type="button" class="pref-link" role="radio" aria-checked="${t.id === select.value}" data-tracker-pick="${t.id}">${trackerIconHtml(t)}<span>${escapeHtml(t.name)}</span></button>`;
     const lastPart = parts.map(last).sort().pop();
     let html = shown.map(row).join('');
-    if (!q && parts.length)
+    if (!q && (parts.length || state.settings.bodyParts))
       html += `<button type="button" class="pref-link" data-log-parts><span class="setting-icon">${itemIconSvg('ruler')}</span><span>Body measurements<small>${plural(parts.length, 'part')}${lastPart ? ' · last ' + fmtDateShort(lastPart) : ''}</small></span>${CHEVRON_RIGHT_SVG}</button>`;
     // Lab results stay out of sight until one is saved; a search for lab words or a marker
     // name still finds the form.
     const L = window.FitLabs;
     const labIcon = `<span class="setting-icon">${itemIconSvg('flask-conical')}</span>`;
-    if (labRows().length ? !q || 'lab results'.includes(q) || L.wants(q) || L.matches(q).length : L.wants(q))
+    if (labRows().length || state.settings.bodyLabs ? !q || 'lab results'.includes(q) || L.wants(q) || L.matches(q).length : L.wants(q))
       html += `<button type="button" class="pref-link" data-log-lab>${labIcon}<span>Lab result<small>Type in a result from a blood test</small></span>${CHEVRON_RIGHT_SVG}</button>`;
     else if (q && !labRows().length)
       html += L.matches(q).slice(0, 4).map((m) => `<button type="button" class="pref-link" data-log-marker="${escapeHtml(m)}">${labIcon}<span>${escapeHtml(m)}<small>Lab result</small></span>${CHEVRON_RIGHT_SVG}</button>`).join('');
@@ -9676,10 +9771,10 @@
         if (!metrics.some((m) => m[0] === itemMetric[exId])) itemMetric[exId] = metrics[0][0];
         cards.push({ ...movementCard(ex, itemMetric[exId]), name: 'Trend', range: true });
       }
-      const suggestions = habit || !state.settings.showSuggestions ? [] : suggestNextTarget(ex);
+      const suggestions = habit || !coached('showSuggestions') ? [] : suggestNextTarget(ex);
       const levels = habit ? ''
-        : ex.kind === 'cardio' ? (state.settings.showPaceLevel ? runStandardsDetailHtml(ex) : '')
-        : (state.settings.showStrengthLevel ? strengthStandardsDetailHtml(ex) : '');
+        : ex.kind === 'cardio' ? (coached('showPaceLevel') ? runStandardsDetailHtml(ex) : '')
+        : (coached('showStrengthLevel') ? strengthStandardsDetailHtml(ex) : '');
       body.innerHTML = `
         <div class="card">${exerciseHeadlineHtml(ex)}</div>
         ${routine ? routineListHtml(ex) : ''}
@@ -10480,8 +10575,8 @@
       const history = measurementsFor(trackerId).slice().sort((a, b) => (b.date + b.id).localeCompare(a.date + a.id));
       const card = { ...trackerChartCard(tracker, { withEstimate: true }), name: 'Trend', range: true };
       // BMI and the sleep breakdown, each behind its own switch in Settings.
-      const isWeight = tracker.id === BODY_WEIGHT_TRACKER_ID && state.settings.showWeightInsights;
-      const isSleep = tracker.kind === 'sleep' && state.settings.showSleepInsights;
+      const isWeight = tracker.id === BODY_WEIGHT_TRACKER_ID && coached('showWeightInsights');
+      const isSleep = tracker.kind === 'sleep' && coached('showSleepInsights');
       const bmi = isWeight ? (weightInsights() || {}).bmi : null;
       const insightFold = isWeight ? foldHtml('bmi', 'BMI', bmi ? `${bmi.value} · ${bmi.category}` : '', bmiDetailHtml())
         : isSleep ? foldHtml('sleep', 'Sleep insights', '', sleepInsightDetailHtml())
@@ -11047,7 +11142,7 @@
     showPaceLevelSwitch: 'showPaceLevel', showSleepInsightsSwitch: 'showSleepInsights',
     showMacroGuidanceSwitch: 'showMacroGuidance', showRpeSwitch: 'showRpe', simpleLiftFormSwitch: 'simpleLiftForm',
     showSuggestionsSwitch: 'showSuggestions', showMuscleSetsSwitch: 'showMuscleSets', showRecoverySwitch: 'showRecovery', dailyWorkoutGoalSwitch: 'dailyWorkoutGoal', workoutGoalWeeklySwitch: 'workoutGoalWeekly',
-    showChartTablesSwitch: 'showChartTables',
+    showChartTablesSwitch: 'showChartTables', coachSwitch: 'coach',
   };
   // Home-block switches write into settings.homeSections rather than a flat key.
   const homeSwitches = {
@@ -11066,9 +11161,10 @@
       ['cardio','footprints','Running & cardio','Distance and running level']]],
     ['Personalize',[
       ['areas','calendar','Tracking areas','Workout, Routine, Body, Water, Food'],
+      ['coach','coach','Coach','Suggestions, levels and calculators'],
       ['week','calendar','Workout days',''],
       ['layout','layers','Home screen','Section order and visibility'],
-      ['insights','gauge','Charts & insights','Tables, muscle groups and recovery'],
+      ['insights','gauge','Charts','Tables under charts'],
       ['profile','person','Profile & units','']]],
     ['Data & help',[
       ['backup','download','Backup & restore','Export, import or erase data'],
@@ -11107,9 +11203,7 @@
     const s = state.settings;
     const w = workoutWeeks();
     byId('subtitle-week').textContent = plural(w.goal, 'day') + ' a week · ' + weekSources[workoutSource()];
-    byId('subtitle-lifting').textContent = !s.trackWorkout
-      ? 'Off'
-      : (s.showSuggestions ? 'Next session tips on' : 'Tips off') + ' · RPE ' + (s.showRpe ? 'on' : 'off');
+    byId('subtitle-lifting').textContent = !s.trackWorkout ? 'Off' : 'RPE ' + (s.showRpe ? 'on' : 'off') + (s.simpleLiftForm ? ' · Easy, Good or Hard' : '');
     byId('subtitle-profile').textContent = [s.weightUnit, s.distanceUnit, s.lengthUnit, Units.volumeUnitLabel()].join(', ');
     // Settings for an area that is off stay out of the way; Tracking areas turns it on.
     const link = (id) => document.querySelector(`#view-settings .pref-link[data-pref="${id}"]`);
@@ -11121,6 +11215,7 @@
     const on = [s.trackWorkout && 'Lifting', cardioTracked() && 'Cardio', domainTracked('daily') && 'Routine', domainTracked('measurements') && 'Body',
       domainTracked('water') && 'Water', domainTracked('food') && 'Food'].filter(Boolean);
     byId('subtitle-areas').textContent = on.length ? on.join(', ') : 'Nothing tracked yet';
+    byId('subtitle-coach').textContent = s.coach === false ? 'Off: just logging' : 'On';
   }
   function buildSettings() {
     const root = byId('view-settings');
@@ -11168,10 +11263,23 @@
       parts[id].append(group);
       ids.forEach((key) => group.append(byId(key + 'Switch').closest('.setting-row')));
     }
-    relocate('lifting', ['trackWorkout', 'showSuggestions', 'showRpe', 'simpleLiftForm', 'showStrengthLevel']);
-    relocate('cardio', ['trackCardio', 'showPaceLevel']);
-    relocate('areas', ['trackHabits', 'dailyWorkoutGoal', 'workoutGoalWeekly', 'trackMeasurements', 'trackWater', 'trackFood', 'showMacroGuidance']);
-    relocate('insights', ['showChartTables', 'showMuscleSets', 'showRecovery', 'showWeightInsights', 'showSleepInsights']);
+    relocate('lifting', ['trackWorkout', 'showRpe', 'simpleLiftForm']);
+    relocate('cardio', ['trackCardio']);
+    relocate('areas', ['trackHabits', 'dailyWorkoutGoal', 'workoutGoalWeekly', 'trackMeasurements', 'trackWater', 'trackFood']);
+    parts.areas.insertAdjacentHTML('beforeend', '<h3 class="areas-add-head">Add more</h3><div class="card card-list" id="areasAddList"></div>');
+    relocate('insights', ['showChartTables']);
+    // Coach: the main switch, then each suggestion by area. They show while Coach and their area are on.
+    relocate('coach', ['coach']);
+    [['Lifting', 'trackWorkout', ['showSuggestions', 'showStrengthLevel', 'showMuscleSets', 'showRecovery']], ['Cardio', 'trackCardio', ['showPaceLevel']],
+      ['Body', 'trackMeasurements', ['showWeightInsights', 'showSleepInsights']], ['Food', 'trackFood', ['showMacroGuidance']]].forEach(([name, area, keys]) => {
+      const wrap = document.createElement('div');
+      wrap.className = 'coach-group';
+      wrap.dataset.area = area;
+      wrap.innerHTML = `<h3>${name}</h3><div class="card card-list"></div>`;
+      keys.forEach((key) => wrap.lastElementChild.append(byId(key + 'Switch').closest('.setting-row')));
+      parts.coach.append(wrap);
+    });
+    parts.coach.insertAdjacentHTML('beforeend', '<p class="muted-text coach-off-note">Off, Fit Log keeps and charts what you enter, and suggests nothing.</p><button type="button" class="btn btn-secondary btn-block" id="coachNumbersBtn">How Coach works out its numbers</button>');
     // Keep tracking switches in reach without a second navigation level.
     for (const id of ['trackCardioSwitch', 'trackWorkoutSwitch']) {
       const row = byId(id).closest('.setting-row').cloneNode(true);
@@ -11181,6 +11289,7 @@
       sw.onclick = () => byId(id).click();
       parts.areas.firstElementChild.prepend(row);
     }
+    parts.areas.insertAdjacentHTML('afterbegin', '<p class="muted-text areas-lead">Turning an area off hides it. Everything you logged stays, ready for when it comes back.</p>');
     const tables = byId('showChartTablesSwitch').parentElement.firstElementChild;
     tables.className = 'setting-row-label';
     tables.innerHTML =
@@ -11188,6 +11297,7 @@
       STATIC_ICONS.table +
       '</span><span>Tables under charts<span class="muted-text">Add a table option to each chart</span></span>';
     for (const row of root.querySelectorAll('.pref-page .setting-row.is-sub')) row.classList.remove('is-sub');
+    byId('coachNumbersBtn').onclick = () => byId('aboutNumbersBtn').click();
     parts.layout.innerHTML +=
       '<p class="muted-text">Drag the handle to reorder. Hide a section without turning off tracking.</p><h3>Always first</h3><div class="card card-list"><div class="pref-link"><span class="setting-icon">' +
       STATIC_ICONS.calendar +
@@ -11319,6 +11429,26 @@
         || (row.dataset.needs === 'workoutGoal' && !state.settings.dailyWorkoutGoal)
         || (row.dataset.needs === 'simpleLift' && !state.settings.simpleLiftForm && !state.settings.simpleLiftFormKeep);
     });
+    // Coach's own switches show while Coach is on, under the areas in use.
+    const coachOn = state.settings.coach !== false;
+    document.querySelectorAll('.coach-group').forEach((g) => {
+      g.hidden = !coachOn || !state.settings[g.dataset.area] || ![...g.querySelectorAll('.setting-row')].some((r) => !r.hidden);
+    });
+    byId('coachNumbersBtn').hidden = !coachOn;
+    document.querySelector('.coach-off-note').hidden = coachOn;
+    // Tracking areas: the areas in use keep their switch; the rest are offered under "Add more".
+    const areasPage = document.querySelector('[data-settings-page="areas"]');
+    const off = AREAS.filter((x) => !state.settings[x.setting]);
+    AREAS.forEach((x) => {
+      const sw = areasPage.querySelector(`#${x.setting}Switch, [data-mirror="${x.setting}Switch"]`);
+      if (sw) sw.closest('.setting-row').hidden = !state.settings[x.setting];
+    });
+    areasPage.querySelector('.areas-add-head').hidden = !off.length;
+    const addList = byId('areasAddList');
+    addList.hidden = !off.length;
+    addList.innerHTML = off.map((x) => `<div class="setting-row area-add-row"><span class="setting-row-label"><span class="setting-icon">${areaIcon(x.key)}</span><span>${x.name}<span class="muted-text">${x.desc}</span></span></span>
+      <button type="button" class="btn btn-secondary btn-sm" data-area-add="${x.key}">Add</button></div>`).join('');
+    addList.querySelectorAll('[data-area-add]').forEach((b) => (b.onclick = () => turnAreaOn(b.dataset.areaAdd)));
 
     document.getElementById('distanceUnitSegmented').closest('.setting-row').hidden = !state.settings.trackCardio;
     document.getElementById('volumeUnitSegmented').closest('.setting-row').hidden = !state.settings.trackWater;
@@ -11361,11 +11491,11 @@
     const st = state.settings;
     const on = {
       sleep: st.trackMeasurements && activeTrackers().some((t) => t.kind === 'sleep'),
-      weeklySets: st.trackWorkout && st.showMuscleSets, recovery: st.trackWorkout && st.showRecovery, oneRM: st.trackWorkout, nextSession: st.trackWorkout && st.showSuggestions,
-      workoutGoal: st.trackHabits && st.dailyWorkoutGoal, muscles: st.trackWorkout && (st.showMuscleSets || st.showRecovery),
-      setupGoals: st.trackWorkout, plates: st.trackWorkout, bodyTrend: st.trackMeasurements,
-      liftLevels: st.trackWorkout && st.showStrengthLevel, runLevels: st.trackCardio && st.showPaceLevel,
-      bmi: st.trackMeasurements && st.showWeightInsights, calories: st.trackFood, protein: st.trackFood, dv: st.trackFood, water: st.trackWater,
+      weeklySets: st.trackWorkout && coached('showMuscleSets'), recovery: st.trackWorkout && coached('showRecovery'), oneRM: st.trackWorkout, nextSession: st.trackWorkout && coached('showSuggestions'),
+      workoutGoal: st.trackHabits && st.dailyWorkoutGoal, muscles: st.trackWorkout && (coached('showMuscleSets') || coached('showRecovery')),
+      setupGoals: st.trackWorkout && st.coach !== false, plates: st.trackWorkout, bodyTrend: st.trackMeasurements,
+      liftLevels: st.trackWorkout && coached('showStrengthLevel'), runLevels: st.trackCardio && coached('showPaceLevel'),
+      bmi: st.trackMeasurements && coached('showWeightInsights'), calories: st.trackFood, protein: st.trackFood, dv: st.trackFood && st.coach !== false, water: st.trackWater,
     };
     const inUse = (r) => on[r.id] !== false;
     const unused = S.REFERENCES.filter((r) => !inUse(r));
@@ -11479,62 +11609,80 @@
   // The step list is computed from the Interests answers (setupStepSequence()),
   // so `setupStepIndex` indexes whatever that sequence currently is. Turning an
   // interest off removes its step.
+  // A fresh set of answers. The same shape serves the setup wizard and the sheet that sets up one
+  // area later (openAreaSheet), which fills it from what the app already knows.
+  function newSetupAnswers() {
+    return {
+      // What this install tracks (see renderSetupStepInterests); nothing starts ticked.
+      interests: { lifting: false, running: false, habits: false, bodyweight: false, water: false, food: false },
+      // Coach me or Just log (renderSetupStepHelp). Coach adds the questions its suggestions need.
+      coach: true,
+      // How the calorie target is set: 'calc' | 'manual' | 'none'.
+      calorieMode: 'none', calorieManual: '', calorieGoal: 'maintain', commonFoods: true, macros: null,
+      heightFt: '', heightIn: '', heightCm: '',
+      weight: '', age: '', sex: '',
+      // Which card first asked each personal answer ('profile' when it came from the app), and the
+      // card whose Change reopened them.
+      askedOn: {}, profileEdit: null,
+      // Body: what to track, and an optional target weight. '' = none.
+      trackWeight: true, trackSleep: true, bodyParts: false, bodyLabs: false, weightGoalValue: '',
+      // Habits ticked on the Routine card (catalog ids), custom ones typed in, and whether the full list is open.
+      habits: {}, habitsAll: false, customHabits: [], habitForm: null,
+      // Goals ticked on the Lifting and Routine cards: id -> { on, mode: 'fixed'|'standard', tier, text }.
+      // `text` is what the goal box holds once edited; null means the typical goal, untouched.
+      liftGoals: {}, customGoals: [], goalForm: null, experience: 'new', goalsOpen: false,
+      // Workout days a week, kept as the Workout streak's target (settings.weekTarget).
+      workoutDays: '3',
+      // Cardio goals ticked on the Cardio card: id -> { on, type: 'distance'|'pace'|'both', dist, min, sec }
+      // (each null until edited).
+      cardioGoals: {},
+      // Water: 'calc' | 'manual' | 'none', the activity level, the goal box once edited (null = the
+      // guide's number), and the cup the Home + button adds.
+      waterMode: 'calc', waterActivity: 'moderate', waterText: null, waterCup: 'glass', waterCupText: '',
+    };
+  }
   let setupStepIndex = 0;
-  let setupAnswers = {
-    // What this install tracks (see renderSetupStepInterests); nothing starts ticked. Body
-    // includes Sleep. Lifting and Cardio also decide which exercises are added to the library.
-    interests: { lifting: false, running: false, habits: false, bodyweight: false, water: false, food: false },
-    // How the calorie target is set: 'calc' | 'manual' | 'none'.
-    calorieMode: 'none', calorieManual: '', calorieGoal: 'maintain', commonFoods: true, macros: null,
-    heightFt: '', heightIn: '', heightCm: '',
-    weight: '', age: '', sex: '',
-    // "Skip" on a card of the About step empties it and locks its fields.
-    skipWeight: false, skipBody: false,
-    // Optional target weight, asked next to the weight when Body is on. '' = none.
-    weightGoalValue: '',
-    // Habits ticked on the last step (catalog ids), custom ones typed in, and whether the full list is open.
-    habits: {}, habitsAll: false, customHabits: [], habitForm: null,
-    // Lifting goals ticked on the Lifting step: id -> { on, mode: 'fixed'|'standard', tier, text }.
-    // `text` is what the goal box holds once edited; null means the typical goal, untouched.
-    liftGoals: {}, customGoals: [], goalForm: null, experience: 'new',
-    // Workout days a week, kept as the Workout streak's target (settings.weekTarget).
-    workoutDays: '3',
-    // Cardio goals ticked on the Cardio step: id -> { on, type: 'distance'|'pace'|'both', dist, min, sec }
-    // (each null until edited).
-    cardioGoals: {},
-    // Water guide: 'calc' | 'manual', the activity level, and the goal box once edited (null = the guide's number).
-    waterMode: 'calc', waterActivity: 'moderate', waterText: null,
-  };
+  let setupAnswers = newSetupAnswers();
+  // Set while one area's card is open in a sheet (openAreaSheet) rather than in the wizard.
+  let setupCardKey = null;
 
-  // Recomputed on every render. 'interests' comes first, then 'about' when an area uses it; the rest
-  // follow the Interests answers (changeable only at index 0). Habits closes the wizard.
+  // The areas, in the order their cards come. `interest` is the setup answer, `setting` the switch.
+  const AREAS = [
+    { key: 'lifting', interest: 'lifting', setting: 'trackWorkout', name: 'Lifting', desc: 'Sets, reps, weight and personal bests' },
+    { key: 'cardio', interest: 'running', setting: 'trackCardio', name: 'Cardio', desc: 'Running, walking, cycling, swimming' },
+    { key: 'body', interest: 'bodyweight', setting: 'trackMeasurements', name: 'Body', desc: 'Weight, sleep and other measurements' },
+    { key: 'water', interest: 'water', setting: 'trackWater', name: 'Water', desc: 'Glasses and bottles against a daily goal' },
+    { key: 'food', interest: 'food', setting: 'trackFood', name: 'Food', desc: 'Calories and macros, common foods ready' },
+    { key: 'habits', interest: 'habits', setting: 'trackHabits', name: 'Routine', desc: 'Habits, stretching, daily push-ups' },
+  ];
+  const areaByKey = (k) => AREAS.find((x) => x.key === k);
+  const areaIcon = (k) => ({ lifting: DOMAIN_TAB_ICONS.workout, cardio: STATIC_ICONS.footprints, body: DOMAIN_TAB_ICONS.measurements,
+    water: DOMAIN_TAB_ICONS.water, food: DOMAIN_TAB_ICONS.food, habits: STATIC_ICONS.daily })[k];
+
+  // Recomputed on every render: the two opening screens, one card per area picked, then Ready.
   function setupStepSequence() {
     const i = setupAnswers.interests;
-    // Routine alone has no numbers that need units or a body, so About is left out.
-    const seq = i.lifting || i.running || i.food || i.water || i.bodyweight ? ['interests', 'about'] : ['interests'];
-    if (i.lifting) seq.push('lifting');
-    if (i.running) seq.push('cardio');
-    if (i.food) seq.push('food');
-    if (i.water) seq.push('water');
-    if (i.habits) seq.push('habits');
-    return seq;
+    return ['interests', 'help', ...AREAS.filter((x) => i[x.interest]).map((x) => x.key), 'ready'];
   }
+  const currentSetupKey = () => setupCardKey || setupStepSequence()[setupStepIndex];
   const SETUP_STEP_LEADS = {
-    interests: 'Free, with no account, and everything stays on this phone. Pick only what you will use; anything left off stays out of sight until you turn it on in Settings.',
-    about: 'All optional. Each answer powers one thing, and every one can be skipped.',
-    lifting: 'All 1,142 exercises are ready to log, nothing to add first. Tick a lift only if you want a goal for it; goals can be changed later.',
-    cardio: 'Every cardio activity is ready to log, nothing to add first. Tick one only if you want a distance or pace goal for it.',
-    food: 'Set a daily calorie target and choose what to track. All of it can be changed in Manage > Food.',
-    water: 'A guide from your height and weight, or type your own number. You can change it in Manage > Water.',
-    habits: 'Anything you want to check off and keep consistent. Tap to add, or add your own; you can change how often later.',
+    interests: () => "Free, with no account, and everything stays on this phone. Pick what you'll use: each one gets a short setup next, and anything left off can be added later.",
+    help: () => 'Either way, everything you log is kept and charted. You can switch any time in Settings, Coach.',
+    lifting: () => (setupAnswers.coach ? 'Every exercise is ready to log. Coach needs a few answers to pick your starting weights.' : 'Every exercise is ready to log. Nothing is needed first.'),
+    cardio: () => 'Every cardio activity is ready to log. Tick one only if you want a distance or pace goal for it.',
+    body: () => 'Pick what to track. Anything left off can be added later in Manage.',
+    water: () => 'A daily goal, and the cup you reach for most.',
+    food: () => 'A daily calorie target and what to track. All of it can be changed in Manage, Food.',
+    habits: () => 'Anything you want to check off and keep consistent. Tap to add, or add your own.',
+    ready: () => 'Add more areas or change any answer later in Settings, Tracking areas.',
   };
-  const SETUP_STEP_TITLES = { interests: 'What do you want to track?', about: 'A little about you', lifting: 'Lifting goals', cardio: 'Cardio goals', food: 'Food targets', water: 'Daily water', habits: 'Your routine' };
+  const SETUP_STEP_TITLES = { interests: 'What do you want to track?', help: 'How much help do you want?', lifting: 'Lifting', cardio: 'Cardio', body: 'Body', water: 'Water', food: 'Food', habits: 'Routine', ready: 'All set' };
   // The picture beside each step's title.
   const SETUP_STEP_ICONS = {
-    get interests() { return itemIconSvg('target'); }, get about() { return itemIconSvg('standing'); },
+    get interests() { return itemIconSvg('target'); }, get help() { return STATIC_ICONS.coach; },
     get lifting() { return itemIconSvg('dumbbell'); }, get cardio() { return itemIconSvg('sport-shoe'); },
-    get food() { return itemIconSvg('apple'); }, get water() { return itemIconSvg('droplets'); },
-    get habits() { return STATIC_ICONS.habits; },
+    get body() { return itemIconSvg('ruler'); }, get food() { return itemIconSvg('apple'); }, get water() { return itemIconSvg('droplets'); },
+    get habits() { return STATIC_ICONS.habits; }, get ready() { return CHECK_ICON_SVG; },
   };
 
   // The topbar normally carries its own iOS safe-area padding (a sticky element
@@ -11553,6 +11701,7 @@
 
   function startSetupWizard() {
     setupStepIndex = 0;
+    if (!byId('view-setup').contains(byId('setupContent'))) byId('view-setup').insertBefore(setupContentHost(), byId('setupHomePreview'));
     new MutationObserver(() => { if (needsSetup) refreshSetupSummary(); }).observe(document.getElementById('setupContent'), { childList: true, subtree: true });
     hideAppChrome();
     switchTab('setup');
@@ -11576,29 +11725,28 @@
 
   function renderSetupStep() {
     const seq = setupStepSequence();
-    if (setupStepIndex >= seq.length) setupStepIndex = seq.length - 1; // an interest was turned off after its step: clamp to the new last step
+    if (setupStepIndex >= seq.length) setupStepIndex = seq.length - 1;
     const key = seq[setupStepIndex];
+    const areas = seq.filter((k) => areaByKey(k));
     document.getElementById('setupProgress').innerHTML = seq.map((_, i) => `<i class="${i <= setupStepIndex ? 'on' : ''}"></i>`).join('');
-    document.getElementById('setupKicker').textContent = setupStepIndex === 0 ? 'Welcome to Fit Log' : `Step ${setupStepIndex + 1} of ${seq.length}`;
+    document.getElementById('setupKicker').textContent = setupStepIndex === 0 ? 'Welcome to Fit Log'
+      : key === 'ready' ? 'Ready' : areaByKey(key) ? `${SETUP_STEP_TITLES[key]} · ${areas.indexOf(key) + 1} of ${areas.length}` : `Step ${setupStepIndex + 1} of ${seq.length}`;
     document.getElementById('setupStepLabel').textContent = SETUP_STEP_TITLES[key];
-    document.getElementById('setupLead').textContent = SETUP_STEP_LEADS[key] || '';
+    document.getElementById('setupLead').textContent = SETUP_STEP_LEADS[key]();
     document.getElementById('setupBackBtn').hidden = setupStepIndex === 0;
     document.getElementById('setupRestoreBtn').hidden = setupStepIndex !== 0;
-    document.getElementById('setupNextBtn').textContent = setupStepIndex === seq.length - 1 ? 'Open Fit Log' : 'Continue';
-    // A step that can be passed over whole gets a quiet second button.
-    const skipBtn = document.getElementById('setupSkipBtn');
-    skipBtn.hidden = !(key === 'about' || key === 'habits');
-    document.getElementById('setupHero').innerHTML = SETUP_STEP_ICONS[key] || '';
-    skipBtn.textContent = 'Skip';
+    document.getElementById('setupNextBtn').textContent = key === 'ready' ? 'Open Fit Log' : 'Continue';
+    document.getElementById('setupSkipBtn').hidden = true;
+    const hero = document.getElementById('setupHero');
+    hero.classList.toggle('is-coach', key === 'help');
+    hero.innerHTML = SETUP_STEP_ICONS[key] || '';
     window.scrollTo(0, 0);
-    if (key === 'interests') renderSetupStepInterests();
-    else if (key === 'about') renderSetupStepAbout();
-    else if (key === 'lifting') renderSetupStepLifting();
-    else if (key === 'cardio') renderSetupStepCardio();
-    else if (key === 'food') renderSetupStepFood();
-    else if (key === 'water') renderSetupStepWater();
-    else renderSetupStepHabits();
+    renderSetupCard(key);
     refreshSetupSummary();
+  }
+  function renderSetupCard(key) {
+    ({ interests: renderSetupStepInterests, help: renderSetupStepHelp, lifting: renderSetupStepLifting, cardio: renderSetupStepCardio,
+      body: renderSetupStepBody, water: renderSetupStepWater, food: renderSetupStepFood, habits: renderSetupStepHabits, ready: renderSetupStepReady })[key]();
   }
 
   // Independent on/off tiles: any combination is valid, including none. Tapping
@@ -11614,6 +11762,7 @@
   }
   function renderSetupStepInterests() {
     const i = setupAnswers.interests;
+    const system = setupUnitSystem();
     document.getElementById('setupContent').innerHTML = `
       <div class="setup-tiles">
         ${interestTileHtml('lifting', DOMAIN_TAB_ICONS.workout, 'Lifting', i.lifting, 'Sets, reps, weight and personal bests')}
@@ -11623,7 +11772,13 @@
         ${interestTileHtml('water', DOMAIN_TAB_ICONS.water, 'Water', i.water, 'Glasses and bottles against a daily goal')}
         ${interestTileHtml('bodyweight', DOMAIN_TAB_ICONS.measurements, 'Body', i.bodyweight, 'Weight, sleep and other measurements')}
       </div>
-      <div class="note-box">${uiIconInfo()}<span>Each choice adds one section to Home and one to Log. Nothing you leave off shows up anywhere.</span></div>`;
+      <div class="card pad setup-card">
+        <div class="setup-card-head"><span class="setup-card-title">${itemIconHtml('ruler', true)}<span class="lbl">Units</span></span></div>
+        <div class="segmented segmented-fill" id="setupUnitSeg" role="radiogroup" aria-label="Units">
+          <button type="button" role="radio" data-system="us" aria-checked="${system === 'us'}">US (lb, mi)</button>
+          <button type="button" role="radio" data-system="metric" aria-checked="${system === 'metric'}">Metric (kg, km)</button>
+        </div>
+      </div>`;
     document.querySelectorAll('#setupContent [data-interest]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const key = btn.dataset.interest;
@@ -11631,6 +11786,7 @@
         renderSetupStepInterests();
       });
     });
+    document.querySelectorAll('#setupUnitSeg button').forEach((b) => b.addEventListener('click', () => { setSetupUnitSystem(b.dataset.system); renderSetupStepInterests(); }));
   }
   const uiIconInfo = () => lucide('<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>');
 
@@ -11672,63 +11828,123 @@
     a.heightCanon = heightCm; a.heightShown = `${a.heightCm}|${a.heightFt}|${a.heightIn}`;
   }
 
-  function renderSetupStepAbout() {
-    const a = setupAnswers; const i = a.interests;
-    const system = setupUnitSystem();
+  /* Personal answers
+     Weight, height, age and sex are asked in the first card that uses them, then shown as a
+     line with Change on the cards after it. All of them are optional. */
+  const PROFILE_LABELS = { weight: 'Weight', height: 'Height', age: 'Age', sex: 'Sex' };
+  function setupProfileKnown(k) {
+    const a = setupAnswers;
+    if (k === 'weight') return parseFloat(a.weight) > 0;
+    if (k === 'height') return !!heightCmFromSetup();
+    if (k === 'age') return parseInt(a.age, 10) > 0;
+    return !!a.sex;
+  }
+  function setupProfileText(k) {
+    const a = setupAnswers;
+    if (k === 'weight') return `${a.weight} ${Units.weightUnitLabel()}`;
+    if (k === 'height') return state.settings.lengthUnit === 'cm' ? `${a.heightCm} cm` : `${a.heightFt || 0} ft ${a.heightIn || 0} in`;
+    if (k === 'age') return a.age;
+    return a.sex === 'male' ? 'Male' : 'Female';
+  }
+  // The fields this card needs that are still open, or the answers it borrows from earlier cards.
+  function setupProfileHtml(needs) {
+    const a = setupAnswers; const key = currentSetupKey();
+    const open = needs.filter((k) => !setupProfileKnown(k) || a.askedOn[k] === key || a.profileEdit === key);
+    open.forEach((k) => { if (!a.askedOn[k] || a.profileEdit === key) a.askedOn[k] = key; });
+    const known = needs.filter((k) => !open.includes(k));
     const cm = state.settings.lengthUnit === 'cm';
-    // Only questions for modules that use the answer are shown (see the note below).
-    const showWeight = i.lifting || i.bodyweight || i.food;
-    const showBody = i.lifting || i.food || i.running;
-    const why = (text) => `<div class="why">${uiIconInfo()}<span>${text}</span></div>`;
-    const skipLink = (key, skipped) => `<button type="button" class="link-btn" data-skip-card="${key}" aria-pressed="${skipped}">${skipped ? 'Add' : 'Skip'}</button>`;
-    const field = (id, value, suffix, label, extra = '', disabled = false) => `<div class="input-unit"><input type="number" ${extra} id="${id}" value="${escapeHtml(value)}" aria-label="${label}" ${disabled ? 'disabled' : ''} /><span class="u">${suffix}</span></div>`;
-    document.getElementById('setupContent').innerHTML = `
-      <div class="card pad setup-card">
-        <div class="setup-card-head"><span class="setup-card-title">${itemIconHtml('ruler', true)}<span class="lbl">Units</span></span></div>
-        <div class="segmented segmented-fill" id="setupUnitSeg" role="radiogroup" aria-label="Units">
-          <button type="button" role="radio" data-system="us" aria-checked="${system === 'us'}">US (lb, mi)</button>
-          <button type="button" role="radio" data-system="metric" aria-checked="${system === 'metric'}">Metric (kg, km)</button>
-        </div>
-        ${why('Used for every number in the app. Stored in one standard unit underneath, so you can switch later without losing anything.')}
+    const field = (id, value, suffix, label, extra) => `<div class="input-unit"><input type="number" ${extra} id="${id}" value="${escapeHtml(value)}" aria-label="${label}" /><span class="u">${suffix}</span></div>`;
+    const html = {
+      weight: () => field('setupWeight', a.weight, Units.weightUnitLabel(), `Body weight in ${Units.weightUnitLabel()}`, 'step="any" min="0" inputmode="decimal"'),
+      height: () => (cm ? field('setupHeightCm', a.heightCm, 'cm', 'Height in centimeters', 'step="any" min="50" max="272" inputmode="decimal"')
+        : `<div class="input-pair">${field('setupHeightFt', a.heightFt, 'ft', 'Height, feet', 'step="1" min="0" max="8" inputmode="numeric"')}${field('setupHeightIn', a.heightIn, 'in', 'Height, inches', 'step="1" min="0" max="11" inputmode="numeric"')}</div>`),
+      age: () => field('setupAge', a.age, 'age', 'Age in years', 'step="1" min="1" max="120" inputmode="numeric"'),
+      sex: () => `<div class="segmented segmented-fill" id="setupSexSegmented" role="radiogroup" aria-label="Sex">
+          <button type="button" data-sex-choice="male" role="radio" aria-checked="${a.sex === 'male'}">Male</button>
+          <button type="button" data-sex-choice="female" role="radio" aria-checked="${a.sex === 'female'}">Female</button></div>`,
+    };
+    const labelled = (k) => `<span class="lbl">${PROFILE_LABELS[k]}</span>${html[k]()}`;
+    const fields = open.length === 2 && open.includes('weight') && open.includes('sex')
+      ? `<div class="input-pair">${html.weight()}${html.sex()}</div>`
+      : open.map((k) => (open.length > 1 ? labelled(k) : html[k]())).join('');
+    const from = (k) => (a.askedOn[k] === 'profile' ? 'your profile' : SETUP_STEP_TITLES[a.askedOn[k]] || 'earlier');
+    const sources = [...new Set(known.map(from))];
+    const line = known.length ? `<div class="from"><span>${known.map((k) => `${PROFILE_LABELS[k]} <b>${escapeHtml(setupProfileText(k))}</b>`).join(' · ')} from ${escapeHtml(sources.join(' and '))}</span>
+      <button type="button" class="link-btn" data-profile-edit>Change</button></div>` : '';
+    return fields + line;
+  }
+  function wireSetupProfile(rerender) {
+    const host = byId('setupContent');
+    host.querySelectorAll('#setupSexSegmented button').forEach((b) => b.addEventListener('click', () => {
+      captureSetupStep(); setupAnswers.sex = b.dataset.sexChoice; rerender();
+    }));
+    host.querySelector('[data-profile-edit]')?.addEventListener('click', () => { captureSetupStep(); setupAnswers.profileEdit = currentSetupKey(); rerender(); });
+    host.querySelectorAll('#setupWeight, #setupHeightCm, #setupHeightFt, #setupHeightIn, #setupAge').forEach((el) => el.addEventListener('change', () => {
+      // Feet alone already make a height; wait for the inches box so it isn't redrawn away.
+      if (el.id === 'setupHeightFt' && host.querySelector('#setupHeightIn')?.value === '') { captureSetupStep(); return; }
+      captureSetupStep(); rerender();
+    }));
+  }
+
+  // Coach me or Just log: the one choice that decides what the area cards ask.
+  function renderSetupStepHelp() {
+    const a = setupAnswers;
+    const opt = (coach, icon, title, body) => `<button type="button" class="help-opt${a.coach === coach ? ' is-on' : ''}" data-help="${coach ? 'coach' : 'log'}" role="radio" aria-checked="${a.coach === coach}">
+        ${icon}<span><span class="t">${title}</span>${body}</span><span class="help-radio" aria-hidden="true"></span></button>`;
+    byId('setupContent').innerHTML = `<div class="help-opts" role="radiogroup" aria-label="How much help">
+        ${opt(false, `<span class="help-ico">${uiIcon('pencil')}</span>`, 'Just log', '<span class="d">You type your own goals and weights. Fit Log saves them, charts them and keeps your streak. No suggestions.</span>')}
+        ${opt(true, coachMarkHtml('lg'), 'Coach me', `<span class="d">Coach suggests numbers from what you log:</span>
+          <ul><li>Starting weights, then the next weight for each lift</li><li>Goals that fit your size and experience</li><li>Water and calorie targets from a calculator</li><li>Strength and running levels, weekly trends</li></ul>`)}
       </div>
-      ${showWeight ? `<div class="card pad setup-card">
-        <div class="setup-card-head"><span class="setup-card-title">${itemIconHtml('scale', true)}<span class="lbl">Body weight</span></span>${skipLink('weight', a.skipWeight)}</div>
-        ${field('setupWeight', a.skipWeight ? '' : a.weight, Units.weightUnitLabel(), `Body weight in ${Units.weightUnitLabel()}`, 'step="any" min="0" inputmode="decimal"', a.skipWeight)}
-        ${i.bodyweight ? `<span class="lbl">Target weight (optional)</span>
-        ${field('setupWeightGoal', a.skipWeight ? '' : a.weightGoalValue, Units.weightUnitLabel(), `Target weight in ${Units.weightUnitLabel()}`, 'step="any" min="0" inputmode="decimal"', a.skipWeight)}` : ''}
-        ${why(`Used for ${[i.bodyweight && "your weight chart's starting point", i.lifting && 'strength standards such as bench press relative to body weight', i.food && 'the suggested calorie target'].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1')}.`)}
+      <div class="note-box">${uiIconInfo()}<span>Coach works only from what you enter and log, on this phone.</span></div>`;
+    byId('setupContent').querySelectorAll('[data-help]').forEach((b) => b.addEventListener('click', () => { a.coach = b.dataset.help === 'coach'; renderSetupStepHelp(); }));
+  }
+
+  // Body: what to track, today's and target weight, and height for BMI with Coach.
+  const BODY_PICKS = [
+    ['trackWeight', 'scale', 'Weight', 'Weigh-ins with a weekly trend'],
+    ['trackSleep', 'moon', 'Sleep', 'Hours and how well you slept'],
+    ['bodyParts', 'ruler', 'Measurements', 'Waist, chest, arms and more'],
+    ['bodyLabs', 'flask-conical', 'Lab results', "From a blood test, with the report's ranges"],
+  ];
+  function renderSetupStepBody() {
+    const a = setupAnswers;
+    byId('setupContent').innerHTML = `
+      <div class="card pick-wrap">${BODY_PICKS.map(([k, icon, name, d]) => pickRowHtml(`data-body-pick="${k}"`, icon, name, escapeHtml(d), !!a[k])).join('')}</div>
+      ${a.trackWeight ? `<div class="card pad setup-card">
+        <div class="setup-card-head"><span class="setup-card-title">${itemIconHtml('scale', true)}<span class="lbl">Weight</span></span></div>
+        ${setupProfileHtml(['weight'])}
+        <span class="lbl">Target (optional)</span>
+        <div class="input-unit"><input type="number" step="any" min="0" inputmode="decimal" id="setupWeightGoal" value="${escapeHtml(a.weightGoalValue)}" aria-label="Target weight in ${Units.weightUnitLabel()}" /><span class="u">${Units.weightUnitLabel()}</span></div>
       </div>` : ''}
-      ${i.bodyweight ? `<div class="card setup-card setup-sleep">${setupBoolRowHtml('setupTrackSleep', 'Track sleep too', a.trackSleep !== false)}</div>` : ''}
-      ${showBody ? `<div class="card pad setup-card">
-        <div class="setup-card-head"><span class="setup-card-title">${itemIconHtml('standing', true)}<span class="lbl">Height, age and sex</span></span>${skipLink('body', a.skipBody)}</div>
-        <div class="input-pair${cm ? '' : ' is-wide'}">
-          ${cm
-            ? field('setupHeightCm', a.skipBody ? '' : a.heightCm, 'cm', 'Height in centimeters', 'step="any" min="50" max="272" inputmode="decimal"', a.skipBody)
-            : `<div class="input-pair">${field('setupHeightFt', a.skipBody ? '' : a.heightFt, 'ft', 'Height, feet', 'step="1" min="0" max="8" inputmode="numeric" placeholder=""', a.skipBody)}${field('setupHeightIn', a.skipBody ? '' : a.heightIn, 'in', 'Height, inches', 'step="1" min="0" max="11" inputmode="numeric" placeholder=""', a.skipBody)}</div>`}
-          ${field('setupAge', a.skipBody ? '' : a.age, 'age', 'Age in years', 'step="1" min="1" max="120" inputmode="numeric" placeholder=""', a.skipBody)}
-        </div>
-        <div class="segmented segmented-fill" id="setupSexSegmented" role="radiogroup" aria-label="Sex">
-          <button type="button" data-sex-choice="male" role="radio" aria-checked="${a.sex === 'male'}" ${a.skipBody ? 'disabled' : ''}>Male</button>
-          <button type="button" data-sex-choice="female" role="radio" aria-checked="${a.sex === 'female'}" ${a.skipBody ? 'disabled' : ''}>Female</button>
-          <button type="button" data-sex-choice="" role="radio" aria-checked="${a.sex === ''}" ${a.skipBody ? 'disabled' : ''}>Skip</button>
-        </div>
-        ${why(`Used for ${[i.food && 'the suggested calorie target', i.lifting && 'strength benchmarks', i.running && 'pace benchmarks'].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1')}.${i.food ? ' Skip it and you type your own calorie number instead.' : ''}`)}
+      ${a.coach ? `<div class="card pad setup-card">
+        <div class="setup-card-head"><span class="setup-card-title">${itemIconHtml('standing', true)}<span class="lbl">Height</span></span></div>
+        ${setupProfileHtml(['height'])}
+        <div class="why">${uiIconInfo()}<span>With your height, Body also shows BMI.</span></div>
       </div>` : ''}`;
-    document.querySelectorAll('#setupUnitSeg button').forEach((b) => {
-      b.addEventListener('click', () => { captureSetupStep(); setSetupUnitSystem(b.dataset.system); renderSetupStepAbout(); });
-    });
-    document.querySelectorAll('#setupSexSegmented button').forEach((b) => {
-      b.addEventListener('click', () => { captureSetupStep(); a.sex = b.dataset.sexChoice; renderSetupStepAbout(); });
-    });
-    document.querySelectorAll('[data-skip-card]').forEach((b) => {
-      b.addEventListener('click', () => {
-        captureSetupStep();
-        if (b.dataset.skipCard === 'weight') { a.skipWeight = !a.skipWeight; if (a.skipWeight) a.weight = ''; }
-        else { a.skipBody = !a.skipBody; if (a.skipBody) { a.heightCm = ''; a.heightFt = ''; a.heightIn = ''; a.age = ''; a.sex = ''; } }
-        renderSetupStepAbout();
-      });
-    });
-    wireSetupBoolRow('setupTrackSleep', (v) => { captureSetupStep(); a.trackSleep = v; renderSetupStepAbout(); });
+    byId('setupContent').querySelectorAll('[data-body-pick]').forEach((b) => b.addEventListener('click', () => {
+      captureSetupStep(); a[b.dataset.bodyPick] = !a[b.dataset.bodyPick]; renderSetupStepBody();
+    }));
+    wireSetupProfile(renderSetupStepBody);
+  }
+
+  // The last screen: what Home will show, what Coach does first, and the first steps waiting.
+  function renderSetupStepReady() {
+    const a = setupAnswers; const i = a.interests;
+    const first = [
+      (i.lifting || i.running) && (i.lifting ? 'Log your first workout' : 'Log your first run or ride'),
+      i.habits && 'Add a habit, stretches or a daily target',
+      i.bodyweight && (a.trackWeight ? "Log today's weight" : a.trackSleep ? "Log last night's sleep" : 'Log your first measurement'),
+      i.water && 'Log a glass of water',
+      i.food && 'Log something you ate',
+    ].filter(Boolean);
+    const coachLine = i.lifting ? 'Your first lifts each get a starting weight. After that, every session sets the next one.'
+      : i.water || i.food ? 'Your targets come from your answers, and change as your weight does.'
+        : 'Coach adds levels and trends as you log.';
+    byId('setupContent').innerHTML = `${setupHomePreviewHtml()}
+      ${a.coach ? coachNoteHtml('Coach is on', escapeHtml(coachLine)) : ''}
+      ${first.length ? `<div class="card pad setup-card"><span class="lbl">First steps on Home</span>
+        ${first.map((t) => `<div class="gs-step is-static"><span class="daily-cb" aria-hidden="true"></span><span class="grow">${t}</span></div>`).join('')}</div>` : ''}`;
   }
 
   // Wizard last step: the habits catalog, with the five suggested ones up front and the rest
@@ -11739,30 +11955,27 @@
     const chips = [];
     const nHabits = Object.keys(a.habits).filter((k) => a.habits[k]).length + a.customHabits.length;
     const nGoals = (i.lifting ? setupLiftGoalCount() : 0) + (i.running ? setupCardioGoalCount() : 0);
-    const training = i.lifting || i.running;
-    // Until the first workout, Routine's Workout goal row stands in for the Workout card.
-    if (i.habits && (training || nHabits)) chips.push(['Routine', training && 'Workout days', nHabits && plural(nHabits, 'habit')].filter(Boolean).join(' · '));
-    else if (training) chips.push('Workout');
+    if (i.lifting || i.running) chips.push(i.lifting ? `Workout · ${a.workoutDays} days a week` : 'Workout');
+    if (i.habits) chips.push(nHabits ? `Routine · ${plural(nHabits, 'habit')}` : 'Routine');
     if (nGoals) chips.push(`Goals · ${nGoals}`);
     if (i.food) {
       const kcal = a.calorieMode === 'manual' ? Math.round(parseFloat(a.calorieManual)) : a.calorieMode === 'calc' ? (setupCalcPreview() || {}).calories : null;
       chips.push(kcal > 0 ? `Food · ${kcal.toLocaleString()} cal` : 'Food');
     }
     if (i.water) chips.push(setupWaterMl() == null ? 'Water · no daily goal' : `Water · ${fmtWaterAmount(setupWaterMl())}`);
-    if (i.bodyweight) chips.push(a.weightGoalValue !== '' ? 'Weight · goal set' : 'Weight');
-    const off = [!i.lifting && 'Lifting', !i.running && 'Cardio', !i.habits && 'Routine', !i.food && 'Food', !i.water && 'Water', !i.bodyweight && 'Body'].filter(Boolean);
+    if (i.bodyweight) chips.push(...[a.trackWeight && (a.weightGoalValue !== '' ? 'Weight · target set' : 'Weight'), a.trackSleep && 'Sleep', a.bodyParts && 'Measurements'].filter(Boolean));
+    const off = AREAS.filter((x) => !i[x.interest]).map((x) => x.name);
     return `<div class="card pad setup-card">
-      <div class="setup-card-head"><span class="tag tag-good">Ready</span><b>Here is what Home will show</b></div>
+      <div class="setup-card-head setup-ready-head"><span class="tag tag-good">Ready</span><b>Here is what Home will show</b></div>
       <div class="mini-chips">${chips.map((c) => `<span>${escapeHtml(c)}</span>`).join('')}</div>
-      <div class="muted-text">${off.length ? `${off.join(', ').replace(/, ([^,]*)$/, ' and $1')} ${off.length === 1 ? 'stays' : 'stay'} hidden. ` : ''}Change any of this in Settings, Tracking areas.</div>
+      ${off.length ? `<div class="muted-text">${off.join(', ').replace(/, ([^,]*)$/, ' and $1')} ${off.length === 1 ? 'stays' : 'stay'} hidden until you add ${off.length === 1 ? 'it' : 'them'}.</div>` : ''}
     </div>`;
   }
-  // The summary closes whichever step is last, and follows every change made on it.
+  // Ready is its own screen now, so the old summary box under the last step stays empty.
   function refreshSetupSummary() {
     const box = document.getElementById('setupHomePreview');
-    const seq = setupStepSequence();
-    box.hidden = setupStepIndex !== seq.length - 1 || setupStepIndex === 0;
-    box.innerHTML = box.hidden ? '' : setupHomePreviewHtml();
+    box.hidden = true;
+    box.innerHTML = '';
   }
 
   function renderSetupStepHabits() {
@@ -11788,7 +12001,11 @@
         ${form.error ? `<p class="setup-error" role="alert">${escapeHtml(form.error)}</p>` : ''}
         <div class="setup-actions-row"><button type="button" class="btn btn-primary" id="habitFormAdd">Add habit</button><button type="button" class="btn btn-ghost" id="habitFormCancel">Cancel</button></div>
       </div>` : `<button type="button" class="btn btn-secondary btn-block" id="setupHabitAdd">${uiIcon('plus')} Add your own habit</button>`}
+      <span class="lbl">Daily targets</span>
+      <div class="card pick-wrap">${SETUP_LIFTS.filter((d) => !isWeightGoal(d)).map(setupGoalRowHtml).join('')}</div>
+      <div class="note-box">${uiIconInfo()}<span>${a.coach ? 'Typical numbers follow your experience; change any of them.' : 'Tick one and type your own number.'} A daily total counts every set you log that day.</span></div>
 `;
+    wireSetupGoalRows(renderSetupStepHabits);
     document.querySelectorAll('#setupContent [data-habit]').forEach((b) => b.addEventListener('click', () => {
       a.habits[b.dataset.habit] = !a.habits[b.dataset.habit];
       b.setAttribute('aria-pressed', String(!!a.habits[b.dataset.habit]));
@@ -11923,8 +12140,6 @@
     return { distanceGoal: g.type !== 'pace' ? dist : null, paceGoal: g.type !== 'distance' ? pace : null };
   }
   // Picks the number of ticked goals, for the summary on the last step.
-  const setupDailyGoalTicked = () => SETUP_LIFTS.some((d) => !isWeightGoal(d) && (setupAnswers.liftGoals[d.id] || {}).on)
-    || setupAnswers.customGoals.some((c) => c.kind !== 'weight');
   const setupLiftGoalCount = () => SETUP_LIFTS.filter((d) => (setupAnswers.liftGoals[d.id] || {}).on).length + setupAnswers.customGoals.length;
   const setupCardioGoalCount = () => SETUP_CARDIO.filter((d) => (setupAnswers.cardioGoals[d.id] || {}).on).length;
 
@@ -11943,36 +12158,59 @@
   const setupSegHtml = (attr, label, options, current, extra = '') => `<div class="segmented segmented-fill${extra}" ${attr} role="radiogroup" aria-label="${label}">
     ${options.map(([v, l]) => `<button type="button" data-choice="${v}" role="radio" aria-checked="${current === v}">${l}</button>`).join('')}</div>`;
 
-  // Shown only when the Interests step turned Lifting on.
+  // One goal row of the Lifting or Routine card, with its panel when ticked. With Just log the
+  // box starts empty: the goal is whatever the person types.
+  function setupGoalRowHtml(def) {
+    const a = setupAnswers;
+    const coach = a.coach;
+    const canUseStandards = coach && parseFloat(a.weight) > 0 && a.sex !== '';
+    const bwLb = canUseStandards ? Units.displayToLb(parseFloat(a.weight)) : null;
+    const g = a.liftGoals[def.id];
+    const on = !!(g && g.on);
+    const mv = setupMv(def);
+    let panel = '';
+    if (on) {
+      if (def.lift && coach) panel += setupSegHtml(`data-lift-mode="${def.id}"`, `${mv.name} goal style`, [['fixed', 'Fixed weight'], ['standard', 'By body weight']], g.mode);
+      if (def.lift && coach && g.mode === 'standard' && canUseStandards) {
+        const rows = standardGoalPreviewRows(def.lift, bwLb, a.sex);
+        panel += setupSegHtml(`data-lift-tier="${def.id}"`, `${mv.name} tier`, GOAL_TIERS.map((t) => [t, t[0].toUpperCase() + t.slice(1)]), g.tier, ' seg-2x2');
+        panel += `<div class="standards-preview">${rows.map((r) => `<div class="standards-preview-row${r.tierKey === g.tier ? ' is-selected' : ''}"><span>${r.label}</span><span>${fmtWeight(r.goalLb)}</span></div>`).join('')}</div>`;
+      } else {
+        if (def.lift && coach && g.mode === 'standard') panel += `<div class="note-box">${uiIconInfo()}<span>Needs your weight and sex above. Until then this uses the fixed weight.</span></div>`;
+        panel += goalInputHtml(`data-goal-input="${def.id}"`, setupLiftLabel(def), setupLiftUnit(def), g.text == null ? (coach ? setupLiftDefaultText(def) : '') : g.text, `${mv.name} ${setupLiftLabel(def).toLowerCase()}`);
+      }
+    }
+    const std = on && coach && def.lift && g.mode === 'standard' && canUseStandards;
+    const typed = on && (coach || setupTyped(g));
+    const desc = typed ? `Goal ${escapeHtml(setupLiftTypicalText(Object.assign({}, def, { typical: std ? computeStandardGoal(def.lift, g.tier, bwLb, a.sex) : setupLiftValue(def, g) })))}`
+      : on ? 'Type your goal below' : coach ? `${def.lift && setupFitted() ? 'For you' : 'Typical'} ${escapeHtml(setupLiftTypicalText(def))}, ${def.note}` : 'Tap to set your own';
+    const icon = exerciseArtSvg({ catalogId: mv.id, kind: mv.kind }) ? exerciseIconHtml({ catalogId: mv.id, kind: mv.kind }) : mv.icon;
+    return pickRowHtml(`data-lift-pick="${def.id}"`, icon, mv.name, desc, on) + (panel ? `<div class="pick-panel">${panel}</div>` : '');
+  }
+  const setupTyped = (g) => !!g && g.text != null && parseFloat(g.text) > 0;
+  function wireSetupGoalRows(rerender) {
+    const a = setupAnswers;
+    const host = byId('setupContent');
+    host.querySelectorAll('[data-lift-pick]').forEach((b) => b.addEventListener('click', () => {
+      captureSetupStep();
+      const id = b.dataset.liftPick;
+      if (a.liftGoals[id] && a.liftGoals[id].on) a.liftGoals[id].on = false; else a.liftGoals[id] = Object.assign(newLiftGoal(), a.liftGoals[id] || {}, { on: true });
+      rerender();
+    }));
+    host.querySelectorAll('[data-lift-mode] button').forEach((b) => b.addEventListener('click', () => {
+      captureSetupStep(); a.liftGoals[b.parentElement.dataset.liftMode].mode = b.dataset.choice; rerender();
+    }));
+    host.querySelectorAll('[data-lift-tier] button').forEach((b) => b.addEventListener('click', () => {
+      captureSetupStep(); a.liftGoals[b.parentElement.dataset.liftTier].tier = b.dataset.choice; rerender();
+    }));
+  }
+
   function renderSetupStepLifting() {
     const a = setupAnswers;
-    const canUseStandards = parseFloat(a.weight) > 0 && a.sex !== '';
-    const bwLb = canUseStandards ? Units.displayToLb(parseFloat(a.weight)) : null;
-    const panelFor = (def, g) => {
-      let html = '';
-      if (def.lift) {
-        html += setupSegHtml(`data-lift-mode="${def.id}"`, `${setupMv(def).name} goal style`, [['fixed', 'Fixed weight'], ['standard', 'By body weight']], g.mode);
-      }
-      if (def.lift && g.mode === 'standard') {
-        if (!canUseStandards) {
-          html += `<div class="note-box">${uiIconInfo()}<span>Needs your weight and sex from the About you step. Until then this uses the fixed weight.</span></div>`;
-        } else {
-          const rows = standardGoalPreviewRows(def.lift, bwLb, a.sex);
-          html += setupSegHtml(`data-lift-tier="${def.id}"`, `${setupMv(def).name} tier`, GOAL_TIERS.map((t) => [t, t[0].toUpperCase() + t.slice(1)]), g.tier, ' seg-2x2');
-          html += `<div class="standards-preview">${rows.map((r) => `<div class="standards-preview-row${r.tierKey === g.tier ? ' is-selected' : ''}"><span>${r.label}</span><span>${fmtWeight(r.goalLb)}</span></div>`).join('')}</div>`;
-          return html;
-        }
-      }
-      return html + goalInputHtml(`data-goal-input="${def.id}"`, setupLiftLabel(def), setupLiftUnit(def), g.text == null ? setupLiftDefaultText(def) : g.text, `${setupMv(def).name} ${setupLiftLabel(def).toLowerCase()}`);
-    };
-    const rowFor = (def) => {
-      const g = a.liftGoals[def.id];
-      const on = !!(g && g.on);
-      const std = on && def.lift && g.mode === 'standard' && canUseStandards;
-      const desc = on ? `Goal ${escapeHtml(setupLiftTypicalText(Object.assign({}, def, { typical: std ? computeStandardGoal(def.lift, g.tier, bwLb, a.sex) : setupLiftValue(def, g) })))}` : `${def.lift && setupFitted() ? 'For you' : 'Typical'} ${escapeHtml(setupLiftTypicalText(def))}, ${def.note}`;
-      const mv = setupMv(def);
-      return pickRowHtml(`data-lift-pick="${def.id}"`, exerciseArtSvg({ catalogId: mv.id, kind: mv.kind }) ? exerciseIconHtml({ catalogId: mv.id, kind: mv.kind }) : mv.icon, mv.name, desc, on) + (on ? `<div class="pick-panel">${panelFor(def, g)}</div>` : '');
-    };
+    const coach = a.coach;
+    const barbell = SETUP_LIFTS.filter(isWeightGoal);
+    const nGoals = barbell.filter((d) => (a.liftGoals[d.id] || {}).on).length + a.customGoals.length;
+    const open = a.goalsOpen || nGoals > 0;
     const customRows = a.customGoals.map((c) => `
       ${pickRowHtml(`data-custom-pick="${c.id}"`, c.kind === 'weight' ? 'dumbbell' : 'activity', c.name, c.kind === 'weight' ? 'Your own · weight goal' : 'Your own · reps in a day', true, 'Yours')}
       <div class="pick-panel">
@@ -11980,36 +12218,41 @@
         <button type="button" class="btn btn-ghost btn-sm" data-custom-remove="${c.id}">Remove</button>
       </div>`).join('');
     const form = a.goalForm;
+    const suggested = coach && setupFitted() ? `Coach suggests ${barbell.slice(0, 3).map((d) => `${fmtWeight(d.typical)} ${setupMv(d).name.toLowerCase().replace(' press', '')}`).join(', ')}.` : coach ? 'Coach suggests a goal for each.' : 'Type your own numbers.';
     document.getElementById('setupContent').innerHTML = `
-      <span class="lbl">Your experience</span>
-      ${setupSegHtml('data-lift-level', 'Lifting experience', LIFT_LEVELS, LIFT_LEVELS[liftLevel()][0])}
-      <div class="why">${uiIconInfo()}<span>${LIFT_LEVEL_HINTS[liftLevel()]}</span></div>
+      ${coach ? `<div class="card pad setup-card">
+        <div class="setup-card-head"><span class="setup-card-title">${itemIconHtml('trophy', true)}<span class="lbl">Your experience</span></span></div>
+        ${setupSegHtml('data-lift-level', 'Lifting experience', LIFT_LEVELS, LIFT_LEVELS[liftLevel()][0])}
+        <div class="why">${uiIconInfo()}<span>${LIFT_LEVEL_HINTS[liftLevel()]}</span></div>
+      </div>` : ''}
       <div class="card pad setup-card">
         <div class="setup-card-head"><span class="setup-card-title"><span class="item-icon item-icon-sm" aria-hidden="true">${STATIC_ICONS.calendar}</span><span class="lbl">Days a week</span></span></div>
         ${setupSegHtml('data-lift-days', 'Workout days a week', ['2', '3', '4', '5'].map((n) => [n, n]), a.workoutDays)}
-        <div class="why">${uiIconInfo()}<span>${a.experience === 'new' ? 'Most new lifters do best on 2 or 3 days a week, with a rest day between. ' : ''}This becomes your weekly Workout goal. You can change it in Settings.</span></div>
+        <div class="why">${uiIconInfo()}<span>${coach && a.experience === 'new' ? 'Most new lifters do best on 2 or 3 days a week, with a rest day between. ' : ''}Your weekly Workout goal.</span></div>
       </div>
-      <span class="lbl">Barbell lifts</span>
-      <div class="card pick-wrap">${SETUP_LIFTS.filter(isWeightGoal).map(rowFor).join('')}</div>
-      <span class="lbl">Bodyweight, per day</span>
-      <div class="card pick-wrap">${SETUP_LIFTS.filter((d) => !isWeightGoal(d)).map(rowFor).join('')}</div>
-      ${a.customGoals.length ? `<span class="lbl">Your own</span><div class="card pick-wrap">${customRows}</div>` : ''}
-      ${form ? `<div class="card pad setup-card" id="setupGoalForm">
+      ${coach ? `<div class="card pad setup-card">
+        <div class="setup-card-head"><span class="setup-card-title">${itemIconHtml('scale', true)}<span class="lbl">About you</span></span></div>
+        ${setupProfileHtml(['weight', 'sex'])}
+        <div class="why">${uiIconInfo()}<span>For starting weights and strength levels. Asked once: other areas use it too.</span></div>
+      </div>` : ''}
+      <div class="card pick-wrap">
+        <button type="button" class="pick-row" id="setupGoalsFold" aria-expanded="${open}">${itemIconHtml('target')}
+          <span class="grow"><span class="pick-name"><span class="t">Goals for main lifts</span></span><span class="d">${nGoals ? `${plural(nGoals, 'goal')} set` : `Optional. ${escapeHtml(suggested)}`}</span></span>
+          <span class="fold-chev" aria-hidden="true">${uiIcon(open ? 'chevron-up' : 'chevron-down')}</span></button>
+        ${open ? barbell.map(setupGoalRowHtml).join('') + customRows : ''}
+      </div>
+      ${open ? (form ? `<div class="card pad setup-card" id="setupGoalForm">
         <div class="setup-card-head"><span class="lbl">Add your own goal</span></div>
         <label class="field"><span class="field-label">Name</span><input type="text" id="goalFormName" maxlength="60" placeholder="e.g. Barbell Row" value="${escapeHtml(form.name)}" /></label>
         ${setupSegHtml('data-goal-kind', 'Goal type', [['weight', 'Weight'], ['reps', 'Reps in a day']], form.kind)}
         ${goalInputHtml('id="goalFormValue"', form.kind === 'weight' ? 'Goal weight' : 'Reps in a day', form.kind === 'weight' ? Units.weightUnitLabel() : 'reps', form.value, 'Goal')}
         ${form.error ? `<p class="setup-error" role="alert">${escapeHtml(form.error)}</p>` : ''}
         <div class="setup-actions-row"><button type="button" class="btn btn-primary" id="goalFormAdd">Add goal</button><button type="button" class="btn btn-ghost" id="goalFormCancel">Cancel</button></div>
-      </div>` : `<button type="button" class="btn btn-secondary btn-block" id="setupGoalAdd">${uiIcon('plus')} Add your own goal</button>`}
-      <div class="note-box">${uiIconInfo()}<span>${a.liftGoals && setupLiftGoalCount() ? `${setupLiftGoalCount()} goal${setupLiftGoalCount() === 1 ? '' : 's'} will appear in Charts.` : 'Nothing is ticked, so no goals are set. Every exercise can still be logged from Log.'}${setupDailyGoalTicked() && !a.interests.habits ? ' Daily totals like push-ups live in Routine, so Routine will be turned on.' : ''}</span></div>`;
+      </div>` : `<button type="button" class="btn btn-secondary btn-block" id="setupGoalAdd">${uiIcon('plus')} Add your own goal</button>`) : ''}`;
 
-    document.querySelectorAll('#setupContent [data-lift-pick]').forEach((b) => b.addEventListener('click', () => {
-      captureSetupStep();
-      const id = b.dataset.liftPick;
-      if (a.liftGoals[id] && a.liftGoals[id].on) a.liftGoals[id].on = false; else a.liftGoals[id] = Object.assign(newLiftGoal(), a.liftGoals[id] || {}, { on: true });
-      renderSetupStepLifting();
-    }));
+    wireSetupGoalRows(renderSetupStepLifting);
+    wireSetupProfile(renderSetupStepLifting);
+    byId('setupGoalsFold').addEventListener('click', () => { captureSetupStep(); a.goalsOpen = !open; renderSetupStepLifting(); });
     document.querySelectorAll('#setupContent [data-lift-level] button').forEach((b) => b.addEventListener('click', () => {
       captureSetupStep(); a.experience = b.dataset.choice;
       Object.values(a.liftGoals).forEach((g) => { g.tier = EXPERIENCE_TIER[a.experience]; });
@@ -12017,12 +12260,6 @@
     }));
     document.querySelectorAll('#setupContent [data-lift-days] button').forEach((b) => b.addEventListener('click', () => {
       captureSetupStep(); a.workoutDays = b.dataset.choice; renderSetupStepLifting();
-    }));
-    document.querySelectorAll('#setupContent [data-lift-mode] button').forEach((b) => b.addEventListener('click', () => {
-      captureSetupStep(); a.liftGoals[b.parentElement.dataset.liftMode].mode = b.dataset.choice; renderSetupStepLifting();
-    }));
-    document.querySelectorAll('#setupContent [data-lift-tier] button').forEach((b) => b.addEventListener('click', () => {
-      captureSetupStep(); a.liftGoals[b.parentElement.dataset.liftTier].tier = b.dataset.choice; renderSetupStepLifting();
     }));
     document.querySelectorAll('#setupContent [data-custom-remove]').forEach((b) => b.addEventListener('click', () => {
       captureSetupStep(); a.customGoals = a.customGoals.filter((c) => c.id !== b.dataset.customRemove); renderSetupStepLifting();
@@ -12073,6 +12310,11 @@
     };
     const others = CATALOG.movements.filter((m) => m.kind === 'cardio' && !SETUP_CARDIO.some((d) => d.mv === m.id)).map((m) => m.name);
     document.getElementById('setupContent').innerHTML = `
+      ${a.coach ? `<div class="card pad setup-card">
+        <div class="setup-card-head"><span class="setup-card-title">${itemIconHtml('standing', true)}<span class="lbl">About you</span></span></div>
+        ${setupProfileHtml(['age', 'sex'])}
+        <div class="why">${uiIconInfo()}<span>For your running level against runners of your age and sex.</span></div>
+      </div>` : ''}
       <div class="card pick-wrap">${SETUP_CARDIO.map(rowFor).join('')}</div>
       <div class="note-box">${uiIconInfo()}<span>${others.length ? `${others.join(', ').replace(/, ([^,]*)$/, ' and $1')} are in your library too, ready to log without a goal. ` : ''}${setupCardioGoalCount() ? `${setupCardioGoalCount()} goal${setupCardioGoalCount() === 1 ? '' : 's'} will show on Home.` : 'Nothing is ticked, so no cardio goals are set.'}</span></div>`;
     document.querySelectorAll('#setupContent [data-cardio-pick]').forEach((b) => b.addEventListener('click', () => {
@@ -12084,6 +12326,7 @@
     document.querySelectorAll('#setupContent [data-cardio-type] button').forEach((b) => b.addEventListener('click', () => {
       captureSetupStep(); a.cardioGoals[b.parentElement.dataset.cardioType].type = b.dataset.choice; renderSetupStepCardio();
     }));
+    wireSetupProfile(renderSetupStepCardio);
   }
 
   // Shown when Water is on. Mirrors Food: a guide from height and weight, or a number of your own.
@@ -12098,38 +12341,57 @@
   }
   function fmtWaterAmount(ml) { const p = fmtWaterParts(ml); return p.alt ? `${p.main} · ${p.alt}` : p.main; }
   function setupWaterMl() {
-    const a = setupAnswers; const guide = a.waterMode === 'calc' ? setupWaterGuide() : null;
+    const a = setupAnswers;
+    if (a.waterMode === 'none') return null;
+    const guide = a.waterMode === 'calc' ? setupWaterGuide() : null;
     const base = guide ? guide.ml : S.DEFAULT_WATER_GOAL_ML;
     const dflt = String(round(Units.mlToDisplay(base), 0));
     if (a.waterText == null || a.waterText === dflt) return base;
-    // In Manual, an empty box means no daily goal: Home then shows the amount without a target.
+    // In My own, an empty box means no daily goal: Home then shows the amount without a target.
     if (a.waterMode === 'manual' && a.waterText.trim() === '') return null;
     const n = parseFloat(a.waterText);
     return n > 0 ? Units.displayToMl(n) : base;
   }
+  // The cup the Home + button adds: a glass, the bottle, or one typed in.
+  function setupCupMl() {
+    const a = setupAnswers;
+    if (a.waterCup === 'bottle') return 500;
+    if (a.waterCup === 'other') { const n = parseFloat(a.waterCupText); return n > 0 ? Units.displayToMl(n) : null; }
+    return state.settings.volumeUnit === 'flOz' ? Units.displayToMl(8) : 240;
+  }
   function renderSetupStepWater() {
-    const a = setupAnswers; const guide = a.waterMode === 'calc' ? setupWaterGuide() : null;
+    const a = setupAnswers;
+    if (!a.coach && a.waterMode === 'calc') a.waterMode = 'manual';
+    const guide = a.waterMode === 'calc' ? setupWaterGuide() : null;
     const base = guide ? guide.ml : S.DEFAULT_WATER_GOAL_ML;
     const text = a.waterText == null ? String(round(Units.mlToDisplay(base), 0)) : a.waterText;
     const levels = Object.entries(S.WATER_ACTIVITY);
+    const modes = (a.coach ? [['calc', 'Coach']] : []).concat([['manual', 'My own'], ['none', 'No goal']]);
     document.getElementById('setupContent').innerHTML = `
       <div class="card pad setup-card">
-        <div class="setup-card-head"><span class="setup-card-title">${itemIconHtml('droplets', true)}<span class="lbl">How to set your goal</span></span></div>
+        <div class="setup-card-head"><span class="setup-card-title">${itemIconHtml('target', true)}<span class="lbl">Daily goal</span></span></div>
         <div class="segmented segmented-fill" id="setupWaterModeSeg" role="radiogroup" aria-label="Water goal">
-          <button type="button" role="radio" data-mode="calc" aria-checked="${a.waterMode === 'calc'}">Calculator</button>
-          <button type="button" role="radio" data-mode="manual" aria-checked="${a.waterMode === 'manual'}">Manual</button>
+          ${modes.map(([m, l]) => `<button type="button" role="radio" data-mode="${m}" aria-checked="${a.waterMode === m}">${l}</button>`).join('')}
         </div>
         ${a.waterMode === 'calc' ? `
-          <span class="lbl">Activity</span>
+          ${setupProfileHtml(['weight', 'height'])}
           <div class="segmented segmented-fill" id="setupWaterActivitySeg" role="radiogroup" aria-label="Activity level">
             ${levels.map(([k, l]) => `<button type="button" role="radio" data-level="${k}" aria-checked="${a.waterActivity === k}">${l.label}</button>`).join('')}
           </div>
-          <div class="muted-text">${escapeHtml(S.WATER_ACTIVITY[a.waterActivity].hint)}</div>
           ${guide ? `<div class="setup-big"><b>${escapeHtml(fmtWaterParts(guide.ml).main)}</b><span class="muted-text">${fmtWaterParts(guide.ml).alt ? `(${fmtWaterParts(guide.ml).alt}) ` : ''}a day</span></div>
-            <div class="why">${uiIconInfo()}<span>Worked out from your body surface area (${guide.bsa} m²) plus ${S.WATER_ACTIVITY[a.waterActivity].addMl ? `${S.WATER_ACTIVITY[a.waterActivity].addMl} mL for activity` : 'nothing extra for activity'}. A starting point: heat, thirst and what you eat all matter.</span></div>`
-            : setupMissingHtml(['weight', 'height'], `The guide needs your height and weight. Until then it starts at ${escapeHtml(fmtWaterAmount(S.DEFAULT_WATER_GOAL_ML))}.`)}` : `
-          <div class="why">${uiIconInfo()}<span>Starts at ${escapeHtml(fmtWaterAmount(S.DEFAULT_WATER_GOAL_ML))}, a common rule of thumb. Type any number you like, or clear the box for no daily goal.</span></div>`}
-        ${goalInputHtml('id="setupWaterGoal"', a.waterMode === 'calc' && guide ? 'Your goal (adjust if you like)' : 'Daily goal', Units.volumeUnitLabel(), text, 'Daily water goal')}
+            <div class="why">${uiIconInfo()}<span>From your body size (${guide.bsa} m²) plus ${S.WATER_ACTIVITY[a.waterActivity].addMl ? `${S.WATER_ACTIVITY[a.waterActivity].addMl} mL for activity` : 'nothing extra for activity'}. ${escapeHtml(S.WATER_ACTIVITY[a.waterActivity].hint)}</span></div>`
+            : `<div class="why">${uiIconInfo()}<span>The guide needs your weight and height. Until then it starts at ${escapeHtml(fmtWaterAmount(S.DEFAULT_WATER_GOAL_ML))}.</span></div>`}
+          ${goalInputHtml('id="setupWaterGoal"', guide ? 'Your goal (adjust if you like)' : 'Daily goal', Units.volumeUnitLabel(), text, 'Daily water goal')}`
+        : a.waterMode === 'manual' ? `
+          ${goalInputHtml('id="setupWaterGoal"', 'Daily goal', Units.volumeUnitLabel(), text, 'Daily water goal')}
+          <div class="why">${uiIconInfo()}<span>Starts at ${escapeHtml(fmtWaterAmount(S.DEFAULT_WATER_GOAL_ML))}, a common rule of thumb. Clear the box for no daily goal.</span></div>`
+        : `<div class="why">${uiIconInfo()}<span>Home shows how much you drank, with no target.</span></div>`}
+      </div>
+      <div class="card pad setup-card">
+        <div class="setup-card-head"><span class="setup-card-title">${itemIconHtml('droplet', true)}<span class="lbl">Your usual cup</span></span></div>
+        ${setupSegHtml('data-water-cup', 'Usual cup', [['glass', 'Glass'], ['bottle', 'Bottle'], ['other', 'Other']], a.waterCup)}
+        ${a.waterCup === 'other' ? goalInputHtml('id="setupCupAmount"', 'Cup size', Units.volumeUnitLabel(), a.waterCupText, 'Cup size') : ''}
+        <div class="why">${uiIconInfo()}<span>${a.waterCup === 'other' ? '' : `${a.waterCup === 'bottle' ? 'A bottle' : 'A glass'} is ${escapeHtml(fmtVolume(setupCupMl()))}. `}The + on the Water tile adds it in one tap.</span></div>
       </div>`;
     document.querySelectorAll('#setupWaterModeSeg button').forEach((b) => b.addEventListener('click', () => {
       captureSetupStep(); a.waterMode = b.dataset.mode; a.waterText = null; renderSetupStepWater();
@@ -12137,7 +12399,10 @@
     document.querySelectorAll('#setupWaterActivitySeg button').forEach((b) => b.addEventListener('click', () => {
       captureSetupStep(); a.waterActivity = b.dataset.level; a.waterText = null; renderSetupStepWater();
     }));
-    wireSetupMissing(() => { a.waterText = null; renderSetupStepWater(); refreshSetupSummary(); });
+    document.querySelectorAll('#setupContent [data-water-cup] button').forEach((b) => b.addEventListener('click', () => {
+      captureSetupStep(); a.waterCup = b.dataset.choice; renderSetupStepWater();
+    }));
+    wireSetupProfile(() => { a.waterText = null; renderSetupStepWater(); });
   }
 
   function setupCalcPreview() {
@@ -12147,35 +12412,10 @@
     return nutritionTargetsFor(Units.displayToLb(w), h, age, sex, state.settings.nutritionCalc.activityLevel, setupAnswers.calorieGoal);
   }
 
-  // The calorie estimate's missing answers, asked right here rather than on the step before.
-  function setupMissingHtml(needs = ['weight', 'height', 'age', 'sex'], lead = 'The estimate needs a few more answers.') {
-    const a = setupAnswers;
-    const cm = state.settings.lengthUnit === 'cm';
-    const box = (key, value, unit, label) => `<div class="input-unit"><input type="number" data-setup-fill="${key}" value="${escapeHtml(value)}" aria-label="${label}" /><span class="u">${unit}</span></div>`;
-    const fields = [
-      needs.includes('weight') && !(parseFloat(a.weight) > 0) && box('weight', a.weight, Units.weightUnitLabel(), 'Body weight'),
-      needs.includes('height') && !heightCmFromSetup() && (cm ? box('heightCm', a.heightCm, 'cm', 'Height in cm') : box('heightFt', a.heightFt, 'ft', 'Height, feet') + box('heightIn', a.heightIn, 'in', 'Height, inches')),
-      needs.includes('age') && !(parseInt(a.age, 10) > 0) && box('age', a.age, 'age', 'Age'),
-    ].filter(Boolean).join('');
-    return `<div class="setup-fill"><span class="muted-text">${lead} They stay on this phone.</span>
-      ${fields ? `<div class="setup-fill-row">${fields}</div>` : ''}
-      ${a.sex || !needs.includes('sex') ? '' : `<div class="segmented" role="radiogroup" aria-label="Sex">${[['male', 'Male'], ['female', 'Female']].map(([v, l]) => `<button type="button" role="radio" data-setup-sex="${v}" aria-checked="false">${l}</button>`).join('')}</div>`}</div>`;
-  }
-  function wireSetupMissing(rerender) {
-    document.querySelectorAll('#setupContent [data-setup-fill]').forEach((el) => el.addEventListener('change', () => {
-      setupAnswers[el.dataset.setupFill] = el.value;
-      setupAnswers.skipWeight = false; setupAnswers.skipBody = false;
-      // Feet alone already make a height; wait for the inches box so it isn't redrawn away.
-      if (el.dataset.setupFill === 'heightFt' && byId('setupContent').querySelector('[data-setup-fill="heightIn"]')?.value === '') return;
-      rerender();
-    }));
-    document.querySelectorAll('#setupContent [data-setup-sex]').forEach((b) => b.addEventListener('click', () => {
-      setupAnswers.sex = b.dataset.setupSex; setupAnswers.skipBody = false; rerender();
-    }));
-  }
-
   function renderSetupStepFood() {
-    const a = setupAnswers; const m = a.calorieMode;
+    const a = setupAnswers;
+    if (!a.coach && a.calorieMode === 'calc') a.calorieMode = 'manual';
+    const m = a.calorieMode;
     if (!a.macros) a.macros = { protein: macroGoalInfo('protein').enabled, carbs: macroGoalInfo('carbs').enabled, fat: macroGoalInfo('fat').enabled, sugar: false, sodium: false, caffeine: false };
     const starters = CATALOG.foods.filter((f) => f.tier === 'starter');
     const preview = m === 'calc' ? setupCalcPreview() : null;
@@ -12189,7 +12429,7 @@
       <div class="card pad setup-card">
         <div class="setup-card-head"><span class="setup-card-title">${itemIconHtml('flame', true)}<span class="lbl">Daily calorie target</span></span></div>
         <div class="segmented segmented-fill" id="setupCalorieSeg" role="radiogroup" aria-label="Calorie target">
-          <button type="button" role="radio" data-mode="calc" aria-checked="${m === 'calc'}">Calculator</button>
+          ${a.coach ? `<button type="button" role="radio" data-mode="calc" aria-checked="${m === 'calc'}">Coach</button>` : ''}
           <button type="button" role="radio" data-mode="manual" aria-checked="${m === 'manual'}">Manual</button>
           <button type="button" role="radio" data-mode="none" aria-checked="${m === 'none'}">No target</button>
         </div>
@@ -12200,7 +12440,7 @@
           ${preview && !preview.missing ? `<div class="setup-big"><b>${preview.calories.toLocaleString()}</b><span class="muted-text">cal a day</span></div>
             <div class="muted-text">About ${preview.protein} g protein a day.</div>
             <div class="note-box">${uiIconInfo()}<span>Estimated from your height, weight, age and sex, with a moderate activity level. A starting point you can change any time.</span></div>`
-            : setupMissingHtml()}` : ''}
+            : `${setupProfileHtml(['weight', 'height', 'age', 'sex'])}<div class="why">${uiIconInfo()}<span>The estimate needs your weight, height, age and sex. They stay on this phone.</span></div>`}` : ''}
         ${m === 'manual' ? `<label class="field"><span class="field-label">Daily calories</span>
           <input type="number" step="any" min="0" id="setupCalories" value="${escapeHtml(a.calorieManual)}" placeholder="e.g. 2300" /></label>` : ''}
         ${m === 'none' ? '<div class="note-box">' + uiIconInfo() + '<span>Home shows your daily total. See the full breakdown in Charts.</span></div>' : ''}
@@ -12221,52 +12461,42 @@
     document.querySelectorAll('#setupMacroChips [data-macro]').forEach((btn) => btn.addEventListener('click', () => {
       captureSetupStep(); a.macros[btn.dataset.macro] = !a.macros[btn.dataset.macro]; renderSetupStepFood();
     }));
-    wireSetupMissing(renderSetupStepFood);
+    wireSetupProfile(renderSetupStepFood);
   }
 
-  // Text and number inputs are read here, just before the step changes (toggles
-  // write to setupAnswers immediately). Keyed by the step's name in the dynamic sequence.
+  // Text and number inputs are read here, just before the card changes (toggles write to
+  // setupAnswers immediately). The personal fields are read wherever a card shows them.
   function captureSetupStep() {
-    const key = setupStepSequence()[setupStepIndex];
-    if (key === 'about') {
-      const cmEl = document.getElementById('setupHeightCm');
-      if (cmEl) setupAnswers.heightCm = cmEl.value;
-      const ftEl = document.getElementById('setupHeightFt');
-      if (ftEl) setupAnswers.heightFt = ftEl.value;
-      const inEl = document.getElementById('setupHeightIn');
-      if (inEl) setupAnswers.heightIn = inEl.value;
-      const weightEl = document.getElementById('setupWeight');
-      if (weightEl) setupAnswers.weight = weightEl.value;
-      const ageEl = document.getElementById('setupAge');
-      if (ageEl) setupAnswers.age = ageEl.value;
-      const goalEl = document.getElementById('setupWeightGoal');
-      if (goalEl) setupAnswers.weightGoalValue = goalEl.value;
-    } else if (key === 'lifting') {
-      document.querySelectorAll('#setupContent [data-goal-input]').forEach((el) => {
-        const g = setupAnswers.liftGoals[el.dataset.goalInput]; if (g) g.text = el.value;
-      });
+    const key = currentSetupKey();
+    const a = setupAnswers;
+    const val = (id) => { const el = byId('setupContent').querySelector('#' + id); return el ? el.value : null; };
+    [['setupHeightCm', 'heightCm'], ['setupHeightFt', 'heightFt'], ['setupHeightIn', 'heightIn'], ['setupWeight', 'weight'], ['setupAge', 'age'], ['setupWeightGoal', 'weightGoalValue']]
+      .forEach(([id, k]) => { const v = val(id); if (v != null) a[k] = v; });
+    document.querySelectorAll('#setupContent [data-goal-input]').forEach((el) => {
+      const g = a.liftGoals[el.dataset.goalInput]; if (g) g.text = el.value;
+    });
+    if (key === 'lifting') {
       document.querySelectorAll('#setupContent [data-custom-input]').forEach((el) => {
-        const c = setupAnswers.customGoals.find((x) => x.id === el.dataset.customInput); if (c) c.text = el.value;
+        const c = a.customGoals.find((x) => x.id === el.dataset.customInput); if (c) c.text = el.value;
       });
-      const f = setupAnswers.goalForm;
+      const f = a.goalForm;
       if (f) {
         const nameEl = document.getElementById('goalFormName'); if (nameEl) f.name = nameEl.value;
         const valEl = document.getElementById('goalFormValue'); if (valEl) f.value = valEl.value;
       }
     } else if (key === 'cardio') {
       ['dist', 'min', 'sec'].forEach((k) => document.querySelectorAll(`#setupContent [data-cardio-${k}]`).forEach((el) => {
-        const g = setupAnswers.cardioGoals[el.dataset[`cardio${k[0].toUpperCase()}${k.slice(1)}`]]; if (g) g[k] = el.value;
+        const g = a.cardioGoals[el.dataset[`cardio${k[0].toUpperCase()}${k.slice(1)}`]]; if (g) g[k] = el.value;
       }));
     } else if (key === 'water') {
-      const waterEl = document.getElementById('setupWaterGoal');
-      if (waterEl) setupAnswers.waterText = waterEl.value;
+      const w = val('setupWaterGoal'); if (w != null) a.waterText = w;
+      const c = val('setupCupAmount'); if (c != null) a.waterCupText = c;
     } else if (key === 'habits') {
-      const f = setupAnswers.habitForm;
+      const f = a.habitForm;
       const nameEl = document.getElementById('habitFormName');
       if (f && nameEl) f.name = nameEl.value;
     } else if (key === 'food') {
-      const calEl = document.getElementById('setupCalories');
-      if (calEl) setupAnswers.calorieManual = calEl.value;
+      const cal = val('setupCalories'); if (cal != null) a.calorieManual = cal;
     }
   }
 
@@ -12288,9 +12518,9 @@
     const badHeight = typedHeight && heightCmFromSetup() == null;
     const age = parseInt(a.age, 10);
     const badAge = !Number.isNaN(age) && (age < MIN_AGE || age > MAX_AGE);
-    if (badHeight && badAge) return 'Height and age look out of range. Check them, or tap Skip.';
-    if (badHeight) return 'Height looks out of range. Check it, or tap Skip.';
-    if (badAge) return `Age must be between ${MIN_AGE} and ${MAX_AGE}, or tap Skip.`;
+    if (badHeight && badAge) return 'Height and age look out of range. Check them, or leave them empty.';
+    if (badHeight) return 'Height looks out of range. Check it, or leave it empty.';
+    if (badAge) return `Age must be between ${MIN_AGE} and ${MAX_AGE}, or leave it empty.`;
     return null;
   }
 
@@ -12298,34 +12528,19 @@
     captureSetupStep();
     commitOpenSetupForms();
     if (setupStepIndex === 0 && !Object.values(setupAnswers.interests).some(Boolean)) { toast('Pick at least one thing to track.'); return; }
-    const seq = setupStepSequence();
-    if (seq[setupStepIndex] === 'about') {
-      const err = setupAboutError();
-      if (err) { toast(err); return; }
-    }
-    if (setupStepIndex === seq.length - 1) { finishSetup(); return; }
-    setupStepIndex++;
-    renderSetupStep();
-  }
-  // "Not now" on About clears its answers; "Skip habits" clears the ticks. Either way the
-  // wizard moves on (or finishes, for habits).
-  function skipSetupStep() {
-    const key = setupStepSequence()[setupStepIndex];
-    const a = setupAnswers;
-    if (key === 'about') {
-      a.weight = ''; a.age = ''; a.sex = ''; a.heightCm = ''; a.heightFt = ''; a.heightIn = '';
-      a.skipWeight = false; a.skipBody = false;
-    } else if (key === 'habits') {
-      a.habits = {}; a.customHabits = []; a.habitForm = null;
-    }
+    const err = setupAboutError();
+    if (err) { toast(err); return; }
     const seq = setupStepSequence();
     if (setupStepIndex === seq.length - 1) { finishSetup(); return; }
     setupStepIndex++;
+    setupAnswers.profileEdit = null;
     renderSetupStep();
   }
+  function skipSetupStep() { goSetupNext(); }
   function goSetupBack() {
     captureSetupStep();
     setupStepIndex--;
+    setupAnswers.profileEdit = null;
     renderSetupStep();
   }
 
@@ -12340,150 +12555,334 @@
     return (cm >= MIN_HEIGHT_CM && cm <= MAX_HEIGHT_CM) ? cm : null;
   }
 
-  // Builds the real starting `state` from the wizard answers, like a tailored
-  // defaultData(). Runs once, right before the first save.
+  // The personal answers in storage units. Values carried across a unit switch keep their exact
+  // stored number (see setSetupUnitSystem).
+  function setupProfileValues(a) {
+    const heightCm = `${a.heightCm}|${a.heightFt}|${a.heightIn}` === a.heightShown && a.heightCanon != null ? a.heightCanon : heightCmFromSetup();
+    const raw = parseFloat(a.weight);
+    const weightLb = a.weight === a.weightShown && a.weightCanon != null ? a.weightCanon : raw > 0 ? Units.displayToLb(raw) : null;
+    const age = parseInt(a.age, 10);
+    return { heightCm, weightLb, sex: a.sex || null, age: age >= MIN_AGE && age <= MAX_AGE ? age : null };
+  }
+
+  // Builds the real starting `state` from the wizard answers, like a tailored defaultData(). Runs
+  // once, right before the first save. Each picked area is applied by its own card's rules.
   function finishSetup() {
     needsSetup = false; // the wizard is done; cross-window sync (wireLiveSync) may now apply
-    const now = new Date().toISOString();
-    const a = setupAnswers;
-    // Values carried across a unit switch keep their exact stored number (see setSetupUnitSystem).
-    const heightCm = `${a.heightCm}|${a.heightFt}|${a.heightIn}` === a.heightShown && a.heightCanon != null ? a.heightCanon : heightCmFromSetup();
-    const rawWeight = parseFloat(a.weight);
-    const weightLb = a.weight === a.weightShown && a.weightCanon != null ? a.weightCanon
-      : (!Number.isNaN(rawWeight) && rawWeight > 0) ? Units.displayToLb(rawWeight) : null;
-    const sex = a.sex || null;
-    const i = setupAnswers.interests;
-    // A daily total lives in Routine, so a ticked per-day goal turns Routine on rather than
-    // being saved where nothing shows it.
-    if (i.lifting && setupDailyGoalTicked()) i.habits = true;
-
-    // Goals ticked on the Lifting and Cardio steps become the "goal" and "daily" exercises. Every
-    // other catalog movement for a ticked interest is added after state.exercises is set (below),
-    // so the whole library is there from the start.
-    const exercises = [];
-    const linkedTo = (mv) => ({ catalogId: mv.id, group: mv.group, ...(mv.defaultEquipment && { equipment: mv.defaultEquipment }), ...(ITEM_ICONS[mv.icon] && { icon: mv.icon }) });
-    if (i.lifting) {
-      SETUP_LIFTS.forEach((def) => {
-        const g = setupAnswers.liftGoals[def.id]; if (!g || !g.on) return;
-        const mv = setupMv(def);
-        if (isWeightGoal(def)) {
-          const usingStandard = def.lift && g.mode === 'standard' && weightLb && sex;
-          exercises.push({
-            id: def.lift ? `ex_${def.lift}` : genId('ex'), name: mv.name, kind: 'weight', bodyRegion: guessBodyRegion(mv.name), section: 'goal',
-            goal: usingStandard ? computeStandardGoal(def.lift, g.tier, weightLb, sex) : setupLiftValue(def, g),
-            liftType: def.lift || null, goalMode: usingStandard ? 'standard' : 'fixed', goalTier: usingStandard ? g.tier : null,
-            archived: false, createdAt: now, ...linkedTo(mv),
-          });
-        } else {
-          exercises.push({
-            id: genId('ex'), name: mv.name, kind: 'reps', section: 'daily', goal: setupLiftValue(def, g), goalMode: 'fixed', goalTier: null,
-            archived: false, createdAt: now, ...(mv.unit && { unit: mv.unit }), ...linkedTo(mv),
-          });
-        }
-      });
-      setupAnswers.customGoals.forEach((c) => {
-        const goal = setupCustomValue(c); if (goal == null) return;
-        exercises.push(c.kind === 'weight'
-          ? { id: genId('ex'), name: c.name, kind: 'weight', bodyRegion: guessBodyRegion(c.name), section: 'goal', goal, liftType: null, goalMode: 'fixed', goalTier: null, archived: false, createdAt: now }
-          : { id: genId('ex'), name: c.name, kind: 'reps', section: 'daily', goal, goalMode: 'fixed', goalTier: null, archived: false, createdAt: now });
-      });
-    }
-    if (i.running) {
-      SETUP_CARDIO.forEach((def) => {
-        const g = setupAnswers.cardioGoals[def.id]; if (!g || !g.on) return;
-        const mv = setupMv(def);
-        const v = setupCardioValues(def, g);
-        exercises.push({ id: genId('ex'), name: mv.name, kind: 'cardio', section: 'goal', distanceGoal: v.distanceGoal, paceGoal: v.paceGoal, goal: null, goalMode: 'fixed', goalTier: null, archived: false, createdAt: now, ...linkedTo(mv) });
-      });
-    }
-
-    const trackers = defaultTrackers();
-    // An interest that is off archives its tracker (as Manage does) rather than
-    // omitting it, so turning it on later is an un-archive.
-    if (!i.bodyweight) trackers.find((tr) => tr.id === 'trk_weight').archived = true;
-    if (!i.bodyweight || setupAnswers.trackSleep === false) trackers.find((tr) => tr.id === 'trk_sleep').archived = true;
-
-    const measurements = [];
-    if (weightLb != null) {
-      // Seeded even if the Body weight interest is off: BMI and strength standards
-      // read state.measurements regardless of the tracker's archived flag.
-      // fromSetup: a starting point, not a check-in, so it does not start a streak.
-      measurements.push({ id: genId('meas'), trackerId: 'trk_weight', date: todayISO(), value: weightLb, note: null, fromSetup: true });
-      if (i.bodyweight && parseFloat(setupAnswers.weightGoalValue) > 0) {
-        const targetLb = Units.displayToLb(parseFloat(setupAnswers.weightGoalValue));
-        if (!Number.isNaN(targetLb)) {
-          const weightTracker = trackers.find((tr) => tr.id === 'trk_weight');
-          weightTracker.goal = targetLb;
-          weightTracker.direction = targetLb < weightLb ? 'down' : 'up';
-          weightTracker.baseline = weightLb; // the weight just entered above is the starting point
-        }
-      }
-    }
-
-    // Water off reuses the same "zero cups" shape the always-present cup UI
-    // already treats as off, rather than a separate flag.
-    const water = i.water ? defaultWater() : { goalMl: null, cups: [] };
-    if (i.water) water.goalMl = setupWaterMl() == null ? null : Math.round(setupWaterMl());
-    // An 8 fl oz glass for US units, not 240 mL shown as 8.1 fl oz.
-    if (i.water && state.settings.volumeUnit === 'flOz') water.cups[0].amountMl = Units.displayToMl(8);
-
-    const rawAge = parseInt(setupAnswers.age, 10);
-    state.profile.age = (!Number.isNaN(rawAge) && rawAge >= MIN_AGE && rawAge <= MAX_AGE) ? rawAge : null;
-    state.profile.heightCm = heightCm;
-    state.profile.sex = sex;
-    state.exercises = exercises;
+    const a = setupAnswers; const i = a.interests;
+    const P = setupProfileValues(a);
+    state.profile.age = P.age;
+    state.profile.heightCm = P.heightCm;
+    state.profile.sex = P.sex;
+    state.exercises = [];
     state.entries = [];
-    // Habits ticked on the last step: ordinary exercises of kind 'habit', same as Add from catalog.
-    if (i.habits) {
-      CATALOG.habits.filter((h) => setupAnswers.habits[h.id]).forEach(addCatalogHabit);
-      setupAnswers.customHabits.forEach((c) => state.exercises.push({
-        id: genId('ex'), name: c.name, kind: 'habit', section: 'daily', group: 'other', goal: 1, repeat: c.repeat,
-        goalMode: 'fixed', goalTier: null, archived: false, createdAt: now,
-      }));
-    }
-    state.settings.catalogPacksSeen = CATALOG.packs.filter((pk) => (pk.id === 'running' ? i.running : i.lifting)).map((pk) => pk.id);
-    state.trackers = trackers;
-    state.measurements = measurements;
-    state.water = water;
+    // Every tracker starts put away; Body's card brings back the ones picked.
+    state.trackers = defaultTrackers().map((t) => ({ ...t, archived: true }));
+    // Seeded even if Body is off: BMI and strength standards read the weight wherever it is.
+    // fromSetup: a starting point, not a check-in, so it does not start a streak.
+    state.measurements = P.weightLb != null ? [{ id: genId('meas'), trackerId: BODY_WEIGHT_TRACKER_ID, date: todayISO(), value: P.weightLb, note: null, fromSetup: true }] : [];
+    // Water off is the "zero cups" shape the cup UI already treats as off.
+    state.water = { goalMl: null, cups: [] };
     state.waterEntries = [];
-    // Starting domain switches come from the interests: Lifting, Running and Habits
-    // each have their own, Body covers Body weight and Sleep, Water and Food map 1:1.
-    state.settings.trackWorkout = i.lifting;
-    if (i.lifting) {
-      state.settings.weekTarget = Number(a.workoutDays);
-      state.settings.workoutGoalWeekly = true;
-      state.settings.simpleLiftForm = a.experience === 'new';
-      state.settings.simpleLiftFormKeep = true;
-    }
-    state.settings.trackCardio = i.running;
-    state.settings.trackHabits = i.habits;
-    state.settings.trackMeasurements = i.bodyweight;
-    state.settings.trackWater = i.water;
-    state.settings.trackFood = i.food;
-    if (i.food) {
-      if (setupAnswers.macros) Object.keys(setupAnswers.macros).forEach((k) => { if (state.settings.macroGoals[k]) state.settings.macroGoals[k].enabled = !!setupAnswers.macros[k]; });
-      if (setupAnswers.commonFoods) CATALOG.foods.filter((f) => f.tier === 'starter').forEach(addCatalogFood);
-      const cal = state.settings.macroGoals.calories;
-      if (setupAnswers.calorieMode === 'manual' && parseFloat(setupAnswers.calorieManual) > 0) {
-        cal.enabled = true; cal.goal = Math.round(parseFloat(setupAnswers.calorieManual));
-      } else if (setupAnswers.calorieMode === 'calc') {
-        state.settings.nutritionCalc.enabled = true;
-        const nc = state.settings.nutritionCalc;
-        nc.goal = setupAnswers.calorieGoal;
-        applyNutritionCalcTargets(nc.activityLevel, nc.goal); // only applies once the profile has what it needs
-      }
-      if (setupAnswers.macros) Object.keys(setupAnswers.macros).forEach((k) => { if (state.settings.macroGoals[k]) state.settings.macroGoals[k].enabled = !!setupAnswers.macros[k]; });
-    }
-
+    state.settings.catalogPacksSeen = [];
+    AREAS.forEach((x) => { state.settings[x.setting] = false; });
+    state.settings.coach = a.coach;
+    // Just log keeps RPE as an optional field, off until it is switched on in Settings.
+    if (!a.coach) state.settings.showRpe = false;
+    const picked = AREAS.filter((x) => i[x.interest]);
+    picked.forEach((x) => applySetupArea(x.key, a));
+    state.settings.areasSetUp = Object.fromEntries(picked.map((x) => [x.key, true]));
     state.settings.gettingStartedFrom = todayISO();
-    // On failure stay on the wizard: save() has said why and the answers are still
-    // in setupAnswers/state.
+    // On failure stay on the wizard: save() has said why and the answers are still in setupAnswers.
     if (!save()) return;
     keepStorage();
     showAppChrome();
     switchTab('dashboard');
     renderAll();
     toast('All set. Start with the first steps on Home.');
+  }
+
+  // One area's card applied to `state`. During setup the state is empty; `adding` is an area
+  // turned on later, so the user's own copy of a lift gets the goal rather than a second one.
+  function applySetupArea(key, a, adding = false) {
+    const now = new Date().toISOString();
+    const P = setupProfileValues(a);
+    const set = state.settings;
+    const linkedTo = (mv) => ({ catalogId: mv.id, group: mv.group, ...(mv.defaultEquipment && { equipment: mv.defaultEquipment }), ...(ITEM_ICONS[mv.icon] && { icon: mv.icon }) });
+    const own = (mv) => (adding ? variantRecord(mv.id, mv.defaultEquipment || null) || null : null);
+    const pack = (id) => { if (!set.catalogPacksSeen.includes(id)) set.catalogPacksSeen.push(id); };
+    const wanted = (g) => g && g.on && (a.coach || setupTyped(g));
+    if (key === 'lifting') {
+      SETUP_LIFTS.filter(isWeightGoal).forEach((def) => {
+        const g = a.liftGoals[def.id]; if (!wanted(g)) return;
+        const mv = setupMv(def);
+        const usingStandard = a.coach && def.lift && g.mode === 'standard' && P.weightLb && P.sex;
+        const goal = { goal: usingStandard ? computeStandardGoal(def.lift, g.tier, P.weightLb, P.sex) : setupLiftValue(def, g), goalMode: usingStandard ? 'standard' : 'fixed', goalTier: usingStandard ? g.tier : null };
+        const mine = own(mv) || (adding ? state.exercises.find((e) => e.id === `ex_${def.lift}`) : null);
+        if (mine) { Object.assign(mine, goal, { section: 'goal', archived: false }); return; }
+        state.exercises.push({
+          id: adding ? genId('ex') : `ex_${def.lift}`, name: mv.name, kind: 'weight', bodyRegion: guessBodyRegion(mv.name), section: 'goal',
+          ...goal, liftType: def.lift, archived: false, createdAt: now, ...linkedTo(mv),
+        });
+      });
+      a.customGoals.forEach((c) => {
+        const goal = setupCustomValue(c); if (goal == null) return;
+        state.exercises.push(c.kind === 'weight'
+          ? { id: genId('ex'), name: c.name, kind: 'weight', bodyRegion: guessBodyRegion(c.name), section: 'goal', goal, liftType: null, goalMode: 'fixed', goalTier: null, archived: false, createdAt: now }
+          : { id: genId('ex'), name: c.name, kind: 'reps', section: 'daily', goal, goalMode: 'fixed', goalTier: null, archived: false, createdAt: now });
+        // A daily total lives in Routine, so Routine comes on with it.
+        if (c.kind !== 'weight') set.trackHabits = true;
+      });
+      set.trackWorkout = true;
+      set.weekTarget = Number(a.workoutDays);
+      set.workoutGoalWeekly = true;
+      set.simpleLiftForm = a.coach && a.experience === 'new';
+      set.simpleLiftFormKeep = true;
+      CATALOG.packs.filter((pk) => pk.id !== 'running').forEach((pk) => pack(pk.id));
+    } else if (key === 'cardio') {
+      SETUP_CARDIO.forEach((def) => {
+        const g = a.cardioGoals[def.id]; if (!g || !g.on) return;
+        const mv = setupMv(def);
+        const v = setupCardioValues(def, g);
+        const mine = own(mv);
+        if (mine) { Object.assign(mine, { section: 'goal', distanceGoal: v.distanceGoal, paceGoal: v.paceGoal, archived: false }); return; }
+        state.exercises.push({ id: genId('ex'), name: mv.name, kind: 'cardio', section: 'goal', distanceGoal: v.distanceGoal, paceGoal: v.paceGoal, goal: null, goalMode: 'fixed', goalTier: null, archived: false, createdAt: now, ...linkedTo(mv) });
+      });
+      set.trackCardio = true;
+      pack('running');
+    } else if (key === 'body') {
+      const tracker = (id) => {
+        let t = state.trackers.find((x) => x.id === id);
+        if (!t) { t = defaultTrackers().find((x) => x.id === id); state.trackers.push(t); }
+        return t;
+      };
+      if (a.trackWeight) tracker(BODY_WEIGHT_TRACKER_ID).archived = false;
+      if (a.trackSleep) tracker(SLEEP_TRACKER_ID).archived = false;
+      set.bodyParts = !!a.bodyParts;
+      set.bodyLabs = !!a.bodyLabs;
+      const target = parseFloat(a.weightGoalValue);
+      if (a.trackWeight && target > 0) {
+        const w = tracker(BODY_WEIGHT_TRACKER_ID);
+        const from = P.weightLb != null ? P.weightLb : currentBodyWeightLb();
+        w.goal = Units.displayToLb(target);
+        if (from != null) { w.direction = w.goal < from ? 'down' : 'up'; w.baseline = from; }
+      }
+      set.trackMeasurements = true;
+    } else if (key === 'water') {
+      const w = state.water;
+      if (!w.cups.length) {
+        w.cups = defaultWater().cups;
+        // An 8 fl oz glass for US units, not 240 mL shown as 8.1 fl oz.
+        if (set.volumeUnit === 'flOz') w.cups[0].amountMl = Units.displayToMl(8);
+      }
+      if (a.waterCup === 'bottle') {
+        const b = w.cups.find((c) => c.id === 'cup_bottle');
+        if (b) w.cups = [b, ...w.cups.filter((c) => c !== b)];
+      } else if (a.waterCup === 'other' && setupCupMl() != null) {
+        w.cups.unshift({ id: genId('cup'), name: 'My cup', amountMl: setupCupMl() });
+      }
+      const ml = setupWaterMl();
+      w.goalMl = ml == null ? null : Math.round(ml);
+      const guide = a.coach && a.waterMode === 'calc' ? setupWaterGuide() : null;
+      set.waterGuide = !!guide && (a.waterText == null || a.waterText === String(round(Units.mlToDisplay(guide.ml), 0)));
+      set.trackWater = true;
+    } else if (key === 'food') {
+      const macros = () => { if (a.macros) Object.keys(a.macros).forEach((k) => { if (set.macroGoals[k]) set.macroGoals[k].enabled = !!a.macros[k]; }); };
+      macros();
+      if (a.commonFoods) CATALOG.foods.filter((f) => f.tier === 'starter').forEach(addCatalogFood);
+      const cal = set.macroGoals.calories;
+      if (a.calorieMode === 'manual' && parseFloat(a.calorieManual) > 0) {
+        cal.enabled = true; cal.goal = Math.round(parseFloat(a.calorieManual));
+      } else if (a.calorieMode === 'calc' && a.coach) {
+        set.nutritionCalc.enabled = true;
+        set.nutritionCalc.goal = a.calorieGoal;
+        applyNutritionCalcTargets(set.nutritionCalc.activityLevel, set.nutritionCalc.goal); // only applies once the profile has what it needs
+      }
+      macros();
+      set.trackFood = true;
+    } else if (key === 'habits') {
+      CATALOG.habits.filter((h) => a.habits[h.id]).forEach(addCatalogHabit);
+      a.customHabits.forEach((c) => state.exercises.push({
+        id: genId('ex'), name: c.name, kind: 'habit', section: 'daily', group: 'other', goal: 1, repeat: c.repeat,
+        goalMode: 'fixed', goalTier: null, archived: false, createdAt: now,
+      }));
+      SETUP_LIFTS.filter((d) => !isWeightGoal(d)).forEach((def) => {
+        const g = a.liftGoals[def.id]; if (!wanted(g)) return;
+        const mv = setupMv(def);
+        const goal = setupLiftValue(def, g);
+        const mine = adding ? state.exercises.find((e) => e.catalogId === mv.id && !e.archived) : null;
+        // A copy already logged as a lift keeps its history there; an unused one becomes the target.
+        if (mine && (isDailyEx(mine) || entriesFor(mine.id).length)) { if (isDailyEx(mine)) mine.goal = goal; return; }
+        if (mine) { Object.assign(mine, { section: 'daily', goal }); return; }
+        state.exercises.push({
+          id: genId('ex'), name: mv.name, kind: 'reps', section: 'daily', goal, goalMode: 'fixed', goalTier: null,
+          archived: false, createdAt: now, ...(mv.unit && { unit: mv.unit }), ...linkedTo(mv),
+        });
+      });
+      set.trackHabits = true;
+    }
+  }
+
+  // Personal answers given on a card for an area added later: kept in the profile, and a new
+  // weight saved as today's weigh-in (a starting point when Body is off).
+  function applySetupProfile(a, weighIn) {
+    const P = setupProfileValues(a);
+    if (P.age != null) state.profile.age = P.age;
+    if (P.heightCm != null) state.profile.heightCm = P.heightCm;
+    if (P.sex) state.profile.sex = P.sex;
+    const now = currentBodyWeightLb();
+    if (P.weightLb != null && (now == null || Math.abs(now - P.weightLb) > 0.05)) {
+      state.measurements.push({ id: genId('meas'), trackerId: BODY_WEIGHT_TRACKER_ID, date: todayISO(), value: P.weightLb, note: null, ...(!weighIn && { fromSetup: true }) });
+    }
+  }
+
+  /* Adding an area later
+     Turning an area on opens its setup card in a sheet, filled with what the app already knows,
+     and nothing changes until "Turn on". An area answered before, or holding entries, comes back
+     without questions. */
+  function areaEntryCount(key) {
+    const lifts = (cardio) => state.entries.filter((e) => { const ex = exerciseById(e.exerciseId); return ex && !isDailyEx(ex) && (ex.kind === 'cardio') === cardio; }).length;
+    return {
+      lifting: () => lifts(false), cardio: () => lifts(true), habits: () => state.entries.filter(isDailyEntry).length,
+      body: () => state.measurements.filter((m) => !m.fromSetup).length + labRows().length,
+      water: () => state.waterEntries.length, food: () => state.food.entries.length,
+    }[key]();
+  }
+  function turnAreaOn(key) {
+    if ((state.settings.areasSetUp || {})[key] || areaEntryCount(key)) openAreaReturnSheet(key);
+    else openAreaSheet(key);
+  }
+  function turnAreaOff(key) {
+    const area = areaByKey(key);
+    state.settings[area.setting] = false;
+    if (!save()) { state.settings[area.setting] = true; return; }
+    renderAll();
+    const n = areaEntryCount(key);
+    toast(`${area.name} is hidden.${n ? ` Your ${plural(n, 'entry')} ${n === 1 ? 'is' : 'are'} kept.` : ''}`);
+  }
+  // Answers filled from the app, for a card shown after setup.
+  function answersFromState() {
+    const a = newSetupAnswers();
+    const s = state.settings;
+    a.coach = s.coach !== false;
+    AREAS.forEach((x) => { a.interests[x.interest] = !!s[x.setting]; });
+    const w = currentBodyWeightLb();
+    if (w != null) { a.weight = String(round(Units.lbToDisplay(w), 1)); a.weightCanon = w; a.weightShown = a.weight; a.askedOn.weight = 'profile'; }
+    const h = state.profile.heightCm;
+    if (h) {
+      if (s.lengthUnit === 'cm') a.heightCm = String(Math.round(h));
+      else { const totalIn = Math.round(Units.cmToDisplay(h)); a.heightFt = String(Math.floor(totalIn / 12)); a.heightIn = String(totalIn % 12); }
+      a.heightCanon = h; a.heightShown = `${a.heightCm}|${a.heightFt}|${a.heightIn}`; a.askedOn.height = 'profile';
+    }
+    if (state.profile.age) { a.age = String(state.profile.age); a.askedOn.age = 'profile'; }
+    if (state.profile.sex) { a.sex = state.profile.sex; a.askedOn.sex = 'profile'; }
+    a.experience = s.simpleLiftForm ? 'new' : 'some';
+    a.workoutDays = String(Math.min(5, Math.max(2, Number(s.weekTarget) || 3)));
+    return a;
+  }
+  // The card renderers draw into #setupContent; outside the wizard it is borrowed into the sheet.
+  function setupContentHost() {
+    let el = byId('setupContent');
+    if (!el) { el = document.createElement('div'); el.id = 'setupContent'; }
+    return el;
+  }
+  const AREA_PLACES = {
+    lifting: 'its own section on Home, the exercise list in Log and pages in Charts',
+    cardio: 'a place on Home, the activities in Log and pages in Charts',
+    body: 'a tile on Home, a tab in Log and a page in Charts',
+    water: 'a tile on Home with a one-tap cup, a tab in Log and a page in Charts',
+    food: 'a card on Home, a tab in Log and a page in Charts',
+    habits: 'a checklist on Home, a tab in Log and a page in Charts',
+  };
+  function openAreaSheet(key) {
+    const area = areaByKey(key);
+    setupAnswers = answersFromState();
+    setupAnswers.interests[area.interest] = true;
+    setupCardKey = key;
+    openModal(`<div class="modal-title-row"><h2>Add ${area.name}</h2><button class="modal-close" data-action="close-modal" aria-label="Close">${CLOSE_ICON_SVG}</button></div>
+      <div class="sheet-lead"><span class="setup-hero" aria-hidden="true">${areaIcon(key)}</span><p>${area.name} gets ${AREA_PLACES[key]}. ${escapeHtml(SETUP_STEP_LEADS[key]())}</p></div>
+      <div class="area-card" id="areaCardHost"></div>
+      <div class="area-actions"><button type="button" class="btn btn-primary btn-block" id="areaTurnOn">Turn on ${area.name}</button>
+        <button type="button" class="btn btn-ghost btn-block" data-action="close-modal">Not now</button></div>`, { tall: true });
+    byId('areaCardHost').append(setupContentHost());
+    afterModalClose = () => { setupCardKey = null; };
+    renderSetupCard(key);
+    byId('areaTurnOn').addEventListener('click', () => {
+      captureSetupStep();
+      commitOpenSetupForms();
+      const err = setupAboutError();
+      if (err) { toast(err); return; }
+      const before = JSON.stringify(state);
+      applySetupProfile(setupAnswers, key === 'body');
+      applySetupArea(key, setupAnswers, true);
+      recomputeStandardGoals();
+      state.settings.areasSetUp = { ...(state.settings.areasSetUp || {}), [key]: true };
+      state.settings.areaAdded = { key, from: todayISO(), done: false };
+      if (!save()) { state = JSON.parse(before); return; }
+      closeModal();
+      renderAll();
+      toast(`${area.name} is on. Its first steps are on Home.`);
+    });
+  }
+  function openAreaReturnSheet(key) {
+    const area = areaByKey(key);
+    const n = areaEntryCount(key);
+    openModal(`<div class="modal-title-row"><h2>Turn ${area.name} back on?</h2><button class="modal-close" data-action="close-modal" aria-label="Close">${CLOSE_ICON_SVG}</button></div>
+      <p class="muted-text">${n ? `Your ${plural(n, 'entry')} ${n === 1 ? 'is' : 'are'} still here, with the goals and settings you had.` : 'It comes back with the answers you gave before.'}</p>
+      <div class="area-actions"><button type="button" class="btn btn-primary btn-block" id="areaBackOn">Turn on ${area.name}</button>
+        <button type="button" class="btn btn-secondary btn-block" id="areaRedo">Set it up again</button></div>`);
+    byId('areaBackOn').addEventListener('click', () => {
+      state.settings[area.setting] = true;
+      // Body with every tracker put away brings Weight back, so its Log form has somewhere to save.
+      if (key === 'body' && !activeTrackers().length) {
+        const weight = state.trackers.find((t) => t.id === BODY_WEIGHT_TRACKER_ID) || state.trackers.find((t) => t.kind === 'weight');
+        if (weight) weight.archived = false;
+      }
+      if (key === 'water' && !state.water.cups.length) state.water.cups = defaultWater().cups;
+      if (!save()) { state.settings[area.setting] = false; return; }
+      closeModal();
+      renderAll();
+      toast(`${area.name} is back.`);
+    });
+    byId('areaRedo').addEventListener('click', () => openAreaSheet(key));
+  }
+
+  // Coach turned on later asks only for what its suggestions need and the profile lacks.
+  function coachNeeds() {
+    const s = state.settings;
+    const p = state.profile;
+    const needs = new Set();
+    if (s.trackWorkout) ['weight', 'sex'].forEach((k) => needs.add(k));
+    if (cardioTracked()) ['age', 'sex'].forEach((k) => needs.add(k));
+    if (s.trackMeasurements) needs.add('height');
+    if (s.trackWater) ['weight', 'height'].forEach((k) => needs.add(k));
+    if (s.trackFood) ['weight', 'height', 'age', 'sex'].forEach((k) => needs.add(k));
+    const have = { weight: currentBodyWeightLb() != null, height: !!p.heightCm, age: !!p.age, sex: !!p.sex };
+    return ['weight', 'height', 'age', 'sex'].filter((k) => needs.has(k) && !have[k]);
+  }
+  function openCoachSheet(needs) {
+    setupAnswers = answersFromState();
+    setupCardKey = 'coach';
+    openModal(`<div class="modal-title-row"><h2>Coach is on</h2><button class="modal-close" data-action="close-modal" aria-label="Close">${CLOSE_ICON_SVG}</button></div>
+      <div class="sheet-lead">${coachMarkHtml('lg')}<p>A few answers let Coach fit its suggestions to you. All optional, and they stay on this phone.</p></div>
+      <div class="area-card card pad setup-card" id="areaCardHost"></div>
+      <div class="area-actions"><button type="button" class="btn btn-primary btn-block" id="coachSave">Save</button>
+        <button type="button" class="btn btn-ghost btn-block" data-action="close-modal">Not now</button></div>`);
+    const host = setupContentHost();
+    byId('areaCardHost').append(host);
+    afterModalClose = () => { setupCardKey = null; };
+    const paint = () => { host.innerHTML = setupProfileHtml(needs); wireSetupProfile(paint); };
+    paint();
+    byId('coachSave').addEventListener('click', () => {
+      captureSetupStep();
+      const err = setupAboutError();
+      if (err) { toast(err); return; }
+      applySetupProfile(setupAnswers, false);
+      recomputeStandardGoals();
+      if (!save()) return;
+      closeModal();
+      renderAll();
+    });
   }
 
   // Show only the `.view` whose data-view matches `tab`, highlight its bottom tab
@@ -12732,6 +13131,7 @@
       const goalMl = blank ? null : fieldCanon(document.getElementById('waterGoalInput'), Units.displayToMl);
       if (goalMl != null && tooBigWater(goalMl)) { toast(WATER_TOO_BIG); return; }
       state.water.goalMl = goalMl;
+      state.settings.waterGuide = false;
       if (!save()) return;
       toast(blank ? 'Water goal removed' : 'Water goal saved');
       renderManage();
@@ -12741,16 +13141,13 @@
     // Turning a domain off hides it from Log/History/Goals without touching logged data.
     Object.entries(settingSwitches).forEach(([id, key]) => {
       document.getElementById(id).addEventListener('click', () => {
+        const area = AREAS.find((x) => x.setting === key);
+        if (area) { if (state.settings[key]) turnAreaOff(area.key); else turnAreaOn(area.key); return; }
         state.settings[key] = !state.settings[key];
         if (key === 'simpleLiftForm') state.settings.simpleLiftFormKeep = true;
-        // Body turned on with every tracker put away (setup archives the ones not picked) brings
-        // Weight back, so its Log form has somewhere to save.
-        if (key === 'trackMeasurements' && state.settings.trackMeasurements && !activeTrackers().length) {
-          const weight = state.trackers.find((t) => t.id === 'trk_weight') || state.trackers.find((t) => t.kind === 'weight');
-          if (weight) weight.archived = false;
-        }
         if (!save()) return;
         renderAll();
+        if (key === 'coach' && state.settings.coach && coachNeeds().length) openCoachSheet(coachNeeds());
       });
     });
 
