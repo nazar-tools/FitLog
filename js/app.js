@@ -21,12 +21,13 @@
 
   // Starter trackers: Weight and Sleep only. `kind: 'metric'` is a number with an
   // optional goal; `kind: 'sleep'` also stores a 1-5 `quality` per entry. Others
-  // (e.g. Body Fat %) are added by the user in Manage.
+  // (e.g. Body Fat %) are added by the user in Manage. Sleep starts off: it is typed in by
+  // hand, and most phones already track it.
   function defaultTrackers() {
     const now = new Date().toISOString();
     return [
       { id: 'trk_weight', name: 'Weight', kind: 'metric', unitKind: 'weight', goal: null, baseline: null, direction: null, archived: false, createdAt: now },
-      { id: 'trk_sleep', name: 'Sleep', kind: 'sleep', unitKind: 'hours', goal: null, baseline: null, direction: null, archived: false, createdAt: now },
+      { id: 'trk_sleep', name: 'Sleep', kind: 'sleep', unitKind: 'hours', goal: null, baseline: null, direction: null, archived: true, createdAt: now },
     ];
   }
 
@@ -248,7 +249,11 @@
   const habitsTracked = () => F.habitsTracked(state.settings);
   const cardioTracked = () => F.cardioTracked(state.settings);
   // A coaching feature is shown only while Coach is on and its own switch is on too.
+  // Coach's own suggestions (next-session targets, the Coach card) follow the Coach switch.
+  // Insights (levels, BMI, sets per muscle, recovery, sleep, daily values) are charts of what
+  // was logged: each has its own switch and needs no Coach.
   const coached = (key) => state.settings.coach !== false && !!state.settings[key];
+  const shown = (key) => !!state.settings[key];
   function activeExercises() { return state.exercises.filter((e) => F.exerciseTracked(state.settings, e)); }
   function exerciseById(id) { return state.exercises.find((e) => e.id === id); }
   function entriesFor(exId) { return state.entries.filter((e) => e.exerciseId === exId); }
@@ -5090,7 +5095,7 @@
       <span class="ladder-ticks" aria-hidden="true">${ticks}</span>`;
   }
   function liftLadderHtml(g) {
-    if (!coached('showStrengthLevel') || g.ex.kind !== 'weight') return null;
+    if (!shown('showStrengthLevel') || g.ex.kind !== 'weight') return null;
     const info = strengthLevelInfo(g.ex);
     const r = info && info.results && info.results.find((x) => x.mode === '1rm');
     if (!r || r.value == null) return null;
@@ -5505,7 +5510,7 @@
   }
 
   function muscleSetsCard() {
-    if (!domainTracked('workout') || !coached('showMuscleSets')) return null;
+    if (!domainTracked('workout') || !shown('showMuscleSets')) return null;
     const weeks = rangeWeeks();
     const { muscles, direct, areas } = muscleSetsByWeek(weeks);
     const groups = MAP_GROUPS.filter((g) => areas[g]);
@@ -5515,13 +5520,15 @@
     const rows = groups.map((g) => ({ label: EXERCISE_GROUP_LABELS[g], value: areas[g][now], prev: now > 0 ? areas[g][now - 1] : null }));
     const view = state.settings.muscleView === 'map' ? 'map' : 'bars';
     const swap = { label: view === 'map' ? 'Show bars' : 'Show map', run: () => { state.settings.muscleView = view === 'map' ? 'bars' : 'map'; if (save()) renderProgressCharts(); } };
-    const label = `Sets per muscle group this week so far: ${rows.map((r) => `${r.label} ${fmtNum(r.value)}`).join(', ')}. ${target} sets a week is the aim.`;
+    // The 10-set aim is Coach's guide, drawn in its color; without Coach the bars are just counts.
+    const guide = state.settings.coach !== false;
+    const label = `Sets per muscle group this week so far: ${rows.map((r) => `${r.label} ${fmtNum(r.value)}`).join(', ')}.${guide ? ` Coach's guide is ${target} sets a week.` : ''}`;
     const map = muscleWeekMap({ muscles, direct, areas }, now, label, ' this week');
     return {
       id: 'muscles', icon: itemIconHtml('biceps'), name: 'Sets per muscle', swap, about: () => openMuscleSheet(weeks[now]),
       sub: 'This week so far',
-      plot: view === 'map' ? map.html : Charts.hbars(rows, { mark: target, markText: `${target} sets`, label }),
-      legend: view === 'map' ? '' : [keyItem('sw now', 'This week, so far'), now > 0 ? keyItem('tk', 'Last week') : '', keyItem('ln goal', `${target} sets a week`)].join(''),
+      plot: view === 'map' ? map.html : Charts.hbars(rows, guide ? { mark: target, markText: `${target} sets`, markClass: 'is-coach', label } : { label }),
+      legend: view === 'map' ? '' : [keyItem('sw now', 'This week, so far'), now > 0 ? keyItem('tk', 'Last week') : '', guide ? keyItem('ln goal is-coach', `Coach: ${target} sets a week`) : ''].join(''),
     };
   }
 
@@ -5595,7 +5602,7 @@
   const recoveryKey = () => `<div class="mm-key"><span>Just trained${keyScale(['r3', 'r2', 'r1', 'l0'])}Ready</span></div>`;
 
   function recoveryCard() {
-    if (!domainTracked('workout') || !coached('showRecovery')) return null;
+    if (!domainTracked('workout') || !shown('showRecovery')) return null;
     if (!state.entries.some((e) => { const ex = exerciseById(e.exerciseId); return ex && countsForMuscles(ex); })) return null;
     const now = new Date();
     const rec = recoveryByMuscle(now);
@@ -6261,7 +6268,7 @@
     return { start: values[0], startDate: list[0].date, min: values[lo], minDate: list[lo].date, max: values[hi], maxDate: list[hi].date };
   }
   function bmiCardHtml() {
-    if (!coached('showWeightInsights')) return '';
+    if (!shown('showWeightInsights')) return '';
     const bmi = weightInsights()?.bmi;
     const adult = !(state.profile.age != null && state.profile.age < 20);
     const history = bmi ? bmiHistory() : null;
@@ -6740,7 +6747,7 @@
     const suggestion = calc.enabled ? computeNutritionTargets(calc.activityLevel, calc.goal) : null;
     const trackedKeys = trackedMacroKeys();
     // With guidance on, the %DV is appended to each row instead of a second table.
-    const guidanceOn = coached('showMacroGuidance');
+    const guidanceOn = shown('showMacroGuidance');
     let anyDvShown = false;
     const rows = trackedKeys.map((k) => {
       const goalInfo = macroGoalInfo(k);
@@ -10469,8 +10476,8 @@
       }
       const suggestions = habit || !coached('showSuggestions') ? [] : suggestNextTarget(ex);
       const levels = habit ? ''
-        : ex.kind === 'cardio' ? (coached('showPaceLevel') ? runStandardsDetailHtml(ex) : '')
-        : (coached('showStrengthLevel') ? strengthStandardsDetailHtml(ex) : '');
+        : ex.kind === 'cardio' ? (shown('showPaceLevel') ? runStandardsDetailHtml(ex) : '')
+        : (shown('showStrengthLevel') ? strengthStandardsDetailHtml(ex) : '');
       body.innerHTML = `
         <div class="card">${exerciseHeadlineHtml(ex)}</div>
         ${routine ? routineListHtml(ex) : ''}
@@ -11271,8 +11278,8 @@
       const history = measurementsFor(trackerId).slice().sort((a, b) => (b.date + b.id).localeCompare(a.date + a.id));
       const card = { ...trackerChartCard(tracker, { withEstimate: true }), name: 'Trend', range: true };
       // BMI and the sleep breakdown, each behind its own switch in Settings.
-      const isWeight = tracker.id === BODY_WEIGHT_TRACKER_ID && coached('showWeightInsights');
-      const isSleep = tracker.kind === 'sleep' && coached('showSleepInsights');
+      const isWeight = tracker.id === BODY_WEIGHT_TRACKER_ID && shown('showWeightInsights');
+      const isSleep = tracker.kind === 'sleep' && shown('showSleepInsights');
       const bmi = isWeight ? (weightInsights() || {}).bmi : null;
       const insightFold = isWeight ? foldHtml('bmi', 'BMI', bmi ? `${bmi.value} · ${bmi.category}` : '', bmiDetailHtml())
         : isSleep ? foldHtml('sleep', 'Sleep insights', '', sleepInsightDetailHtml())
@@ -11789,18 +11796,36 @@
       </div>`;
   }
 
+  // Off and never logged (a setup's starting weight does not count): offered to start, not
+  // listed as archived.
+  const trackerUnused = (t) => t.archived && !state.measurements.some((m) => m.trackerId === t.id && !m.fromSetup);
+  const TRACKER_OFFER_SUBS = { trk_weight: 'Weigh-ins with a weekly trend', trk_sleep: 'Hours and how well you slept, typed in' };
+  function trackerOfferRowHtml(t) {
+    return `
+      <div class="entry-row is-manage" data-tracker-id="${t.id}">
+        ${trackerIconHtml(t, true)}
+        <div class="entry-row-main">
+          <div class="entry-row-title">${escapeHtml(t.name)}</div>
+          <div class="entry-row-sub">${escapeHtml(TRACKER_OFFER_SUBS[t.id] || UNIT_KIND_LABELS[t.unitKind] || '')}</div>
+        </div>
+        <div class="entry-row-actions"><button class="btn btn-secondary btn-sm" data-action="unarchive-tracker" data-id="${t.id}">Track</button></div>
+      </div>`;
+  }
   function renderTrackerManageList() {
     if (!renderDomainTrackToggle('measurements')) return;
     labUI.manage(byId('manageLabs'));
     const wrap = document.getElementById('trackerManageList');
-    wrap.innerHTML = state.trackers.map(trackerManageRowHtml).join('') || '<p class="muted-text">No trackers yet. Add one to track anything you like.</p>';
+    const offers = state.trackers.filter(trackerUnused);
+    wrap.innerHTML = (state.trackers.filter((t) => !trackerUnused(t)).map(trackerManageRowHtml).join('') || '<p class="muted-text">No trackers yet. Add one to track anything you like.</p>')
+      + (offers.length ? `<div class="manage-group-label">Not tracked</div>${offers.map(trackerOfferRowHtml).join('')}` : '');
     wrap.querySelectorAll('[data-action="edit-tracker"]').forEach((btn) => btn.addEventListener('click', () => openTrackerForm(btn.dataset.id)));
     wrap.querySelectorAll('[data-action="unarchive-tracker"]').forEach((btn) => btn.addEventListener('click', () => {
       const t = trackerById(btn.dataset.id);
       if (!t) return;
+      const wasUnused = trackerUnused(t);
       t.archived = false;
       if (!save()) return;
-      toast('Tracker unarchived');
+      toast(wasUnused ? `${t.name} is on` : 'Tracker unarchived');
       renderAll();
     }));
   }
@@ -11865,10 +11890,10 @@
       ['cardio','footprints','Running & cardio','Distance and running level']]],
     ['Personalize',[
       ['areas','calendar','Tracking areas','Workout, Routine, Body, Water, Food'],
-      ['coach','coach','Coach','Suggestions, levels and calculators'],
+      ['coach','coach','Coach','Suggested workouts and targets'],
       ['week','calendar','Workout days',''],
       ['layout','layers','Home screen','Section order and visibility'],
-      ['insights','gauge','Charts','Tables under charts'],
+      ['insights','gauge','Charts','Levels, BMI, muscles and tables'],
       ['profile','person','Profile & units','']]],
     ['Data & help',[
       ['backup','download','Backup & restore','Export, import or erase data'],
@@ -11977,17 +12002,20 @@
     relocate('areas', ['trackHabits', 'dailyWorkoutGoal', 'workoutGoalWeekly', 'trackMeasurements', 'trackWater', 'trackFood']);
     parts.areas.insertAdjacentHTML('beforeend', '<h3 class="areas-add-head">Add more</h3><div class="card card-list" id="areasAddList"></div>');
     relocate('insights', ['showChartTables']);
-    // Coach: the main switch, then each suggestion by area. They show while Coach and their area are on.
+    // Coach: the main switch and its suggestions, shown while Coach is on. Charts: each insight by
+    // area, shown while its area is on, Coach or not.
     relocate('coach', ['coach']);
-    [['Lifting', 'trackWorkout', ['showSuggestions', 'showStrengthLevel', 'showMuscleSets', 'showRecovery']], ['Cardio', 'trackCardio', ['showPaceLevel']],
-      ['Body', 'trackMeasurements', ['showWeightInsights', 'showSleepInsights']], ['Food', 'trackFood', ['showMacroGuidance']]].forEach(([name, area, keys]) => {
+    const groups = (page, cls, list) => list.forEach(([name, area, keys]) => {
       const wrap = document.createElement('div');
-      wrap.className = 'coach-group';
+      wrap.className = cls;
       wrap.dataset.area = area;
       wrap.innerHTML = `<h3>${name}</h3><div class="card card-list"></div>`;
       keys.forEach((key) => wrap.lastElementChild.append(byId(key + 'Switch').closest('.setting-row')));
-      parts.coach.append(wrap);
+      parts[page].append(wrap);
     });
+    groups('coach', 'coach-group', [['Lifting', 'trackWorkout', ['showSuggestions']]]);
+    groups('insights', 'insight-group', [['Lifting', 'trackWorkout', ['showStrengthLevel', 'showMuscleSets', 'showRecovery']], ['Cardio', 'trackCardio', ['showPaceLevel']],
+      ['Body', 'trackMeasurements', ['showWeightInsights', 'showSleepInsights']], ['Food', 'trackFood', ['showMacroGuidance']]]);
     parts.coach.insertAdjacentHTML('beforeend', '<p class="muted-text coach-off-note">Off, Fit Log keeps and charts what you enter, and suggests nothing.</p><button type="button" class="btn btn-secondary btn-block" id="coachNumbersBtn">How Coach works out its numbers</button>');
     // Keep tracking switches in reach without a second navigation level.
     for (const id of ['trackCardioSwitch', 'trackWorkoutSwitch']) {
@@ -12146,6 +12174,9 @@
     document.querySelectorAll('.coach-group').forEach((g) => {
       g.hidden = !coachOn || !state.settings[g.dataset.area] || ![...g.querySelectorAll('.setting-row')].some((r) => !r.hidden);
     });
+    document.querySelectorAll('.insight-group').forEach((g) => {
+      g.hidden = !state.settings[g.dataset.area] || ![...g.querySelectorAll('.setting-row')].some((r) => !r.hidden);
+    });
     byId('coachNumbersBtn').hidden = !coachOn;
     document.querySelector('.coach-off-note').hidden = coachOn;
     // Tracking areas: the areas in use keep their switch; the rest are offered under "Add more".
@@ -12203,11 +12234,11 @@
     const st = state.settings;
     const on = {
       sleep: st.trackMeasurements && activeTrackers().some((t) => t.kind === 'sleep'),
-      weeklySets: st.trackWorkout && coached('showMuscleSets'), recovery: st.trackWorkout && coached('showRecovery'), oneRM: st.trackWorkout, nextSession: st.trackWorkout && coached('showSuggestions'),
-      workoutGoal: st.trackHabits && st.dailyWorkoutGoal, muscles: st.trackWorkout && (coached('showMuscleSets') || coached('showRecovery')),
+      weeklySets: st.trackWorkout && shown('showMuscleSets'), recovery: st.trackWorkout && shown('showRecovery'), oneRM: st.trackWorkout, nextSession: st.trackWorkout && coached('showSuggestions'),
+      workoutGoal: st.trackHabits && st.dailyWorkoutGoal, muscles: st.trackWorkout && (shown('showMuscleSets') || shown('showRecovery')),
       setupGoals: st.trackWorkout && st.coach !== false, plates: st.trackWorkout, bodyTrend: st.trackMeasurements,
-      liftLevels: st.trackWorkout && coached('showStrengthLevel'), runLevels: st.trackCardio && coached('showPaceLevel'),
-      bmi: st.trackMeasurements && coached('showWeightInsights'), calories: st.trackFood, protein: st.trackFood, dv: st.trackFood && st.coach !== false, water: st.trackWater,
+      liftLevels: st.trackWorkout && shown('showStrengthLevel'), runLevels: st.trackCardio && shown('showPaceLevel'),
+      bmi: st.trackMeasurements && shown('showWeightInsights'), calories: st.trackFood, protein: st.trackFood, dv: st.trackFood && st.showMacroGuidance, water: st.trackWater,
     };
     const inUse = (r) => on[r.id] !== false;
     const unused = S.REFERENCES.filter((r) => !inUse(r));
@@ -12337,7 +12368,7 @@
       // card whose Change reopened them.
       askedOn: {}, profileEdit: null,
       // Body: what to track, and an optional target weight. '' = none.
-      trackWeight: true, trackSleep: true, bodyParts: false, bodyLabs: false, weightGoalValue: '',
+      trackWeight: true, trackSleep: false, bodyParts: false, bodyLabs: false, weightGoalValue: '',
       // Habits ticked on the Routine card (catalog ids), custom ones typed in, and whether the full list is open.
       habits: {}, habitsAll: false, customHabits: [], habitForm: null,
       // Goals ticked on the Lifting and Routine cards: id -> { on, mode: 'fixed'|'standard', tier, text }.
@@ -12592,9 +12623,16 @@
     }));
     host.querySelector('[data-profile-edit]')?.addEventListener('click', () => { captureSetupStep(); setupAnswers.profileEdit = currentSetupKey(); rerender(); });
     host.querySelectorAll('#setupWeight, #setupHeightCm, #setupHeightFt, #setupHeightIn, #setupAge').forEach((el) => el.addEventListener('change', () => {
-      // Feet alone already make a height; wait for the inches box so it isn't redrawn away.
-      if (el.id === 'setupHeightFt' && host.querySelector('#setupHeightIn')?.value === '') { captureSetupStep(); return; }
-      captureSetupStep(); rerender();
+      captureSetupStep();
+      // Redrawn once the tap that left this box has landed, then the box it landed in gets its
+      // focus back, so moving on to the next box keeps typing there.
+      setTimeout(() => {
+        if (!el.isConnected) return;
+        const at = document.activeElement?.matches?.('#setupContent input') ? document.activeElement.id : null;
+        captureSetupStep();
+        rerender();
+        if (at) byId(at)?.focus({ preventScroll: true });
+      }, 0);
     }));
   }
 
@@ -12604,15 +12642,15 @@
     const opt = (coach, icon, title, body) => `<button type="button" class="help-opt${a.coach === coach ? ' is-on' : ''}" data-help="${coach ? 'coach' : 'log'}" role="radio" aria-checked="${a.coach === coach}">
         ${icon}<span><span class="t">${title}</span>${body}</span><span class="help-radio" aria-hidden="true"></span></button>`;
     byId('setupContent').innerHTML = `<div class="help-opts" role="radiogroup" aria-label="How much help">
-        ${opt(false, `<span class="help-ico">${uiIcon('pencil')}</span>`, 'Just log', '<span class="d">You type your own goals and weights. Fit Log saves them, charts them and keeps your streak. No suggestions.</span>')}
+        ${opt(false, `<span class="help-ico">${uiIcon('pencil')}</span>`, 'Just log', '<span class="d">You type your own goals and weights. Fit Log saves them, charts them with your levels and BMI, and keeps your streak. No suggestions.</span>')}
         ${opt(true, coachMarkHtml('lg'), 'Coach me', `<span class="d">Coach suggests numbers from what you log:</span>
-          <ul><li>Starting weights, then the next weight for each lift</li><li>Goals that fit your size and experience</li><li>Water and calorie targets from a calculator</li><li>Strength and running levels, weekly trends</li></ul>`)}
+          <ul><li>Starting weights, then the next weight for each lift</li><li>Goals that fit your size and experience</li><li>Water and calorie targets from a calculator</li><li>A weekly guide of 10 sets per muscle</li></ul>`)}
       </div>
       <div class="note-box">${uiIconInfo()}<span>Coach works only from what you enter and log, on this phone.</span></div>`;
     byId('setupContent').querySelectorAll('[data-help]').forEach((b) => b.addEventListener('click', () => { a.coach = b.dataset.help === 'coach'; renderSetupStepHelp(); }));
   }
 
-  // Body: what to track, today's and target weight, and height for BMI with Coach.
+  // Body: what to track, today's and target weight, and height and age for BMI.
   const BODY_PICKS = [
     ['trackWeight', 'scale', 'Weight', 'Weigh-ins with a weekly trend'],
     ['trackSleep', 'moon', 'Sleep', 'Hours and how well you slept'],
@@ -12629,10 +12667,10 @@
         <span class="lbl">Target (optional)</span>
         <div class="input-unit"><input type="number" step="any" min="0" inputmode="decimal" id="setupWeightGoal" value="${escapeHtml(a.weightGoalValue)}" aria-label="Target weight in ${Units.weightUnitLabel()}" /><span class="u">${Units.weightUnitLabel()}</span></div>
       </div>` : ''}
-      ${a.coach ? `<div class="card pad setup-card">
-        <div class="setup-card-head"><span class="setup-card-title">${itemIconHtml('standing', true)}<span class="lbl">Height</span></span></div>
-        ${setupProfileHtml(['height'])}
-        <div class="why">${uiIconInfo()}<span>With your height, Body also shows BMI.</span></div>
+      ${a.trackWeight ? `<div class="card pad setup-card">
+        <div class="setup-card-head"><span class="setup-card-title">${itemIconHtml('standing', true)}<span class="lbl">For BMI</span></span></div>
+        ${setupProfileHtml(['height', 'age'])}
+        <div class="why">${uiIconInfo()}<span>With your height, Body shows your BMI. Age is optional: without it, the adult ranges are used.</span></div>
       </div>` : ''}`;
     byId('setupContent').querySelectorAll('[data-body-pick]').forEach((b) => b.addEventListener('click', () => {
       captureSetupStep(); a[b.dataset.bodyPick] = !a[b.dataset.bodyPick]; renderSetupStepBody();
@@ -12652,7 +12690,7 @@
     ].filter(Boolean);
     const coachLine = i.lifting ? 'Your first lifts each get a starting weight. After that, every session sets the next one.'
       : i.water || i.food ? 'Your targets come from your answers, and change as your weight does.'
-        : 'Coach adds levels and trends as you log.';
+        : 'Coach adds targets and a weekly guide as you log.';
     byId('setupContent').innerHTML = `${setupHomePreviewHtml()}
       ${a.coach ? coachNoteHtml('Coach is on', escapeHtml(coachLine)) : ''}
       ${first.length ? `<div class="card pad setup-card"><span class="lbl">First steps on Home</span>

@@ -443,8 +443,9 @@ const Charts = (() => {
     });
     if (opts.mark) {
       const mx = r1(x(opts.mark));
-      out += `<line class="cgoal" x1="${mx}" x2="${mx}" y1="${top - 4}" y2="${H}"></line>`;
-      out += `<text class="ct strong" x="${mx}" y="${top - 8}" text-anchor="middle">${esc(opts.markText || opts.mark)}</text>`;
+      const tone = opts.markClass ? ` ${opts.markClass}` : '';
+      out += `<line class="cgoal${tone}" x1="${mx}" x2="${mx}" y1="${top - 4}" y2="${H}"></line>`;
+      out += `<text class="ct strong${tone}" x="${mx}" y="${top - 8}" text-anchor="middle">${esc(opts.markText || opts.mark)}</text>`;
     }
     const svg = `<svg viewBox="0 0 ${VBW} ${H}" class="chart-svg" aria-hidden="true">${out}${hairline(top, H)}</svg>`;
     return boxHtml(svg, [], opts.label || '');

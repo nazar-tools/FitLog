@@ -1551,6 +1551,10 @@ button.row-switch { width: 100%; border: 0; background: none; font: inherit; col
 .cc-key .ln { width: 14px; height: 2px; border-radius: 1px; background: var(--accent); }
 .cc-key .ln.est { height: 0; background: none; border-top: 2px dashed var(--accent); opacity: .55; }
 .cc-key .ln.goal { height: 0; background: none; border-top: 2px dashed var(--text-secondary); opacity: .6; }
+/* Coach's weekly sets guide in Sets per muscle */
+.cc-key .ln.goal.is-coach { border-top-color: var(--coach); opacity: 1; }
+.chart-svg .cgoal.is-coach { stroke: var(--coach); opacity: 1; }
+.chart-svg .ct.strong.is-coach { fill: var(--coach); }
 .cc-key .tk { width: 2px; height: 12px; border-radius: 1px; background: var(--text-secondary); }
 .sw.over { background: var(--chart-over); }
 .sw.open { background: var(--surface-1); box-shadow: inset 0 0 0 1.5px var(--accent); }
@@ -2595,9 +2599,13 @@ b.is-out { color: var(--critical); }
 .calc-pair { display: flex; gap: var(--sp-6); }
 .calc-pair input { min-width: 0; }
 /* The answer card: label, number and what it means, then the chart and table as elsewhere. */
-.calc-res { display: flex; flex-direction: column; gap: var(--sp-12); padding: var(--sp-16); }
+.calc-res { display: flex; flex-direction: column; gap: var(--sp-12); padding: var(--card-pad); }
 .calc-res > .insight-line { margin: 0; }
-.calc-res .standards-preview { margin: 0; }
+/* Its tables run edge to edge, like every table inside a card. */
+.calc-res > .standards-preview { margin: 0 calc(var(--card-pad) * -1); }
+/* So do the level tables in a lift's folds. */
+.item-fold .standards-preview { margin-inline: calc(var(--card-pad) * -1); border-left: 0; border-right: 0; border-radius: 0; }
+.item-fold .standards-preview .standards-preview-row { padding-inline: var(--card-pad); }
 .calc-head { display: flex; flex-direction: column; gap: var(--sp-2); }
 .calc-label { font-size: var(--fs-sm); font-weight: 600; color: var(--text-secondary); }
 .calc-now, .bmi-now { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--sp-8); }
