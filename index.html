@@ -158,7 +158,6 @@
 
       <!-- Three flat blocks on the page (who, what, save) instead of one card
            holding boxes holding boxes. -->
-      <div class="log-backdrop" id="logBackdrop"></div>
       <form id="logForm" class="form-card is-bare">
         <div class="log-head card" id="logExerciseHead"></div>
         <div class="lift-pic" id="liftPic" hidden></div>
@@ -189,7 +188,7 @@
       </div>
 
       <form id="logMeasurementForm" class="card form-card" hidden aria-labelledby="logMeasurementTitle">
-        <div class="modal-title-row"><h2 class="title-with-icon" id="logMeasurementTitle"></h2><button type="button" class="modal-close" data-close-body aria-label="Close">
+        <div class="modal-title-row"><h2 class="title-with-icon" id="logMeasurementTitle"></h2><button type="button" class="modal-close" data-action="close-modal" aria-label="Close">
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
         <select id="logTracker" hidden aria-hidden="true" tabindex="-1"></select>
         <div class="field">
@@ -375,7 +374,7 @@
         <p class="muted-text" id="trackWaterOffHint" hidden>Water is off, so it's hidden from Home, Log and History. Nothing you logged is lost; turn it back on to see it again.</p>
 
         <div id="waterTrackedFields">
-          <div class="section-head"><h2>Daily water goal</h2></div>
+          <div class="section-head"><h2>Daily water goal</h2><button type="button" class="calc-btn" data-calc="water" aria-label="Open the Water calculator"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="16" height="20" x="4" y="2" rx="2"/><line x1="8" x2="16" y1="6" y2="6"/><line x1="16" x2="16" y1="14" y2="18"/><path d="M16 10h.01"/><path d="M12 10h.01"/><path d="M8 10h.01"/><path d="M12 14h.01"/><path d="M8 14h.01"/><path d="M12 18h.01"/><path d="M8 18h.01"/></svg></button></div>
           <div class="card form-card">
             <label class="field">
               <span class="field-label">Goal (<span id="waterGoalUnitLabel"></span>)</span>
@@ -414,7 +413,7 @@
                .is-toggled-off dimming. -->
           <div class="chip-picker" id="macroTrackChips" role="group" aria-label="Tracked macros"></div>
 
-          <div class="section-head"><h2>Calorie target</h2></div>
+          <div class="section-head"><h2>Calorie target</h2><button type="button" class="calc-btn" data-calc="calories" aria-label="Open the Calories calculator"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="16" height="20" x="4" y="2" rx="2"/><line x1="8" x2="16" y1="6" y2="6"/><line x1="16" x2="16" y1="14" y2="18"/><path d="M16 10h.01"/><path d="M12 10h.01"/><path d="M8 10h.01"/><path d="M12 14h.01"/><path d="M8 14h.01"/><path d="M12 18h.01"/><path d="M8 18h.01"/></svg></button></div>
           <p class="muted-text">How your calorie target is set. Calculator estimates it from your profile and activity, Manual is a number you type, and No target hides the calorie ring and shows plain totals.</p>
           <div class="segmented segmented-fill" id="calorieModeSegmented" role="radiogroup" aria-label="Calorie target">
             <button type="button" data-calorie-mode="calc" role="radio">Calculator</button>
@@ -569,13 +568,13 @@
           <span class="setting-row-label"><span class="setting-icon" data-icon="trophy"></span><span>Strength level <span class="muted-text">Compare with other lifters</span></span></span>
           <button type="button" class="switch" id="showStrengthLevelSwitch" role="switch" aria-checked="false" aria-label="Strength level"><span class="switch-track"><span class="switch-thumb"></span></span></button>
         </div>
-        <div class="setting-row is-sub" data-sub-of="trackWorkout">
-          <span class="setting-row-label"><span class="setting-icon" data-icon="gauge"></span><span>RPE <span class="muted-text">Effort from 1 to 10</span></span></span>
-          <button type="button" class="switch" id="showRpeSwitch" role="switch" aria-checked="false" aria-label="RPE"><span class="switch-track"><span class="switch-thumb"></span></span></button>
-        </div>
-        <div class="setting-row is-sub" data-sub-of="trackWorkout" data-needs="simpleLift">
-          <span class="setting-row-label"><span class="setting-icon" data-icon="leaf"></span><span>Simple lift form <span class="muted-text">Easy, Good or Hard instead of RPE numbers</span></span></span>
-          <button type="button" class="switch" id="simpleLiftFormSwitch" role="switch" aria-checked="false" aria-label="Simple lift form"><span class="switch-track"><span class="switch-thumb"></span></span></button>
+        <div class="setting-row is-sub rate-row" data-sub-of="trackWorkout" id="rateSets">
+          <span class="setting-row-label"><span class="setting-icon" data-icon="gauge"></span><span>Rate your sets <span class="muted-text">How each work set felt. Coach uses it for next time.</span></span></span>
+          <div class="segmented seg-sm" role="radiogroup" aria-label="Rate your sets">
+            <button type="button" role="radio" aria-checked="false" data-rate="rpe">RPE 1–10</button>
+            <button type="button" role="radio" aria-checked="false" data-rate="feel">Easy, Good, Hard</button>
+            <button type="button" role="radio" aria-checked="false" data-rate="off">Off</button>
+          </div>
         </div>
         <div class="setting-row">
           <span class="setting-row-label"><span class="setting-icon" data-icon="footprints"></span><span>Running and cardio</span></span>
@@ -672,6 +671,7 @@
   </main>
 
   <nav class="tabbar" id="tabbar">
+    <div class="active-stack" id="activeStack" aria-label="Exercises in progress" hidden></div>
     <button class="tab" data-tab="dashboard" aria-current="page">
       <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
       <span>Home</span>
