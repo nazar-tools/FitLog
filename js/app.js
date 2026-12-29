@@ -222,13 +222,13 @@
     } catch (e) {
       // Most likely the storage quota is full. Say so rather than lose the entry silently.
       console.error('Could not save to localStorage', e);
-      toast('Could not save. Your browser storage may be full: export a backup and free up some space.');
+      toast('Could not save. Storage on this device may be full: export a backup and free up some space.', { kind: 'warn', stay: true });
       return false;
     }
   }
 
   function warnNewerData() {
-    toast('This data was saved by a newer Fit Log. Reload to update the app.', { label: 'Reload', run: () => window.location.reload() });
+    toast('Your data comes from a newer version. Reload to update Fit Log.', { label: 'Reload', run: () => window.location.reload(), kind: 'update', stay: true });
   }
 
   function genId(prefix) {
@@ -678,8 +678,8 @@
     });
     const last = form.querySelector('#liftShowLast');
     last.onclick = () => last.setAttribute('aria-checked', String(!isOn(last)));
-    form.querySelector('#resetLiftPrefs').onclick = () => {
-      if (!confirm('Reset settings for all three lifts? Your logged sets will stay unchanged.')) return;
+    form.querySelector('#resetLiftPrefs').onclick = () => confirmDialog('Reset all three lifts?', 'Their settings go back to the defaults. Your logged sets stay as they are.', 'Reset', resetPrefs, { closeSheet: false });
+    const resetPrefs = () => {
       form.dataset.dirty = '1';
       form.querySelectorAll('[data-start]').forEach((el) => {
         el.value = '';
@@ -714,7 +714,7 @@
         };
       }
       if (!Progression.validSettings(next, LIMITS.weightLb)) {
-        toast('Check your starting weights.');
+        warn('Check your starting weights.');
         return;
       }
       state.settings.liftTips = next;
@@ -804,6 +804,7 @@
     const form = document.getElementById('logForm');
     const active = form.classList.contains('is-lift') && !form.hidden && !document.getElementById('view-log').hidden;
     document.body.classList.toggle('training', active);
+    syncLogSheet();
     const saveButton = form.querySelector('.session-bar button');
     saveButton.textContent = active ? 'Review & save' : 'Save entry';
     if (!active) return;
@@ -839,6 +840,69 @@
     const ex = exerciseById(host.dataset.exercise);
     if (ex?.kind === 'weight') updateBestNote(host, ex);
   }
+  /* Log sheets
+     Workout and Body entries open as sheets over their list, like every other sheet: as tall as
+     what they hold, growing as sets are added, and full screen once they would nearly fill it.
+     The list stays underneath, dimmed. */
+  const openLogSheet = () => document.querySelector('#view-log:not([hidden]) .as-sheet:not([hidden])');
+  function showLogSheet(form) {
+    if (form.classList.contains('as-sheet') && !form.hidden) return;
+    form.classList.add('as-sheet');
+    form.classList.remove('is-full');
+    form.style.transform = '';
+    form.hidden = false;
+    markEntering(form);
+    syncLogSheet();
+    fitLogSheet(form);
+    form.scrollTop = 0;
+  }
+  function fitLogSheet(form) {
+    if (form.hidden || form.classList.contains('is-full')) return;
+    if (form.scrollHeight > innerHeight * 0.85) form.classList.add('is-full');
+  }
+  function syncLogSheet() {
+    document.body.classList.toggle('log-sheet', !!openLogSheet());
+  }
+  // Slides the sheet away, then `then` puts the page right underneath it.
+  let logSheetLeaving = false;
+  function leaveLogSheet(form, then) {
+    const finish = () => {
+      logSheetLeaving = false;
+      form.inert = false;
+      form.style.transform = '';
+      then();
+      if (form.hidden) form.classList.remove('as-sheet', 'is-full');
+      syncLogSheet();
+    };
+    if (logSheetLeaving) return;
+    if (!calm() || form.hidden || !form.classList.contains('as-sheet')) { finish(); return; }
+    logSheetLeaving = true;
+    form.inert = true;
+    const timing = { duration: MOTION.leave, easing: MOTION.leaving };
+    const at = getComputedStyle(form).transform;
+    byId('logBackdrop').animate([{ opacity: 1 }, { opacity: 0 }], { ...timing, fill: 'forwards' }).finished.then(() => byId('logBackdrop').getAnimations().forEach((a) => a.cancel()), () => {});
+    form.animate([{ transform: at === 'none' ? 'translateY(0)' : at }, { transform: 'translateY(100%)' }], { ...timing, fill: 'forwards' })
+      .finished.then(() => { finish(); form.getAnimations().forEach((a) => a.cancel()); }, finish);
+  }
+  function closeBodySheet() {
+    const form = byId('logMeasurementForm');
+    leaveLogSheet(form, () => { form.hidden = true; renderRecentEntries(); });
+  }
+  function closeOpenLogSheet() {
+    const form = openLogSheet();
+    if (form?.id === 'logForm') closeLift();
+    else if (form) closeBodySheet();
+  }
+  // Opens a tracker's entry sheet from anywhere in the app.
+  function openBodyLog(trackerId) {
+    openLogCategory('measurements');
+    const select = byId('logTracker');
+    select.value = trackerId;
+    select.dispatchEvent(new Event('change'));
+    showLogSheet(byId('logMeasurementForm'));
+    renderRecentEntries();
+  }
+
   let closeLift = null;
   function wireSessions() {
     const form = document.getElementById('logForm');
@@ -846,11 +910,17 @@
     // Closing keeps the sets as a draft, so there is nothing to confirm.
     closeLift = () => {
       rememberSets(host);
-      logEx.pickerOpen = true;
-      syncLogWorkoutUI();
-      renderRecentEntries();
-      window.scrollTo(0,0);
+      leaveLogSheet(form, () => {
+        logEx.pickerOpen = true;
+        syncLogWorkoutUI();
+        renderRecentEntries();
+      });
     };
+    byId('logBackdrop').addEventListener('click', closeOpenLogSheet);
+    document.querySelector('[data-close-body]').addEventListener('click', closeBodySheet);
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modalRoot().hidden && !asking && openLogSheet()) closeOpenLogSheet(); });
+    const grow = new ResizeObserver(() => { const f = openLogSheet(); if (f) fitLogSheet(f); });
+    [byId('logExerciseHead'), byId('logFields'), byId('logMeasurementForm')].forEach((el) => grow.observe(el));
     document.addEventListener('click', e => { if (e.target.closest('[data-close-lift]')) closeLift(); });
     form.addEventListener('input', (e) => { if (e.isTrusted) e.target.closest('.set-row')?.setAttribute('data-typed', '1'); });
     let keepTimer = 0;
@@ -873,12 +943,14 @@
       }
       if (b.id === 'editSets') host.classList.toggle('editing-sets');
       if (b.id === 'finishDraft') {
-        if (!confirm('Finish with the saved sets and discard the remaining draft?')) return;
         const id = host.dataset.exercise;
-        const prior = state.pendingLifts;
-        state.pendingLifts = prior.filter(p => p.exerciseId !== id);
-        if (!save()) { state.pendingLifts = prior; return; }
-        resetSession(exerciseById(id),host);
+        confirmDialog('Finish this session?', 'The sets you saved stay. The sets not saved yet are discarded.', 'Finish', () => {
+          const prior = state.pendingLifts;
+          state.pendingLifts = prior.filter(p => p.exerciseId !== id);
+          if (!save()) { state.pendingLifts = prior; return; }
+          resetSession(exerciseById(id),host);
+          updateSessionUI();
+        }, { danger: true, closeSheet: false });
       }
       updateSessionUI();
     });
@@ -915,11 +987,11 @@
     if (!date) { untick(); return; }
     const pending = pendingSession(ex.id);
     if (pending && (pending.date !== date || pending.session !== host.querySelector('.lift-session').value)) {
-      untick(); toast('Resume the original date and session type or use Finish session first.'); return;
+      untick(); warn('Resume the original date and session type or use Finish session first.'); return;
     }
     const fields = readDynamicFields(host,ex);
-    if (fields?.error) { untick(); toast(fields.error); return; }
-    if (count && (!fields || fields.sets.length !== count)) { untick(); toast('Enter the completed sets before saving.'); return; }
+    if (fields?.error) { untick(); warn(fields.error); return; }
+    if (count && (!fields || fields.sets.length !== count)) { untick(); warn('Enter the completed sets before saving.'); return; }
     const summary =
       fields?.sets
         .map((s) => `<li>${s.warmup ? 'Warm-up · ' : ''}${sessionSetText(ex, s)}${s.rpe ? ' · RPE ' + s.rpe : ''}</li>`)
@@ -944,20 +1016,20 @@
     commit.onclick = () => {
       rememberSets(host);
       const draft = setDrafts.get(ex.id);
-      if (!draft || !fields || fields.sets.length !== count) { toast('Check your completed sets.'); return; }
+      if (!draft || !fields || fields.sets.length !== count) { warn('Check your completed sets.'); return; }
       const old = state.entries;
       const prior = state.pendingLifts;
       const same = pending ? old.find(e => e.id === pending.entryId) :
         old.filter(e => e.exerciseId === ex.id && e.date === date && sessionKey(e) === fields.training && e.sets?.length).pop();
       const note = draft.note.trim();
       if (pending && (!same || same.id !== pendingSession(ex.id)?.entryId)) {
-        toast('The saved session changed. Review your sets again.'); return;
+        warn('The saved session changed. Review your sets again.'); return;
       }
       const entry = same ? {...same,sets:[...same.sets]} : {id:genId('en'),exerciseId:ex.id,date,training:fields.training,sets:[],note:null};
       if (manualKey(fields.training)) delete entry.training;
       if (fields.training === 'light' || fields.training === 'practice') entry.light = true;
       if (note && note !== entry.note) entry.note = [entry.note,note].filter(Boolean).join(' · ');
-      if (entry.note?.length > 2000) { toast('Shorten the combined session notes to 2,000 characters.'); return; }
+      if (entry.note?.length > 2000) { warn('Shorten the combined session notes to 2,000 characters.'); return; }
       if (fields.sets.some(s => s.primary)) entry.sets = entry.sets.map(s => ({...s,primary:undefined}));
       entry.sets.push(...fields.sets);
       const remaining = draft.rows.filter(r => !r.done);
@@ -1013,7 +1085,7 @@
       start = box.querySelector('.start-weight');
       start.querySelector('[data-action="use-start"]').onclick = () => {
         const v = parseFloat(start.querySelector('input').value);
-        if (!(v > 0)) { toast('Enter a weight first.'); return; }
+        if (!(v > 0)) { warn('Enter a weight first.'); return; }
         tips.start = Units.displayToLb(v);
         if (!save()) return;
         renderLiftTip(container, exercise);
@@ -1054,7 +1126,7 @@
     use.onclick = () => {
       const current = values();
       if (current.some(Boolean) && wrap.dataset.filled !== JSON.stringify(current)) {
-        toast('Clear your work sets before filling in a target.');
+        warn('Clear your work sets before filling in a target.');
         return;
       }
       fill();
@@ -1799,21 +1871,62 @@
     if (page) { lightMeta.setAttribute('content', page); darkMeta.setAttribute('content', page); }
   }
 
+  /* Quick notes
+     A card above the bottom bar saying what just happened, with an icon for its kind: done,
+     a problem to fix, an undo, or something to know. Most go after a few seconds. One that
+     must be acted on (a new version, data from a newer version) stays until its button or
+     its close is pressed, and comes back after any note shown over it. */
   let toastTimer = null;
-  // `action` ({label, run}) adds one button, e.g. Undo, and keeps the toast up longer.
-  function toast(msg, action) {
+  let stayingNote = null;
+  let noteSeq = 0;
+  const NOTE_ICONS = { done: 'tick', warn: 'triangle-alert', undo: 'undo', info: 'info', update: 'refresh' };
+  // opts: label and run add a button; kind picks the icon; stay keeps the note up.
+  function toast(msg, opts = {}) {
+    const { label, run, stay = false } = opts;
+    const kind = opts.kind || (label === 'Undo' ? 'undo' : label ? 'info' : 'done');
     const el = document.getElementById('toast');
-    el.textContent = msg;
-    if (action) {
+    const seq = ++noteSeq;
+    el.getAnimations().forEach((a) => a.cancel());
+    el.className = `toast is-${kind}${stay ? ' is-stay' : ''}`;
+    el.innerHTML = `<span class="toast-icon" aria-hidden="true">${STATIC_ICONS[NOTE_ICONS[kind]]}</span><span class="toast-text"></span>`;
+    el.querySelector('.toast-text').textContent = msg;
+    const done = () => {
+      if (stay) stayingNote = null;
+      clearTimeout(toastTimer);
+      hideNote(seq);
+    };
+    if (label) {
       const btn = document.createElement('button');
-      btn.type = 'button'; btn.className = 'toast-action'; btn.textContent = action.label;
-      btn.addEventListener('click', () => { el.hidden = true; clearTimeout(toastTimer); action.run(); });
+      btn.type = 'button'; btn.className = 'toast-action'; btn.textContent = label;
+      btn.addEventListener('click', () => { done(); run(); });
       el.appendChild(btn);
     }
+    if (stay) {
+      stayingNote = { msg, opts };
+      const close = document.createElement('button');
+      close.type = 'button'; close.className = 'toast-close'; close.setAttribute('aria-label', 'Dismiss');
+      close.innerHTML = CLOSE_ICON_SVG;
+      close.addEventListener('click', done);
+      el.appendChild(close);
+    }
     el.hidden = false;
+    markEntering(el);
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { el.hidden = true; }, action ? 7000 : Math.max(2200, msg.length * 55));
+    if (!stay) toastTimer = setTimeout(() => hideNote(seq), label ? 7000 : Math.max(2200, msg.length * 55));
   }
+  function hideNote(seq) {
+    const el = document.getElementById('toast');
+    if (seq !== noteSeq || el.hidden) return;
+    if (stayingNote) { warn(stayingNote.msg, stayingNote.opts); return; }
+    if (!calm()) { el.hidden = true; return; }
+    el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(8px)' }], { duration: MOTION.leave, easing: MOTION.leaving })
+      .finished.then(() => { if (seq === noteSeq) el.hidden = true; }, () => {});
+  }
+  const warn = (msg) => toast(msg, { kind: 'warn' });
+
+  // The timings in the Motion section of styles.css, for what app.js animates itself.
+  const MOTION = { move: 180, leave: 180, moving: 'cubic-bezier(.2, 0, 0, 1)', leaving: 'cubic-bezier(.4, 0, 1, 1)' };
+  const calm = () => !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // Marks an element as just shown, so CSS can ease it and what it holds into place once.
   function markEntering(el) {
@@ -1841,7 +1954,6 @@
      from the side it came from. The title, the tabs and the bottom bar stay put, for a tap
      and a swipe alike. */
   let areaFrom = null;
-  const calm = () => !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   function noteAreaSwitch(ev) {
     const btn = ev.target.closest && ev.target.closest('.domain-tabs [data-domain-cat]');
     if (!btn || btn.getAttribute('aria-checked') === 'true' || !calm()) return;
@@ -1858,14 +1970,17 @@
     const tab = from && view && view.querySelector(`.domain-tabs:not([hidden]) [data-domain-cat="${from.id}"]`);
     if (!tab) return;
     const tabs = tab.closest('.domain-tabs');
-    const to = tab.getBoundingClientRect();
+    tabs.querySelector('.domain-glide')?.remove();
+    const box = tabs.getBoundingClientRect();
     const glide = document.createElement('span');
     glide.className = 'domain-glide';
-    glide.style.cssText = `left:${from.rect.left}px;top:${to.top}px;width:${from.rect.width}px;height:${to.height}px`;
-    document.body.append(glide);
+    glide.style.cssText = `left:${tab.offsetLeft}px;top:${tab.offsetTop}px;width:${tab.offsetWidth}px;height:${tab.offsetHeight}px`;
+    tabs.prepend(glide);
     tabs.classList.add('is-gliding');
-    const done = () => { glide.remove(); tabs.classList.remove('is-gliding'); };
-    glide.animate([{ transform: 'none' }, { transform: `translateX(${to.left - from.rect.left}px)`, width: `${to.width}px` }], { duration: 180, easing: 'cubic-bezier(.2, 0, 0, 1)', fill: 'forwards' }).finished.then(done, done);
+    const done = () => { glide.remove(); if (!tabs.querySelector('.domain-glide')) tabs.classList.remove('is-gliding'); };
+    const startX = from.rect.left - box.left - tab.offsetLeft;
+    glide.animate([{ transform: `translateX(${startX}px)`, width: `${from.rect.width}px` }, { transform: 'none', width: `${tab.offsetWidth}px` }], { duration: MOTION.move, easing: MOTION.moving })
+      .finished.then(done, done);
     // The new content starts most of the way in, so there is never a blank frame, and the
     // folds inside it skip their own opening fade while this runs.
     view.classList.add('area-switching');
@@ -1951,9 +2066,11 @@
 
   window.addEventListener('popstate', () => {
     if (suppressNextPopHandling) { popLanded(); return; }
+    if (asking) { history.pushState(asking.nav, ''); asking.answer(false); return; }
     handlingPopState = true;
     try {
       if (!modalRoot().hidden) { closeModal(); return; }
+      if (openLogSheet()) { history.pushState({ nav: NAV_TAB }, ''); closeOpenLogSheet(); return; }
       if (!document.getElementById('view-settings').hidden) {
         closeSettings();
         return;
@@ -1964,7 +2081,7 @@
       // within 2 seconds exits.
       if (exitWarningArmed) return;
       exitWarningArmed = true;
-      toast('Press back again to exit');
+      toast('Press back again to exit', { kind: 'info' });
       history.pushState({ nav: 'exit-guard' }, '');
       clearTimeout(exitWarningTimer);
       exitWarningTimer = setTimeout(() => { exitWarningArmed = false; }, 2000);
@@ -2011,6 +2128,7 @@
     afterModalClose = null;
     const notice = document.getElementById('toast');
     if (!notice.querySelector('.toast-action')) notice.hidden = true;
+    document.querySelectorAll('.modal-root.is-leaving').forEach((el) => el.remove());
     // Opening a modal over an open one replaces its content, so Back still sees one level.
     const wasOpen = !modalRoot().hidden;
     if(wasOpen) parkPreferences();
@@ -2053,15 +2171,15 @@
     const sheet = modalSheet();
     sheet.classList.toggle('is-full', sheet.dataset.fullOnly === 'true');
   }
-  function closeModal() {
-    if (
-      modalSheet().querySelector('#liftPrefs[data-dirty], .body-batch[data-dirty], #labForm[data-dirty]') &&
-      !confirm('Discard unsaved changes?')
-    ) {
+  // `force` closes without asking about unsaved changes.
+  function closeModal(force) {
+    if (!force && modalSheet().querySelector('#liftPrefs[data-dirty], .body-batch[data-dirty], #labForm[data-dirty]')) {
       modalSheet().style.transform = '';
       if (handlingPopState) history.pushState({ nav: NAV_MODAL }, '');
+      confirmDialog("Discard what you changed?", "It hasn't been saved yet.", 'Discard', () => closeModal(true), { danger: true, cancel: 'Keep editing', closeSheet: false });
       return;
     }
+    const leave = modalLeaving();
     if (settingsPage) {
       if (!parkPreferences() && !byId('view-settings').hidden) {
         if (handlingPopState) history.pushState({ nav: NAV_MODAL }, '');
@@ -2070,6 +2188,7 @@
       }
       settingsPage = '';
     }
+    leave?.();
     modalRoot().hidden = true;
     modalSheet().innerHTML = '';
     const after = afterModalClose;
@@ -2081,13 +2200,47 @@
     navPopModal();
   }
 
+  /* Leaving: a sheet slides back down from where it is and its backdrop fades. */
+  function slideAway(root) {
+    const sheet = root.querySelector('.modal-sheet, .pick-sheet');
+    if (!calm() || !sheet) { root.remove(); return; }
+    root.inert = true;
+    root.classList.add('is-leaving');
+    const timing = { duration: MOTION.leave, easing: MOTION.leaving, fill: 'forwards' };
+    const at = getComputedStyle(sheet).transform;
+    root.querySelector('.modal-backdrop, .pick-backdrop')?.animate([{ opacity: 1 }, { opacity: 0 }], timing);
+    sheet.animate([{ transform: at === 'none' ? 'translateY(0)' : at }, { transform: 'translateY(100%)' }], timing)
+      .finished.then(() => root.remove(), () => root.remove());
+  }
+  // The copy keeps what was typed and where it was scrolled, and has no ids or names that
+  // could be mistaken for the real ones. It is taken before a Settings page moves its
+  // content back, and sent off once the sheet really closes.
+  function modalLeaving() {
+    const root = modalRoot();
+    if (root.hidden || !calm()) return null;
+    const copy = root.cloneNode(true);
+    copy.removeAttribute('id');
+    copy.setAttribute('aria-hidden', 'true');
+    copy.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
+    copy.querySelectorAll('[name]').forEach((el) => el.removeAttribute('name'));
+    copy.querySelector('.modal-sheet').classList.remove('is-entering');
+    const fields = root.querySelectorAll('select');
+    copy.querySelectorAll('select').forEach((el, i) => { el.value = fields[i].value; });
+    const top = modalSheet().scrollTop;
+    return () => {
+      root.before(copy);
+      copy.querySelector('.modal-sheet').scrollTop = top;
+      slideAway(copy);
+    };
+  }
+
   // Make `.modal-handle` a swipe-down-to-close gesture (pointer events, so touch
   // and mouse both work).
   // Sheets rest at two heights: their content's height up to 80% of the screen, or the
   // whole screen. Dragging up opens a sheet to full screen; dragging a full sheet down part
   // way returns it to 80%; dragging further, or a short sheet down, closes it.
   function sheetDragMove(sheet, dy, base) {
-    if (dy >= 0 || sheet.id === 'app' || sheet.classList.contains('is-full')) {
+    if (dy >= 0 || sheet.classList.contains('as-sheet') || sheet.classList.contains('is-full')) {
       sheet.style.transform = `translateY(${Math.max(0, dy)}px)`;
       return;
     }
@@ -2097,14 +2250,14 @@
   function sheetDragEnd(sheet, dy, flick) {
     const full = sheet.classList.contains('is-full');
     sheet.style.height = sheet.style.maxHeight = '';
-    if (dy < -50 && !full && sheet.id !== 'app') {
+    if (dy < -50 && !full && !sheet.classList.contains('as-sheet')) {
       sheet.classList.remove('is-dragging');
       sheet.style.transform = '';
       sheet.classList.add('is-full');
       return;
     }
     const tall = sheet.getBoundingClientRect().height;
-    if (full && sheet.dataset.fullOnly !== 'true' && sheet.id !== 'app' && dy > 80 && dy < innerHeight * 0.35 && !flick) {
+    if (full && sheet.dataset.fullOnly !== 'true' && !sheet.classList.contains('as-sheet') && dy > 80 && dy < innerHeight * 0.35 && !flick) {
       sheet.classList.remove('is-dragging', 'is-full');
       sheet.style.transform = '';
       return;
@@ -2177,8 +2330,8 @@
   function swipePage(step) {
     const view = document.querySelector('.view:not([hidden])');
     const typing = document.activeElement && document.activeElement.matches('input, textarea');
-    if (!view || typing || document.body.classList.contains('training')) return;
-    if (hasUnsavedTyping(view)) { toast('Save or clear what you typed before swiping away'); return; }
+    if (!view || typing || document.body.classList.contains('log-sheet')) return;
+    if (hasUnsavedTyping(view)) { warn('Save or clear what you typed before swiping away'); return; }
     if (view.dataset.view === 'settings') {
       if (step < 0) closeSettings();
       return;
@@ -2222,7 +2375,7 @@
     if (!close) return;
     setTimeout(() => {
       if (sheet.matches('dialog')) { sheet.close(); sheet.style.transform = ''; }
-      else if (sheet.id === 'app') { sheet.style.transform = ''; closeLift?.(); }
+      else if (sheet.classList.contains('as-sheet')) closeOpenLogSheet();
       else if (!modalRoot().hidden) closeModal();
     }, 200);
   }
@@ -2253,7 +2406,7 @@
       lastFocus = null;
     const close = () => {
       if (!root) return;
-      root.remove();
+      slideAway(root);
       root = null;
       lastFocus?.focus?.({ preventScroll: true });
     };
@@ -2349,11 +2502,12 @@
       // A sheet is the modal sheet or the plate calculator, which opens above everything.
       const modal = el.closest('#modalSheet, dialog[open]');
       if (!modal && !modalRoot().hidden) return;
-      // An open lift is a full-screen sheet: pulled down from the top of the page, it closes.
-      const lift = !modal && document.body.classList.contains('training') && !!el.closest('#app') && !el.closest('.session-bar');
-      const sheet = modal || (lift ? byId('app') : null);
+      // An open Workout or Body entry is a sheet over its list: pulled down from its top, it closes.
+      const logSheet = !modal && !el.closest('.session-bar') ? el.closest('.as-sheet') : null;
+      const lift = !!logSheet;
+      const sheet = modal || logSheet;
       const t = ev.touches[0];
-      gesture = { x: t.clientX, y: t.clientY, at: ev.timeStamp, el, sheet, lift, atTop: modal ? sheetScroller(el, modal).scrollTop <= 0 : lift && window.scrollY <= 0, decided: false, drag: false, dy: 0 };
+      gesture = { x: t.clientX, y: t.clientY, at: ev.timeStamp, el, sheet, lift, atTop: !!sheet && sheetScroller(el, sheet).scrollTop <= 0, decided: false, drag: false, dy: 0 };
     }, { passive: true });
     modalRoot().addEventListener('touchmove', onSheetTouchMove, { passive: false });
     byId('app').addEventListener('touchmove', onSheetTouchMove, { passive: false });
@@ -2390,16 +2544,54 @@
   }
 
   // The dialog closes itself before running onConfirm: callbacks must not call closeModal().
-  function confirmDialog(title, body, confirmLabel, onConfirm, danger) {
-    openModal(`
-      <div class="modal-title-row"><h2>${escapeHtml(title)}</h2><button class="modal-close" data-action="close-modal" aria-label="Close">${CLOSE_ICON_SVG}</button></div>
-      <p class="muted-text">${escapeHtml(body)}</p>
-      <div class="btn-row confirm-actions">
-        <button class="btn btn-secondary" data-action="close-modal">Cancel</button>
-        <button class="btn ${danger ? 'btn-danger' : 'btn-primary'}" id="confirmDialogBtn">${escapeHtml(confirmLabel)}</button>
-      </div>
-    `);
-    document.getElementById('confirmDialogBtn').addEventListener('click', () => { closeModal(); onConfirm(); });
+  /* Confirmations
+     A question before something that can't be taken back opens in its own small sheet above
+     everything, so Cancel leaves the screen or sheet underneath as it was. Yes also closes the
+     sheet it was asked from, unless that is a Settings page or `closeSheet` is false.
+     opts: danger (a red action; Delete always is), cancel (its label), closeSheet. */
+  let asking = null;
+  function confirmDialog(title, body, confirmLabel, onConfirm, opts = {}) {
+    const { danger = /^(Delete|Erase)/.test(confirmLabel), cancel = 'Cancel', closeSheet = true } = opts;
+    asking?.answer(false);
+    const icon = /^(Delete|Erase)/.test(confirmLabel) ? 'trash' : danger ? 'triangle-alert' : 'info';
+    const root = document.createElement('div');
+    root.className = 'pick-root ask-root';
+    root.innerHTML = `<div class="pick-backdrop"></div>
+      <div class="pick-sheet ask-sheet" role="alertdialog" aria-modal="true" aria-labelledby="askTitle" aria-describedby="askBody">
+        <div class="ask-head"><div class="modal-handle" aria-hidden="true"></div><span class="ask-icon${danger ? ' is-danger' : ''}" aria-hidden="true">${STATIC_ICONS[icon]}</span></div>
+        <h2 id="askTitle">${escapeHtml(title)}</h2>
+        <p id="askBody">${escapeHtml(body)}</p>
+        <div class="ask-actions">
+          <button type="button" class="btn btn-secondary" data-ask="no">${escapeHtml(cancel)}</button>
+          <button type="button" class="btn ${danger ? 'btn-danger-solid' : 'btn-primary'}" id="confirmDialogBtn">${escapeHtml(confirmLabel)}</button>
+        </div>
+      </div>`;
+    document.body.append(root);
+    const back = document.activeElement;
+    const buttons = [...root.querySelectorAll('.ask-actions .btn')];
+    const keys = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); answer(false); }
+      else if (e.key === 'Tab') { e.preventDefault(); buttons[(buttons.indexOf(document.activeElement) + 1) % 2].focus(); }
+      else return;
+      e.stopImmediatePropagation();
+    };
+    const answer = (yes) => {
+      if (asking?.root !== root) return;
+      asking = null;
+      document.removeEventListener('keydown', keys, true);
+      slideAway(root);
+      if (back && document.body.contains(back)) back.focus({ preventScroll: true });
+      if (!yes) return;
+      if (closeSheet && !modalRoot().hidden && !settingsPage) closeModal(true);
+      onConfirm();
+    };
+    asking = { root, answer, nav: history.state };
+    document.addEventListener('keydown', keys, true);
+    root.querySelector('.pick-backdrop').onclick = () => answer(false);
+    root.querySelector('[data-ask="no"]').onclick = () => answer(false);
+    root.querySelector('#confirmDialogBtn').onclick = () => answer(true);
+    dragToClose(root.querySelector('.ask-head'), root.querySelector('.ask-sheet'), () => answer(false));
+    buttons[danger ? 0 : 1].focus({ preventScroll: true });
   }
 
   /* Chip picker
@@ -2450,7 +2642,7 @@
   // (the backup validator would reject it on import). Returns null after showing the reason.
   function readDate(id, fallback) {
     const v = document.getElementById(id).value || fallback;
-    if (!window.FitBackup.validDate(v, todayISO())) { toast('Pick a valid date, no more than a day or two ahead.'); return null; }
+    if (!window.FitBackup.validDate(v, todayISO())) { warn('Pick a valid date, no more than a day or two ahead.'); return null; }
     return v;
   }
   // A rating tracker's scale. Trackers saved before the scale could be edited start at 1,
@@ -2728,7 +2920,7 @@
       const b = ev.target.closest('[data-add-plate]');
       if (!b) return;
       const p = Number(b.dataset.addPlate);
-      if (total() + 2 * p > PLATE_MAX_TOTAL[unit]) { toast(`That's more than ${PLATE_MAX_TOTAL[unit]} ${unit}.`); return; }
+      if (total() + 2 * p > PLATE_MAX_TOTAL[unit]) { warn(`That's more than ${PLATE_MAX_TOTAL[unit]} ${unit}.`); return; }
       perSide = [...perSide, p].sort((a, c) => c - a);
       typed.value = total();
       note.hidden = true;
@@ -2893,7 +3085,7 @@
     const copyBtn = container.querySelector('[data-action="copy-last"]');
     if (copyBtn) copyBtn.addEventListener('click', () => {
       if (Array.from(container.querySelectorAll('.set-row input')).some((input) => input.value)) {
-        toast('Clear the current sets before copying a workout.');
+        warn('Clear the current sets before copying a workout.');
         return;
       }
       const copy = (st) => ({ weight: st.weight, reps: st.reps, addedWeight: st.addedWeight });
@@ -2956,7 +3148,7 @@
       btn.onclick = () => {
         const wrap = btn.closest('.sets-container');
         if (wrap.children.length <= 1 && !wrap.classList.contains('warmup-sets')) {
-          if (!container.querySelector('.lift-plan')) { toast('Keep at least one set, or pick a different exercise.'); return; }
+          if (!container.querySelector('.lift-plan')) { warn('Keep at least one set, or pick a different exercise.'); return; }
           container.querySelector('[data-action="add-set"]').click();
         }
         delete wrap.dataset.filled;
@@ -3626,8 +3818,8 @@
 
   // Water is one tap (pick a cup), so it can be logged from the dashboard as well as Log.
   function logWaterAmount(amountMl, cupId) {
-    if (!amountMl || amountMl <= 0) { toast('Enter an amount greater than zero.'); return; }
-    if (tooBigWater(amountMl)) { toast(WATER_TOO_BIG); return; }
+    if (!amountMl || amountMl <= 0) { warn('Enter an amount greater than zero.'); return; }
+    if (tooBigWater(amountMl)) { warn(WATER_TOO_BIG); return; }
     state.waterEntries.push({ id: genId('wtr'), date: todayISO(), amountMl, cupId: cupId || null });
     if (!save()) return;
     toast('Water logged');
@@ -4020,10 +4212,7 @@
     }
   }
   function quickMeasure(id) {
-    openLogCategory('measurements');
-    const select = byId('logTracker');
-    select.value = id;
-    select.dispatchEvent(new Event('change'));
+    openBodyLog(id);
   }
   function snapTile(icon, title, value, hint, detail, action = 'Log', extra = '') {
     return `<div class="card snap-tile">
@@ -4084,10 +4273,10 @@
     document.getElementById('waterGoalSheetSave').addEventListener('click', () => {
       const blank = input.value.trim() === '';
       const raw = parseFloat(input.value);
-      if (!blank && !(raw > 0)) { toast('Enter a goal above zero, or clear the field to remove it.'); return; }
+      if (!blank && !(raw > 0)) { warn('Enter a goal above zero, or clear the field to remove it.'); return; }
       // An untouched field keeps the stored milliliters instead of a rounded round trip.
       const goalMl = blank ? null : input.value === shown ? state.water.goalMl : Units.displayToMl(raw);
-      if (goalMl != null && tooBigWater(goalMl)) { toast(WATER_TOO_BIG); return; }
+      if (goalMl != null && tooBigWater(goalMl)) { warn(WATER_TOO_BIG); return; }
       state.water.goalMl = goalMl;
       state.settings.waterGuide = false;
       if (!save()) return;
@@ -4282,8 +4471,8 @@
       cardio: [{ text: 'Log your first run or ride', done: lifts(true), run: go('workout') }],
       habits: [{ text: 'Add a habit, stretches or a daily target', done: activeExercises().some(isDailyEx), run: () => openExerciseForm(null, { section: 'daily' }) },
         { text: 'Check off something today', done: since(state.entries.filter(isDailyEntry)), run: go('daily') }],
-      body: [weight ? { text: "Log today's weight", done: weighIns(weight.id), run: go('measurements') }
-        : body.some((t) => t.kind === 'sleep') ? { text: "Log last night's sleep", done: weighIns(SLEEP_TRACKER_ID), run: go('measurements') }
+      body: [weight ? { text: "Log today's weight", done: weighIns(weight.id), run: () => openBodyLog(weight.id) }
+        : body.some((t) => t.kind === 'sleep') ? { text: "Log last night's sleep", done: weighIns(SLEEP_TRACKER_ID), run: () => openBodyLog(SLEEP_TRACKER_ID) }
           : { text: 'Log your first measurement', done: since(state.measurements.filter((m) => !m.fromSetup)), run: go('measurements') },
       weight && { text: 'Set a target weight (optional)', done: weight.goal != null, run: () => openTrackerForm(weight.id, { goalOnly: true }) }],
       water: [{ text: 'Log a glass of water', done: since(state.waterEntries), run: go('water') }],
@@ -5787,12 +5976,7 @@
     wrap.querySelectorAll('[data-body-manage]').forEach((b) => (b.onclick = () => openManageCategory('measurements')));
     wrap.querySelectorAll('[data-body-log]').forEach(
       (b) =>
-        (b.onclick = () => {
-          openLogCategory('measurements');
-          const sel = byId('logTracker');
-          sel.value = b.dataset.bodyLog;
-          sel.dispatchEvent(new Event('change'));
-        }),
+        (b.onclick = () => openBodyLog(b.dataset.bodyLog)),
     );
   }
 
@@ -6068,7 +6252,7 @@
       state.settings[area.setting] = false;
       if (!save()) return;
       renderAll();
-      toast(`${area.name} is off. Turn it back on in Settings.`);
+      toast(`${area.name} is off. Turn it back on in Settings.`, { kind: 'info' });
     }));
     wireChartCards(wrap, cards);
   }
@@ -6624,7 +6808,7 @@
       use.disabled = !picked.size;
       use.textContent = picked.size ? `Use ${stretchCount(picked.size)}` : 'Pick at least one';
     };
-    const close = () => root.remove();
+    const close = () => slideAway(root);
     root.querySelector('.pick-backdrop').onclick = close;
     root.querySelector('.pick-head .modal-close').onclick = close;
     root.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
@@ -6930,7 +7114,7 @@
     document.getElementById('tidyApplyBtn').addEventListener('click', () => {
       const chosen = items.filter((c, i) => on.has(i));
       if (chosen.some((item) => pendingSession(item.ex.id))) {
-        toast('Finish the pending session before reorganizing that lift.');
+        warn('Finish the pending session before reorganizing that lift.');
         return;
       }
       if (!applyTidy(chosen)) return;
@@ -7117,7 +7301,7 @@
     }
     if (!save()) return;
     closeModal();
-    toast(added ? `Added ${added} ${label}${added === 1 ? '' : 's'}` : 'Nothing new to add');
+    toast(added ? `Added ${added} ${label}${added === 1 ? '' : 's'}` : 'Nothing new to add', { kind: added ? 'done' : 'info' });
     renderAll();
   }
 
@@ -7368,7 +7552,7 @@
       }
       if (target && target.id !== ex.id) {
         openLogFor(target.id);
-        if (setDrafts.has(ex.id)) toast('Draft kept for ' + equipmentLabel(ex.equipment) + '. Switch back to resume.');
+        if (setDrafts.has(ex.id)) toast('Draft kept for ' + equipmentLabel(ex.equipment) + '. Switch back to resume.', { kind: 'info' });
       }
     }
     head.querySelectorAll('[data-variant]').forEach((btn) => btn.addEventListener('click', () => changeVariant(btn.dataset.variant)));
@@ -7395,13 +7579,15 @@
     const select = document.getElementById('logExercise');
     const ex = exerciseById(select.value);
     if (!ex) logEx.pickerOpen = false;
-    const pickerShown = on && (!ex || logEx.pickerOpen);
+    const pickerShown = on;
     const formShown = on && !!ex && !logEx.pickerOpen;
+    const form = document.getElementById('logForm');
     document.getElementById('logExercisePicker').hidden = !pickerShown;
-    document.getElementById('logForm').hidden = !formShown;
+    if (formShown) showLogSheet(form);
+    else { form.hidden = true; form.classList.remove('as-sheet', 'is-full'); }
     // From the list, the way back to a lift only shows while it has sets waiting to be saved.
     const unsaved = !!ex && (!!pendingSession(ex.id) || !!setDrafts.get(ex.id)?.rows?.some((r) => r.edited && (r.reps || r.weight != null || r.addedWeight != null)));
-    document.getElementById('logSwitchCard').hidden = !(on && ex) || (formShown && focusedSets(ex)) || (pickerShown && !unsaved);
+    document.getElementById('logSwitchCard').hidden = !(on && ex) || formShown || !unsaved;
     if (on) renderLogGlance();
     if (pickerShown) renderLogExercisePicker();
     if (formShown) renderLogExerciseHead();
@@ -7749,6 +7935,10 @@
     habits: lucide('<path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/>'),
     calculator: lucide('<rect width="16" height="20" x="4" y="2" rx="2"/><line x1="8" x2="16" y1="6" y2="6"/><line x1="16" x2="16" y1="14" y2="18"/><path d="M16 10h.01"/><path d="M12 10h.01"/><path d="M8 10h.01"/><path d="M12 14h.01"/><path d="M8 14h.01"/><path d="M12 18h.01"/><path d="M8 18h.01"/>'),
     trash: lucide('<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>'),
+    tick: CHECK_ICON_SVG,
+    undo: lucide('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/>'),
+    refresh: lucide('<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>'),
+    info: lucide('<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>'),
     'triangle-alert': lucide('<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>'),
     download: lucide('<path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/>'),
     upload: lucide('<path d="M12 3v12"/><path d="m17 8-5-5-5 5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>'),
@@ -8071,7 +8261,8 @@
     dateEl.value = dateEl.value || todayISO();
     syncMeasurementDateBtn();
     const isSleep = tracker && tracker.kind === 'sleep';
-    document.getElementById('logMeasurementValueLabel').textContent = tracker ? (isSleep ? 'Hours slept' : `Log ${tracker.name}`) : 'Value';
+    document.getElementById('logMeasurementValueLabel').textContent = isSleep ? 'Hours slept' : 'New entry';
+    byId('logMeasurementTitle').innerHTML = tracker ? `${trackerIconHtml(tracker)}<span>${escapeHtml(tracker.name)}</span>` : '';
     const lastOne = tracker && latestMeasurement(tracker.id);
     byId('logMeasurementLast').textContent = lastOne ? `Last ${fmtTrackerValue(tracker, lastOne.value)} · ${relDay(lastOne.date)}` : '';
     // innerHTML on purpose: trackerUnitLabel() already escapes, so textContent would show "&amp;".
@@ -8097,9 +8288,11 @@
     const parts = all.filter((t) => t.unitKind === 'length');
     // Rows keep their Manage order: picking one only highlights it, nothing moves.
     let shown = q ? all.filter((t) => t.name.toLowerCase().includes(q)) : all.filter((t) => t.unitKind !== 'length');
-    if (!q && parts.some((t) => t.id === select.value)) shown = [...shown, trackerById(select.value)];
-    const row = (t) =>
-      `<button type="button" class="pref-link" role="radio" aria-checked="${t.id === select.value}" data-tracker-pick="${t.id}">${trackerIconHtml(t)}<span>${escapeHtml(t.name)}</span></button>`;
+    const row = (t) => {
+      const m = latestMeasurement(t.id);
+      const sub = m ? `Last ${fmtTrackerValue(t, m.value)} · ${relDay(m.date)}` : 'Nothing logged yet';
+      return `<button type="button" class="pref-link" data-tracker-pick="${t.id}">${trackerIconHtml(t)}<span>${escapeHtml(t.name)}<small>${escapeHtml(sub)}</small></span>${CHEVRON_RIGHT_SVG}</button>`;
+    };
     const lastPart = parts.map(last).sort().pop();
     let html = shown.map(row).join('');
     if (!q && (parts.length || state.settings.bodyParts))
@@ -8117,12 +8310,8 @@
     const name = byId('logTrackerSearch').value.trim();
     list.innerHTML = html || `<p class="muted-text log-body-empty">No tracker by that name.</p>
       <button type="button" class="btn btn-secondary btn-block" data-add-tracker>Add “${escapeHtml(name)}” as a tracker</button>`;
-    if (logCategory === 'measurements') byId('logMeasurementForm').hidden = !!q && !shown.some((t) => t.id === select.value);
     list.querySelector('[data-add-tracker]')?.addEventListener('click', () => openTrackerForm(null, { name }));
-    list.querySelectorAll('[data-tracker-pick]').forEach((b) => (b.onclick = () => {
-      select.value = b.dataset.trackerPick;
-      select.dispatchEvent(new Event('change'));
-    }));
+    list.querySelectorAll('[data-tracker-pick]').forEach((b) => (b.onclick = () => openBodyLog(b.dataset.trackerPick)));
     list.querySelector('[data-log-parts]')?.addEventListener('click', () => openBatch());
     list.querySelector('[data-log-lab]')?.addEventListener('click', () => (labRows().length ? labUI.choose() : labUI.start()));
     list.querySelectorAll('[data-log-marker]').forEach((b) => b.addEventListener('click', () => labUI.start(b.dataset.logMarker)));
@@ -8161,13 +8350,13 @@
   function handleLogMeasurementSubmit(ev) {
     ev.preventDefault();
     const tracker = trackerById(document.getElementById('logTracker').value);
-    if (!tracker) { toast('Add a tracker first.'); return; }
+    if (!tracker) { warn('Add a tracker first.'); return; }
     const raw = parseFloat(document.getElementById('logMeasurementValue').value);
-    if (Number.isNaN(raw)) { toast('Enter a value.'); return; }
+    if (Number.isNaN(raw)) { warn('Enter a value.'); return; }
     const date = readDate('logMeasurementDate', todayISO());
     if (!date) return;
     const valueError = measurementError(tracker, trackerCanonicalFromDisplay(tracker, raw));
-    if (valueError) { toast(valueError); return; }
+    if (valueError) { warn(valueError); return; }
     const note = document.getElementById('logMeasurementNote').value.trim();
     const quality = tracker.kind === 'sleep' ? clampQuality(document.getElementById('logSleepQuality').dataset.value) : undefined;
     // A goal with no baseline (e.g. an older tracker with no history to backfill)
@@ -8182,7 +8371,8 @@
     // recomputeStandardGoals()). A no-op for other trackers.
     if (tracker.id === BODY_WEIGHT_TRACKER_ID) recomputeStandardGoals();
     if (!save()) return;
-    toast('Entry saved');
+    toast(`${tracker.name} saved`);
+    closeBodySheet();
     // The field keeps the value just saved; date and note fold away again.
     resetChipPicker(document.getElementById('logSleepQuality'));
     document.getElementById('logMeasurementNote').value = '';
@@ -8235,7 +8425,7 @@
       const raw = el ? parseFloat(el.value) : NaN;
       values[k] = (!Number.isNaN(raw) && raw >= 0) ? raw : null;
     });
-    if (!anyMacro(values)) { toast('Enter at least one value to log a food entry.'); return; }
+    if (!anyMacro(values)) { warn('Enter at least one value to log a food entry.'); return; }
     if (macroTooBig(values)) return;
     const date = readDate('logFoodDate', todayISO());
     if (!date) return;
@@ -8394,10 +8584,18 @@
     const allOff = cats.length === 0;
     document.getElementById('logAllOffHint').hidden = !allOff;
     // Which of the workout pieces (picker / form / switch row) show is decided in syncLogWorkoutUI().
-    document.getElementById('logForm').hidden = true;
-    document.getElementById('logExercisePicker').hidden = true;
-    document.getElementById('logSwitchCard').hidden = true;
-    document.getElementById('logMeasurementForm').hidden = allOff || logCategory !== 'measurements';
+    if (allOff || logCategory !== 'workout') {
+      const form = document.getElementById('logForm');
+      form.hidden = true;
+      form.classList.remove('as-sheet', 'is-full');
+      document.getElementById('logExercisePicker').hidden = true;
+      document.getElementById('logSwitchCard').hidden = true;
+    }
+    if (allOff || logCategory !== 'measurements') {
+      const body = document.getElementById('logMeasurementForm');
+      body.hidden = true;
+      body.classList.remove('as-sheet', 'is-full');
+    }
     document.getElementById('logTrackerChipsWrap').hidden = allOff || logCategory !== 'measurements' || activeTrackers().length === 0;
     document.getElementById('logWaterPanel').hidden = allOff || logCategory !== 'water';
     document.getElementById('logDailyPanel').hidden = allOff || logCategory !== 'daily';
@@ -8433,9 +8631,8 @@
     if (!show) { wrap.innerHTML = ''; return; }
     head.querySelector('h2').textContent = logCategory === 'measurements' ? 'Latest entries' : 'Latest entry';
     if (logCategory === 'measurements') {
-      // The selected tracker's last three entries.
-      const trackerId = document.getElementById('logTracker').value;
-      const recent = measurementsFor(trackerId).sort((a, b) => (b.date + b.id).localeCompare(a.date + a.id)).slice(0, 3);
+      const shown = new Set(activeTrackers().map((t) => t.id));
+      const recent = state.measurements.filter((m) => shown.has(m.trackerId) && !m.fromSetup).sort((a, b) => (b.date + b.id).localeCompare(a.date + a.id)).slice(0, 3);
       wrap.innerHTML = recent.length ? recent.map((m) => measurementRowHtml(m)).join('') : `<p class="muted-text">Nothing logged yet.</p>`;
       wireMeasurementRowClicks(wrap);
       return;
@@ -8537,9 +8734,9 @@
     `);
     document.getElementById('saveWaterEntryBtn').addEventListener('click', () => {
       const raw = parseFloat(document.getElementById('editWaterAmount').value);
-      if (Number.isNaN(raw) || raw <= 0) { toast('Enter an amount greater than zero.'); return; }
+      if (Number.isNaN(raw) || raw <= 0) { warn('Enter an amount greater than zero.'); return; }
       const newMl = fieldCanon(document.getElementById('editWaterAmount'), Units.displayToMl);
-      if (tooBigWater(newMl)) { toast(WATER_TOO_BIG); return; }
+      if (tooBigWater(newMl)) { warn(WATER_TOO_BIG); return; }
       const newDate = readDate('editWaterDate', e.date);
       if (!newDate) return;
       e.date = newDate;
@@ -8550,7 +8747,7 @@
       renderRecentEntries(); renderDashboard(); renderHistory();
     });
     document.getElementById('deleteWaterEntryBtn').addEventListener('click', () => {
-      confirmDialog('Delete entry?', "This can't be undone.", 'Delete', () => {
+      confirmDialog('Delete this entry?', "This can't be undone.", 'Delete', () => {
         state.waterEntries = state.waterEntries.filter((x) => x.id !== entryId);
         if (!save()) return;
         toast('Entry deleted');
@@ -8616,7 +8813,7 @@
     document.getElementById('saveFoodEntryBtn').addEventListener('click', () => {
       const values = {};
       trackedMacroKeys().forEach((k) => { values[k] = readMacro(`editFood_${k}`); });
-      if (!anyMacro(values)) { toast('Enter at least one value to save this entry.'); return; }
+      if (!anyMacro(values)) { warn('Enter at least one value to save this entry.'); return; }
       if (macroTooBig(values)) return;
       const newDate = readDate('editFoodDate', e.date);
       if (!newDate) return;
@@ -8637,7 +8834,7 @@
       });
     }
     document.getElementById('deleteFoodEntryBtn').addEventListener('click', () => {
-      confirmDialog('Delete entry?', "This can't be undone.", 'Delete', () => {
+      confirmDialog('Delete this entry?', "This can't be undone.", 'Delete', () => {
         state.food.entries = state.food.entries.filter((x) => x.id !== entryId);
         if (!save()) return;
         toast('Entry deleted');
@@ -8704,14 +8901,14 @@
     });
     document.getElementById('saveSavedFoodBtn').addEventListener('click', () => {
       const name = document.getElementById('savedFoodName').value.trim();
-      if (!name) { toast('Give it a name.'); return; }
+      if (!name) { warn('Give it a name.'); return; }
       const values = {};
       trackedMacroKeys().forEach((k) => {
         const el = document.getElementById(`savedFood_${k}`);
         const raw = el ? parseFloat(el.value) : NaN;
         values[k] = (!Number.isNaN(raw) && raw >= 0) ? raw : null;
       });
-      if (!anyMacro(values)) { toast('Enter at least one value to save this food.'); return; }
+      if (!anyMacro(values)) { warn('Enter at least one value to save this food.'); return; }
       if (macroTooBig(values)) return;
       if (editing) {
         food.name = name;
@@ -8759,7 +8956,7 @@
   function macroTooBig(values) {
     const bad = Object.keys(values).find((k) => values[k] != null && values[k] > window.FitBackup.macroLimit(k));
     if (!bad) return false;
-    toast(`That ${MACRO_LABELS[bad].toLowerCase()} value is too large to be right.`);
+    warn(`That ${MACRO_LABELS[bad].toLowerCase()} value is too large to be right.`);
     return true;
   }
 
@@ -8947,7 +9144,7 @@
       const customInput = document.getElementById('savedFoodCustomQty');
       if (customInput) {
         const raw = parseFloat(customInput.value);
-        if (Number.isNaN(raw) || raw <= 0) { toast('Enter how many servings, more than 0.'); return; }
+        if (Number.isNaN(raw) || raw <= 0) { warn('Enter how many servings, more than 0.'); return; }
         savedFoodQty = Math.min(99, raw);
       }
       logSavedFood(expandedSavedFoodId, savedFoodQty);
@@ -8963,7 +9160,7 @@
     if (macroTooBig(values)) return;
     const dateEl = document.getElementById('savedFoodDate');
     date = date || (dateEl && dateEl.value) || savedFoodDate || todayISO();
-    if (!window.FitBackup.validDate(date, todayISO())) { toast('Pick a valid date, no more than a day or two ahead.'); return; }
+    if (!window.FitBackup.validDate(date, todayISO())) { warn('Pick a valid date, no more than a day or two ahead.'); return; }
     state.food.entries.push({ id: genId('food'), date, ...values, note: food.name, savedFoodId: food.id });
     if (!save()) return;
     toast(`${food.name} logged`);
@@ -9093,13 +9290,13 @@
     ev.preventDefault();
     const select = document.getElementById('logExercise');
     const ex = exerciseById(select.value);
-    if (!ex) { toast('Pick an exercise first.'); return; }
+    if (!ex) { warn('Pick an exercise first.'); return; }
     if (ex.kind === 'habit') return;
     const host = document.getElementById('logDynamicFields');
     if (host.querySelector('.lift-plan')) { reviewSession(ex, host); return; }
     const fields = readDynamicFields(host, ex);
-    if (fields && fields.error) { toast(fields.error); return; }
-    if (!fields) { toast('Enter at least one value before saving.'); return; }
+    if (fields && fields.error) { warn(fields.error); return; }
+    if (!fields) { warn('Enter at least one value before saving.'); return; }
     const date = readDate('logDate', todayISO());
     if (!date) return;
     const note = document.getElementById('logNote').value.trim();
@@ -9124,7 +9321,7 @@
       const hasPrimary = sameDay.sets.some((st) => !st.warmup && st.primary);
       const sets = sameDay.sets.concat(fields.sets.map((st) => (hasPrimary && st.primary ? Object.assign({}, st, { primary: undefined }) : st)));
       const combined = note && note !== sameDay.note ? [sameDay.note,note].filter(Boolean).join(' · ') : sameDay.note;
-      if (combined?.length > 2000) { toast('Shorten the session notes to 2,000 characters.'); return; }
+      if (combined?.length > 2000) { warn('Shorten the session notes to 2,000 characters.'); return; }
       state.entries = state.entries.map(e => e === sameDay ? {...e,sets,note:combined} : e);
       message = `Added ${fields.sets.length === 1 ? 'a set' : `${fields.sets.length} sets`} to ${date === todayISO() ? "today's" : "that day's"} ${ex.name}`;
     } else {
@@ -9143,6 +9340,7 @@
     renderRecentEntries();
     renderDashboard();
     renderHistory();
+    closeLift();
   }
 
   // A month calendar above the entry list, with a dot per category active that day
@@ -9513,7 +9711,7 @@
     const entry = state.entries.find((e) => e.id === entryId);
     if (!entry) return;
     // An older cached page can open during an update, before it has the new script.
-    if (entry.training && !Progression) { toast('Reload Fit Log to edit this session.'); return; }
+    if (entry.training && !Progression) { warn('Reload Fit Log to edit this session.'); return; }
     const ex = exerciseById(entry.exerciseId);
     openModal(`
       <div class="modal-title-row"><h2>Edit entry</h2><button class="modal-close" data-action="close-modal" aria-label="Close">${CLOSE_ICON_SVG}</button></div>
@@ -9535,13 +9733,13 @@
     document.getElementById('saveEntryBtn').addEventListener('click', () => {
       if (!ex) { closeModal(); return; }
       const fields = readDynamicFields(document.getElementById('editEntryFields'), ex);
-      if (fields && fields.error) { toast(fields.error); return; }
-      if (!fields) { toast('Enter at least one value.'); return; }
+      if (fields && fields.error) { warn(fields.error); return; }
+      if (!fields) { warn('Enter at least one value.'); return; }
       const newDate = readDate('editEntryDate', entry.date);
       if (!newDate) return;
       const partial = pendingSession(ex.id);
       if (partial?.entryId === entryId && (newDate !== entry.date || sessionKey(entry) !== (fields.training || (lightSwitch && isOn(lightSwitch) ? 'practice':'regular')))) {
-        toast('Finish the pending workout before changing its date or session type.'); return;
+        warn('Finish the pending workout before changing its date or session type.'); return;
       }
       const original = {...entry};
       entry.date = newDate;
@@ -9567,7 +9765,7 @@
     });
     document.getElementById('deleteEntryBtn').addEventListener('click', () => {
       const partial = ex && pendingSession(ex.id)?.entryId === entryId;
-      confirmDialog('Delete entry?', partial ? 'This also deletes the remaining draft for this session.' : "This can't be undone.", 'Delete', () => {
+      confirmDialog('Delete this entry?', partial ? 'This also deletes the remaining draft for this session.' : "This can't be undone.", 'Delete', () => {
         const entries = state.entries, plans = state.pendingLifts;
         state.entries = entries.filter(e => e.id !== entryId);
         if (partial) state.pendingLifts = plans.filter(p => p.entryId !== entryId);
@@ -9602,11 +9800,7 @@
   }
   function logTrackerFromDetail(trackerId) {
     closeModal();
-    logCategory = 'measurements';
-    switchTab('log');
-    const select = document.getElementById('logTracker');
-    select.value = trackerId;
-    select.dispatchEvent(new Event('change'));
+    openBodyLog(trackerId);
   }
 
   /* Item pages
@@ -10328,7 +10522,7 @@
     document.getElementById('saveExerciseBtn').addEventListener('click', () => {
       if (exId) trialIds.delete(exId);
       const name = document.getElementById('exName').value.trim();
-      if (!name) { toast('Give it a name.'); return; }
+      if (!name) { warn('Give it a name.'); return; }
       let goal = null;
       let distanceGoal = null;
       let paceGoal = null;
@@ -10354,7 +10548,7 @@
         if (!byId('goalPaceMin') && ex) paceGoal = ex.paceGoal ?? null;
         const m = parseFloat(byId('goalPaceMin')?.value) || 0;
         const s = parseFloat(byId('goalPaceSec')?.value) || 0;
-        if (m < 0 || s < 0 || s >= 60) { toast('Pace needs whole minutes and 0 to 59 seconds.'); return; }
+        if (m < 0 || s < 0 || s >= 60) { warn('Pace needs whole minutes and 0 to 59 seconds.'); return; }
         if (m > 0 || s > 0) {
           const minEl = document.getElementById('goalPaceMin');
           const secEl = document.getElementById('goalPaceSec');
@@ -10501,14 +10695,14 @@
     wireChipPicker(document.getElementById('editMeasurementQuality'));
     document.getElementById('saveMeasurementBtn').addEventListener('click', () => {
       const raw = parseFloat(document.getElementById('editMeasurementValue').value);
-      if (Number.isNaN(raw)) { toast('Enter a value.'); return; }
+      if (Number.isNaN(raw)) { warn('Enter a value.'); return; }
       const newDate = readDate('editMeasurementDate', m.date);
       if (!newDate) return;
       const newValue = tracker ? fieldCanon(document.getElementById('editMeasurementValue'), (v) => trackerCanonicalFromDisplay(tracker, v)) : raw;
       // Preserve an existing zero on legacy rating entries when only the date or note changes.
       const legacyZero = tracker.unitKind === 'rating' && m.value === 0 && newValue === 0;
       const valueError = legacyZero ? null : measurementError(tracker, newValue);
-      if (valueError) { toast(valueError); return; }
+      if (valueError) { warn(valueError); return; }
       m.date = newDate;
       m.value = newValue;
       if (isSleep) m.quality = clampQuality(document.getElementById('editMeasurementQuality').dataset.value);
@@ -10520,7 +10714,7 @@
       renderRecentEntries(); renderDashboard(); renderHistory();
     });
     document.getElementById('deleteMeasurementBtn').addEventListener('click', () => {
-      confirmDialog('Delete entry?', "This can't be undone.", 'Delete', () => {
+      confirmDialog('Delete this entry?', "This can't be undone.", 'Delete', () => {
         state.measurements = state.measurements.filter((x) => x.id !== measurementId);
         if (m.trackerId === BODY_WEIGHT_TRACKER_ID) recomputeStandardGoals();
         if (!save()) return;
@@ -10789,7 +10983,7 @@
 
     document.getElementById('saveTrackerBtn').addEventListener('click', () => {
       const name = document.getElementById('trkName').value.trim();
-      if (!name) { toast('Give it a name.'); return; }
+      if (!name) { warn('Give it a name.'); return; }
       const unitLabel = selectedUnitKind === 'count' ? (document.getElementById('trkUnitLabelInput').value.trim() || null) : null;
       const rawGoal = parseFloat(document.getElementById('trkGoalInput').value);
       const hasGoal = !Number.isNaN(rawGoal) && document.getElementById('trkGoalInput').value !== '';
@@ -10878,10 +11072,10 @@
     document.getElementById('saveCupBtn').addEventListener('click', () => {
       const name = document.getElementById('cupName').value.trim();
       const raw = parseFloat(document.getElementById('cupAmount').value);
-      if (!name) { toast('Give it a name.'); return; }
-      if (Number.isNaN(raw) || raw <= 0) { toast('Enter an amount greater than zero.'); return; }
+      if (!name) { warn('Give it a name.'); return; }
+      if (Number.isNaN(raw) || raw <= 0) { warn('Enter an amount greater than zero.'); return; }
       const amountMl = fieldCanon(document.getElementById('cupAmount'), Units.displayToMl);
-      if (tooBigWater(amountMl)) { toast(WATER_TOO_BIG); return; }
+      if (tooBigWater(amountMl)) { warn(WATER_TOO_BIG); return; }
       if (editing) {
         cup.name = name;
         cup.amountMl = amountMl;
@@ -11043,7 +11237,7 @@
         const raw = parseFloat(input.value);
         const info = macroGoalInfo(k);
         info.goal = (!Number.isNaN(raw) && raw > 0) ? raw : null;
-        if (info.goal != null && info.goal > window.FitBackup.macroLimit(k)) { toast(`That ${MACRO_LABELS[k].toLowerCase()} goal is too large to be right.`); info.goal = null; renderMacroGoalRows(); return; }
+        if (info.goal != null && info.goal > window.FitBackup.macroLimit(k)) { warn(`That ${MACRO_LABELS[k].toLowerCase()} goal is too large to be right.`); info.goal = null; renderMacroGoalRows(); return; }
         // A typed goal is a goal: switch it on (clearing calories keeps the calorie mode as it is).
         if (info.goal != null) info.enabled = true;
         else if (k !== 'calories') info.enabled = false;
@@ -11552,7 +11746,7 @@
     hydrateStaticIcons();
     document.getElementById('eraseExportBtn').addEventListener('click', exportBackup);
     document.getElementById('eraseConfirmBtn').addEventListener('click', () => {
-      try { localStorage.removeItem(BEFORE_UPGRADE_KEY); localStorage.removeItem(STORAGE_KEY); } catch (e) { toast('Could not erase: your browser blocked access to storage.'); return; }
+      try { localStorage.removeItem(BEFORE_UPGRADE_KEY); localStorage.removeItem(STORAGE_KEY); } catch (e) { warn('Could not erase: your browser blocked access to storage.'); return; }
       location.reload();
     });
   }
@@ -11561,19 +11755,19 @@
   const MAX_IMPORT_BYTES = 25 * 1024 * 1024;
   // `fromSetup`: restoring from the first setup screen, where there is nothing to overwrite.
   function importBackup(file, fromSetup = false) {
-    if (file && file.size > MAX_IMPORT_BYTES) { toast("Can't import: that file is too large to be a Fit Log backup."); return; }
+    if (file && file.size > MAX_IMPORT_BYTES) { warn("Can't import: that file is too large to be a Fit Log backup."); return; }
     const reader = new FileReader();
     reader.onload = () => {
       try {
         const parsed = JSON.parse(reader.result);
         // Imported data is untrusted: check its shape in full before upgradeData() or state see it.
         const shapeError = validateBackupShape(parsed);
-        if (shapeError) { toast(`Can't import: ${shapeError}`); return; }
+        if (shapeError) { warn(`Can't import: ${shapeError}`); return; }
         const restore = () => {
           // Kept so a failed write below can restore the in-memory state.
           const previousState = state;
           // Same pipeline as load(): older backups are upgraded additively, not rejected.
-          try { state = upgradeData(parsed); } catch (e) { state = previousState; toast("Can't import: that backup could not be upgraded."); return; }
+          try { state = upgradeData(parsed); } catch (e) { state = previousState; warn("Can't import: that backup could not be upgraded."); return; }
           if (!save()) { state = previousState; return; }
           setDrafts.clear();
           writeDrafts();
@@ -11592,12 +11786,12 @@
           toast('Backup imported');
         };
         if (fromSetup) restore();
-        else confirmDialog('Replace all data?', 'Importing will overwrite everything currently in the app with this backup file.', 'Import', restore, true);
+        else confirmDialog('Replace all data?', 'Importing will overwrite everything currently in the app with this backup file.', 'Import', restore, { danger: true });
       } catch (e) {
-        toast("That file doesn't look like a valid Fit Log backup.");
+        warn("That file doesn't look like a valid Fit Log backup.");
       }
     };
-    reader.onerror = () => toast('Could not read that file.');
+    reader.onerror = () => warn('Could not read that file.');
     reader.readAsText(file);
   }
 
@@ -12527,9 +12721,9 @@
   function goSetupNext() {
     captureSetupStep();
     commitOpenSetupForms();
-    if (setupStepIndex === 0 && !Object.values(setupAnswers.interests).some(Boolean)) { toast('Pick at least one thing to track.'); return; }
+    if (setupStepIndex === 0 && !Object.values(setupAnswers.interests).some(Boolean)) { warn('Pick at least one thing to track.'); return; }
     const err = setupAboutError();
-    if (err) { toast(err); return; }
+    if (err) { warn(err); return; }
     const seq = setupStepSequence();
     if (setupStepIndex === seq.length - 1) { finishSetup(); return; }
     setupStepIndex++;
@@ -12811,7 +13005,7 @@
       captureSetupStep();
       commitOpenSetupForms();
       const err = setupAboutError();
-      if (err) { toast(err); return; }
+      if (err) { warn(err); return; }
       const before = JSON.stringify(state);
       applySetupProfile(setupAnswers, key === 'body');
       applySetupArea(key, setupAnswers, true);
@@ -12876,7 +13070,7 @@
     byId('coachSave').addEventListener('click', () => {
       captureSetupStep();
       const err = setupAboutError();
-      if (err) { toast(err); return; }
+      if (err) { warn(err); return; }
       applySetupProfile(setupAnswers, false);
       recomputeStandardGoals();
       if (!save()) return;
@@ -13034,7 +13228,7 @@
 
     document.getElementById('logWaterCustomAddBtn').addEventListener('click', () => {
       const raw = parseFloat(document.getElementById('logWaterCustomAmount').value);
-      if (Number.isNaN(raw) || raw <= 0) { toast('Enter an amount greater than zero.'); return; }
+      if (Number.isNaN(raw) || raw <= 0) { warn('Enter an amount greater than zero.'); return; }
       logWaterAmount(Units.displayToMl(raw), null);
       document.getElementById('logWaterCustomAmount').value = '';
     });
@@ -13127,9 +13321,9 @@
     document.getElementById('saveWaterGoalBtn').addEventListener('click', () => {
       const raw = parseFloat(document.getElementById('waterGoalInput').value);
       const blank = document.getElementById('waterGoalInput').value.trim() === '';
-      if (!blank && !(raw > 0)) { toast('Enter a goal above zero, or clear the field to remove it.'); return; }
+      if (!blank && !(raw > 0)) { warn('Enter a goal above zero, or clear the field to remove it.'); return; }
       const goalMl = blank ? null : fieldCanon(document.getElementById('waterGoalInput'), Units.displayToMl);
-      if (goalMl != null && tooBigWater(goalMl)) { toast(WATER_TOO_BIG); return; }
+      if (goalMl != null && tooBigWater(goalMl)) { warn(WATER_TOO_BIG); return; }
       state.water.goalMl = goalMl;
       state.settings.waterGuide = false;
       if (!save()) return;
@@ -13184,7 +13378,7 @@
     document.getElementById('applyNutritionCalcBtn').addEventListener('click', () => {
       const calc = state.settings.nutritionCalc;
       const applied = applyNutritionCalcTargets(calc.activityLevel, calc.goal);
-      if (!applied) { toast('Set your height, age, sex, and a logged body weight first.'); return; }
+      if (!applied) { warn('Set your height, age, sex, and a logged body weight first.'); return; }
       if (!save()) return;
       toast('Calorie and protein goals applied');
       renderManage();
@@ -13277,7 +13471,7 @@
       // Reject the whole save rather than silently clearing an out-of-range height or age.
       if (heightOutOfRange || ageOutOfRange) {
         const what = heightOutOfRange && ageOutOfRange ? 'Height and age' : heightOutOfRange ? 'Height' : 'Age';
-        toast(`${what} looks out of range. Check the value before saving.`);
+        warn(`${what} looks out of range. Check the value before saving.`);
         return;
       }
       if (profileHeightKey() !== profileHeightShown) state.profile.heightCm = heightCm;
@@ -13333,10 +13527,10 @@
         "This clears the data Fit Log couldn't read and starts fresh. Export a recovery file first if you haven't already. This can't be undone.",
         'Delete and start fresh',
         () => {
-          try { localStorage.removeItem(BEFORE_UPGRADE_KEY); localStorage.removeItem(STORAGE_KEY); } catch (e) { toast('Could not erase: your browser blocked access to storage.'); return; }
+          try { localStorage.removeItem(BEFORE_UPGRADE_KEY); localStorage.removeItem(STORAGE_KEY); } catch (e) { warn('Could not erase: your browser blocked access to storage.'); return; }
           location.reload();
         },
-        true
+        { danger: true }
       );
     });
   }
@@ -13434,7 +13628,7 @@
       // write stale objects back.
       if (!modalRoot().hidden) closeModal();
       renderAll();
-      if (dataIsNewer) warnNewerData(); else toast('Updated from another window.');
+      if (dataIsNewer) warnNewerData(); else toast('Updated from another window.', { kind: 'info' });
     });
 
     let lastSeenDay = todayISO();
@@ -13462,7 +13656,7 @@
     if (!('serviceWorker' in navigator)) return;
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('sw.js').then((reg) => {
-        const offerReload = () => toast('A new version is ready.', { label: 'Reload', run: () => window.location.reload() });
+        const offerReload = () => toast('A new version of Fit Log is ready.', { label: 'Reload', run: () => window.location.reload(), kind: 'update', stay: true });
         reg.addEventListener('updatefound', () => {
           const worker = reg.installing;
           if (!worker) return;

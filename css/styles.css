@@ -22,7 +22,7 @@
   --on-accent-track: #184f95;   /* text on --accent-track (selected segments and chips) */
   --accent-soft:     #dbe9fb;   /* a quiet tint of --accent: selected chips, icon tiles, info notes */
   --good:            #2f9a5c;   /* "goal reached" green */
-  --good-bg:         #e3f3ea;   /* unused background tint for --good, kept for future use */
+  --good-bg:         #e3f3ea;   /* soft tint of --good behind its icon (a quick note's done tick) */
   --warning:         #fab219;   /* the BMI standards table's "Overweight" category dot */
   --warn-bg:         #fdf1d4;   /* soft amber background for "over a limit" tags and notes (never red) */
   --warning-ink:     #8a5a00;   /* readable amber text/icon on --warn-bg or a surface (trend moving away from a goal) */
@@ -779,6 +779,8 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; marg
 .switch-thumb { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 999px; background: var(--on-accent); transition: transform 0.15s; }
 .switch[aria-checked="true"] .switch-track { background: var(--accent); }
 .switch[aria-checked="true"] .switch-thumb { transform: translateX(18px); }
+/* Coach's own switch wears the coach colour, like everything else it marks. */
+#coachSwitch[aria-checked="true"] .switch-track { background: var(--coach); }
 .switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 999px; }
 
 /* Icon badge in front of a row's label; a note under the label wraps below it. */
@@ -1025,21 +1027,33 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; marg
 /* Muted line of context under a modal title. Spacing comes from the sheet's gap. */
 .modal-close { border: none; background: var(--surface-2); width: 44px; height: 44px; border-radius: 999px; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; justify-content: center; }
 
+/* Quick note: a card above the bottom bar (and the + button), icon by kind, text, then at
+   most one button. Notes that stay add a close. */
 .toast {
-  position: fixed;
-  bottom: calc(78px + env(safe-area-inset-bottom));
-  left: 50%;
-  transform: translateX(-50%);
-  background: var(--text-primary);
-  color: var(--page);
-  padding: var(--sp-12) var(--sp-20);
-  border-radius: 999px;
-  font-size: var(--fs-sm);
-  z-index: 60;
-  box-shadow: var(--shadow-1);
+  position: fixed; z-index: 60;
+  left: var(--gutter); right: var(--gutter); bottom: calc(96px + env(safe-area-inset-bottom));
+  max-width: 520px; margin: 0 auto;
+  display: flex; align-items: center; gap: var(--sp-12);
+  padding: var(--sp-12) var(--sp-12) var(--sp-12) var(--sp-16);
+  background: var(--surface-1); color: var(--text-primary);
+  border: 1px solid var(--border); border-radius: 16px;
+  box-shadow: 0 8px 28px rgba(11,11,11,0.18);
+  font-size: var(--fs-md); line-height: 1.35;
 }
-
-.toast-action { margin-left: var(--sp-12); border: 0; background: transparent; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; padding: 0; }
+.log-sheet .toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
+.toast-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-strong); }
+.toast-icon .icon { width: 16px; height: 16px; }
+.toast.is-done .toast-icon { background: var(--good-bg); color: var(--good); }
+.toast.is-warn .toast-icon { background: var(--warn-bg); color: var(--warning-ink); }
+.toast-text { flex: 1; min-width: 0; }
+.toast-action { flex: none; min-height: 36px; padding: 0 var(--sp-12); border: 0; border-radius: 10px; background: var(--accent-soft); color: var(--accent-strong); font: inherit; font-size: var(--fs-sm); font-weight: 700; cursor: pointer; }
+.toast-close { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; margin-left: calc(var(--sp-4) * -1); border: 0; border-radius: 50%; background: transparent; color: var(--text-secondary); cursor: pointer; }
+.toast-close .icon { width: 18px; height: 18px; }
+/* A note that stays puts its button under the text and its close at the top. */
+.toast.is-stay { display: grid; grid-template-columns: auto 1fr auto; align-items: start; row-gap: var(--sp-8); }
+.toast.is-stay .toast-text { padding-top: 4px; }
+.toast.is-stay .toast-action { grid-column: 2; grid-row: 2; justify-self: start; }
+.toast.is-stay .toast-close { grid-column: 3; grid-row: 1; margin: -4px -4px 0 0; }
 
 /* Wrapper for an injected Charts.lineChart() SVG, a direct .modal-sheet child, so
    spacing comes from the sheet's gap. The SVG fills the wrapper's width. */
@@ -1858,25 +1872,38 @@ button.row-switch { width: 100%; border: 0; background: none; font: inherit; col
 .mm .mm-m.l3, .sw.mm-l3 { fill: var(--accent); background: var(--accent); }
 
 /* Motion
-   Short and quiet: a page or sheet eases in once when it appears, and a control answers a
-   press. Charts and meters appear already drawn. The reduced-motion rule above turns it all
-   off. */
-@keyframes sheet-in { from { opacity: .4; transform: translateY(32px); } to { opacity: 1; transform: none; } }
+   Short and quiet, with one set of timings: what arrives decelerates, what leaves speeds up
+   and is quicker. A page or sheet never shows two layers of text at once: a sheet stays solid
+   and slides, and a new page starts already part visible, so there is no blank frame. Charts
+   and meters appear already drawn. The reduced-motion rule above turns all of it off, and
+   app.js checks it before animating anything itself (MOTION there repeats these timings).
+     page from the bottom bar or Settings: fades up from 40%, 160 ms
+     area under the tabs: the selected pill slides 180 ms, the content fades in 150 ms
+     sheet: slides up 260 ms, down 180 ms; its backdrop fades with it
+     quick note: rises 220 ms, sinks 180 ms */
+:root { --arrive: cubic-bezier(.2, .8, .2, 1); --leave: cubic-bezier(.4, 0, 1, 1); }
+@keyframes sheet-in { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes page-in { from { opacity: .4; } to { opacity: 1; } }
+@keyframes note-in { from { opacity: 0; transform: translateY(12px) scale(.98); } to { opacity: 1; transform: none; } }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes pop-in { 0% { transform: scale(.5); } 60% { transform: scale(1.2); } 100% { transform: none; } }
-@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
-/* A page reached from the bottom bar fades in quickly and does not move. Switching areas
-   inside a page animates only what changed (glideArea in app.js). */
-.view.is-entering { animation: fade-in .12s ease-out; }
-.domain-glide { position: fixed; z-index: 5; pointer-events: none; border: 1px solid var(--accent); border-radius: var(--radius-md); background: color-mix(in srgb, var(--accent-track) 40%, transparent); }
-.domain-tabs.is-gliding .domain-tab[aria-checked="true"] { background: var(--surface-1); border-color: var(--border); }
-.modal-sheet.is-entering { animation: sheet-in .24s cubic-bezier(.2, .8, .2, 1); }
-.modal-root:not([hidden]) > .modal-backdrop { animation: fade-in .2s ease-out; }
-.toast:not([hidden]) { animation: toast-in .2s ease-out; }
+.view.is-entering { animation: page-in .16s var(--arrive); }
+.modal-sheet.is-entering { animation: sheet-in .26s var(--arrive); }
+.modal-root:not([hidden]) > .modal-backdrop { animation: fade-in .26s var(--arrive); }
+.modal-root.is-leaving > *, .modal-root.is-leaving .modal-sheet { animation: none; }
+.toast.is-entering { animation: note-in .22s var(--arrive); }
+/* The selected area pill: a copy of it slides under the labels (glideArea in app.js) while
+   the real ones show unselected, then hands back without a flicker. */
+.domain-tabs { position: relative; isolation: isolate; }
+.domain-glide { position: absolute; z-index: 1; pointer-events: none; box-sizing: border-box; border: 1px solid var(--accent); border-radius: var(--radius-md); background: var(--accent-track); }
+.domain-tabs.is-gliding .domain-tab > * { position: relative; z-index: 2; }
+.domain-tabs.is-gliding .domain-tab[aria-checked="true"] { background: var(--surface-1); border-color: var(--border); color: var(--text-secondary); }
 .item-fold[open] > :not(summary) { animation: fade-in .2s ease-out; }
 .area-switching .item-fold[open] > :not(summary), .area-switching .form-fold[open] > :not(summary) { animation: none; }
 .glance-row.just-done .glance-value > svg { animation: pop-in .35s ease-out; }
-.btn, .quick-chip, .f-chip, .domain-tab, .icon-btn, .tab { transition: transform .08s ease, background-color .15s ease, border-color .15s ease, color .15s ease; }
+.btn, .quick-chip, .f-chip, .icon-btn { transition: transform .08s ease, background-color .15s ease, border-color .15s ease, color .15s ease; }
+/* Tabs change at once, together with what they show. */
+.domain-tab, .tab { transition: transform .08s ease; }
 .btn:active, .quick-chip:active, .f-chip:active, .domain-tab:active, .icon-btn:active { transform: scale(.97); }
 
 /* Progression preferences and inline cues share the workout palette. */
@@ -1970,7 +1997,6 @@ button.row-switch { width: 100%; border: 0; background: none; font: inherit; col
 .history-session { background: var(--surface-1); border-bottom: 1px solid var(--gridline); }
 .history-session table { width: 100%; }
 .history-session .lift-table tbody tr:first-child > * { background: none; color: inherit; font-weight: 400; }
-.training #recentEntries { display: none; }
 
 .progress-tabs { width: 100%; }
 .group-goals .cc-goals { border-top: 0; }
@@ -1994,26 +2020,38 @@ button.row-switch { width: 100%; border: 0; background: none; font: inherit; col
 #batchPreview li { padding-bottom: var(--sp-4); }
 
 /* Active lifts keep their own save bar. Other logging and editing forms stay independent. */
-.lift-grab, .set-done, #setCount { display: none; }
+.set-done, #setCount { display: none; }
 .session-bar { display: flex; align-items: center; gap: var(--sp-14); }
 .session-bar .btn { flex: 1; }
-.training { --gutter: var(--sp-16); --card-pad: var(--sp-12); }
-.training #topbar { padding-block: var(--sp-6); }
-/* An active lift is a full-screen sheet laid out like an exercise's detail page: sheet
-   surface, the grabber in the top padding, then a title row (icon, name, Plan, close) with
-   the equipment under the name. Pull down from the top of the page, or tap close. */
-body.training, .training #app, .training #topbar { background: var(--surface-1); }
-.training #topbar { position: relative; height: calc(var(--sp-24) + var(--sp-4) + env(safe-area-inset-top)); padding: 0; }
-.training .brand, .training #openSettingsBtn { display: none; }
-.training .lift-grab { display: block; position: absolute; top: calc(var(--sp-8) + env(safe-area-inset-top)); left: 50%; width: 36px; height: 4px; border-radius: 999px; background: var(--gridline); transform: translateX(-50%); }
+/* Workout and Body entries open as sheets over their list (showLogSheet in app.js): the
+   size of what they hold, full screen once that would nearly fill the screen, the list
+   dimmed underneath. A lift adds its set controls (.training). */
+.log-backdrop { display: none; }
+.log-sheet .log-backdrop { display: block; position: fixed; inset: 0; z-index: 44; background: var(--overlay); animation: fade-in .26s var(--arrive); }
+#view-log .as-sheet {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 45;
+  max-width: 560px; max-height: 100dvh; margin: 0 auto;
+  overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y pinch-zoom;
+  padding: calc(var(--sp-24) + var(--sp-8)) var(--gutter) calc(var(--sp-24) + env(safe-area-inset-bottom));
+  background: var(--surface-1); border: 0; border-radius: 20px 20px 0 0; box-shadow: var(--shadow-sheet);
+  gap: var(--sp-12); transition: transform 0.2s ease;
+}
+#view-log .as-sheet::before { content: ''; position: absolute; top: calc(var(--sp-8) + var(--sp-6)); left: 50%; width: 36px; height: 4px; border-radius: 999px; background: var(--gridline); transform: translateX(-50%); }
+#view-log .as-sheet.is-full { top: 0; border-radius: 0; padding-top: calc(var(--sp-24) + var(--sp-8) + env(safe-area-inset-top)); }
+#view-log .as-sheet.is-full::before { top: calc(var(--sp-8) + var(--sp-6) + env(safe-area-inset-top)); }
+#view-log .as-sheet > * { flex-shrink: 0; }
+#view-log .as-sheet.is-dragging { transition: none; }
+#view-log .as-sheet.is-entering { animation: sheet-in .26s var(--arrive); }
+#logForm.as-sheet { padding-bottom: 0; }
+#logForm.as-sheet .session-bar { position: sticky; bottom: 0; z-index: 2; margin: auto calc(var(--gutter) * -1) 0; padding: var(--sp-10) var(--gutter) calc(var(--sp-10) + env(safe-area-inset-bottom)); background: var(--surface-1); border-top: 1px solid var(--border); }
+.training #logForm { --gutter: var(--sp-16); --card-pad: var(--sp-12); }
 .lift-close { display: none; }
-.training .lift-close { display: grid; place-items: center; flex: none; }
+.log-sheet .lift-close { display: grid; place-items: center; flex: none; }
 /* Lined up with the card edge below, like a sheet's title row. */
-.training #logForm > #logExerciseHead.log-head.card { background: none; border: 0; box-shadow: none; padding: var(--sp-4) 0 0; min-height: 0; }
-.training #logExerciseHead .log-head-name { font-size: var(--fs-lg); font-weight: 600; }
-.training #app { transition: transform 0.2s ease; }
-.training #app.is-dragging { transition: none; }
-.training #tabbar, .training #logCategorySegmented, .training #view-log > .section-head, .training #logChangeBtn, .training #logForm .set-more, .training #logForm .lift-info { display: none; }
+.log-sheet #logForm > #logExerciseHead.log-head.card { background: none; border: 0; box-shadow: none; padding: 0; min-height: 0; }
+.log-sheet #logExerciseHead .log-head-name { font-size: var(--fs-lg); font-weight: 600; }
+.log-sheet #logChangeBtn, .training #logForm .set-more, .training #logForm .lift-info { display: none; }
+#logMeasurementForm .modal-title-row h2 { gap: var(--sp-8); }
 .training #logFields { padding-inline: var(--sp-12); }
 .training #logForm { gap: var(--sp-8); }
 .training #logForm .set-done { width: 44px; height: 48px; align-self: end; display: grid; place-items: center; border: none; background: none; padding: 0; }
@@ -2025,7 +2063,6 @@ body.training, .training #app, .training #topbar { background: var(--surface-1);
 .training .plates-btn .icon { width: 23px; height: 23px; }
 .training .finished input, .training .finished .plates-btn, .training .finished .weight-plates { background: var(--accent-soft); border-color: transparent; color: var(--accent-strong); font-weight: 600; }
 .training .finished .weight-plates { border-radius: var(--radius-sm); }
-.training .session-bar { background: var(--surface-1); position: fixed; bottom: 0; left: 0; right: 0; z-index: 12; margin: auto; max-width: var(--max-width, 640px); padding: var(--sp-10) var(--gutter) calc(var(--sp-10) + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); }
 .training #setCount { display: grid; font-size: var(--fs-md); }
 #pendingSummary, .review-count { padding: var(--sp-12); background: var(--accent-soft); color: var(--accent-strong); border-radius: var(--radius-md); }
 #logForm .session-actions { display: flex; justify-content: space-between; align-items: center; }
@@ -2036,7 +2073,7 @@ body.training, .training #app, .training #topbar { background: var(--surface-1);
 .training .live-cue { font-size: var(--fs-sm); gap: var(--sp-4); }
 .training .lift-sets .set-row.set-row-3.has-plates[data-primary]:not(.no-rpe) { grid-template-columns: minmax(0, 2.3fr) minmax(0, 1fr) minmax(0, 1fr) 44px; gap: var(--sp-6); }
 @media (max-width: 350px) {
-  .training { --gutter: var(--sp-12); }
+  .training #logForm { --gutter: var(--sp-12); }
   .training #logFields { padding-inline: var(--sp-8); }
   .training .plates-btn { width: 36px; }
   .training .set-row input { padding-inline: var(--sp-4); }
@@ -2077,7 +2114,7 @@ button.pref-link, .drag-home { cursor: pointer; }
 .order-row.drag-copy { position: fixed; top: 0; left: 0; pointer-events: none; background: var(--surface-1); box-shadow: var(--shadow-lift); z-index: 99; border-radius: var(--radius-md); }
 #trainingWrap .glance-name, .pref-link > span:nth-child(2) { min-width: 0; overflow-wrap: anywhere; }
 /* Status messages must not block the next tap. */
-.toast:not(:has(.toast-action)) { pointer-events: none; }
+.toast:not(:has(button)) { pointer-events: none; }
 
 /* Keep the same editing affordances for every set-based workout. */
 .training .manual-head { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
@@ -2310,8 +2347,9 @@ b.is-out { color: var(--critical); }
 
 /* The app's own dropdown list (wireSelectPicker): a short sheet above everything. */
 .pick-root { position: fixed; inset: 0; z-index: 80; display: flex; flex-direction: column; justify-content: flex-end; }
-.pick-backdrop { position: absolute; inset: 0; background: var(--overlay); animation: fade-in .15s ease-out; }
-.pick-sheet { position: relative; display: flex; flex-direction: column; width: 100%; max-width: 560px; max-height: 80dvh; margin: 0 auto; background: var(--surface-1); border-radius: var(--radius-lg) var(--radius-lg) 0 0; box-shadow: var(--shadow-sheet); animation: sheet-in .2s cubic-bezier(.2, .8, .2, 1); }
+.pick-backdrop { position: absolute; inset: 0; background: var(--overlay); animation: fade-in .22s var(--arrive); }
+.pick-sheet { position: relative; display: flex; flex-direction: column; width: 100%; max-width: 560px; max-height: 80dvh; margin: 0 auto; background: var(--surface-1); border-radius: var(--radius-lg) var(--radius-lg) 0 0; box-shadow: var(--shadow-sheet); animation: sheet-in .22s var(--arrive); }
+.pick-root.is-leaving > * { animation: none; }
 /* The handle and title stay put while the options scroll; pulling them down closes the list. */
 .pick-head { flex: none; padding: 26px var(--gutter) var(--sp-4); touch-action: none; cursor: grab; }
 .pick-title-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-12); }
@@ -2470,3 +2508,15 @@ b.is-out { color: var(--critical); }
 .coach-off-note { margin: var(--sp-12) 0; }
 #coachNumbersBtn { margin-top: var(--sp-16); }
 @media (max-width: 389px) { .setup-card .segmented-fill button { font-size: var(--fs-sm); padding-left: var(--sp-4); padding-right: var(--sp-4); } }
+
+/* Confirmation: a small sheet above everything, centred icon, title and what it affects, then
+   Cancel and the action side by side. */
+.ask-sheet { padding: 0 var(--gutter) calc(var(--sp-20) + env(safe-area-inset-bottom)); text-align: center; }
+.ask-head { position: relative; display: flex; justify-content: center; padding-top: 30px; touch-action: none; cursor: grab; }
+.ask-icon { display: inline-flex; align-items: center; justify-content: center; width: 52px; height: 52px; border-radius: 16px; background: var(--accent-soft); color: var(--accent-strong); }
+.ask-icon .icon { width: 26px; height: 26px; }
+.ask-icon.is-danger { background: var(--critical-bg); color: var(--critical); }
+.ask-sheet h2 { margin: var(--sp-12) 0 0; font-size: var(--fs-xl); text-wrap: balance; }
+.ask-sheet p { margin: var(--sp-8) auto 0; max-width: 320px; color: var(--text-secondary); font-size: var(--fs-md); line-height: 1.45; }
+.ask-actions { display: flex; gap: var(--sp-8); margin-top: var(--sp-20); }
+.ask-actions .btn { flex: 1 1 0; min-height: 48px; }
