@@ -813,6 +813,8 @@
     document.body.classList.toggle('training', active);
     const saveButton = form.querySelector('.session-bar button');
     saveButton.textContent = active ? 'Review & save' : 'Save entry';
+    const cancel = document.getElementById('logCancelLift');
+    cancel.hidden = true;
     if (!active) return;
     const host = document.getElementById('logDynamicFields');
     const pending = pendingSession(host.dataset.exercise);
@@ -828,6 +830,7 @@
     const edit = host.querySelector('#editSets');
     const use = host.querySelector('[data-action=use-target]');
     const ready = [...work.querySelectorAll('input')].some(el => el.value) || !!pending;
+    cancel.hidden = !ready && !activeLifts().includes(host.dataset.exercise);
     if (use) {
       use.hidden = use.dataset.available !== 'true' || ready;
     edit.hidden = !use.hidden && !host.querySelector('.warmup-sets .set-row') && work.children.length === 1 && !host.classList.contains('editing-sets');
@@ -913,9 +916,8 @@
     byId('activeStack').addEventListener('click', (e) => {
       const open = e.target.closest('[data-active]');
       if (open) openLogFor(open.dataset.active);
-      const x = e.target.closest('[data-active-cancel]');
-      if (x) cancelActive(x.dataset.activeCancel);
     });
+    byId('logCancelLift').addEventListener('click', () => cancelActive(byId('logDynamicFields').dataset.exercise));
     window.addEventListener('resize', () => { if (!byId('activeStack').hidden) renderActiveStack(); });
     form.addEventListener('input', (e) => { if (e.isTrusted) e.target.closest('.set-row')?.setAttribute('data-typed', '1'); });
     let keepTimer = 0;
@@ -8551,8 +8553,8 @@
   }
   /* Active exercises
      An exercise with sets typed in and not saved stays in progress, up to three at once, until it
-     is saved or cancelled. They stack on top of the bottom bar, newest at the bottom, each a tap
-     from where it was left. */
+     is saved or cancelled. Each is a row in the bottom bar, newest nearest the tabs: its name, a
+     bar per set and Resume. Cancelling is in the lift's own sheet, so the bar has no × buttons. */
   const ACTIVE_MAX = 3;
   let activeSeen = [];
   function activeLifts() {
@@ -8563,23 +8565,32 @@
     return [...ids].filter((id) => { const ex = exerciseById(id); return ex && !ex.archived; }).sort((a, b) => rank(a) - rank(b));
   }
   const seenActive = (id) => { activeSeen = [id, ...activeSeen.filter((x) => x !== id)]; renderActiveStack(); };
-  function activeProgress(id) {
+  // Work sets done and in all: the saved part of a session plus what is still in the draft.
+  function activeCounts(id) {
     const pending = pendingSession(id);
     const entry = pending && state.entries.find((e) => e.id === pending.entryId);
     const saved = entry ? entry.sets.filter((x) => !x.warmup).length : 0;
     const rows = (setDrafts.get(id)?.rows || pending?.rows || []).filter((r) => !r.warmup);
-    const total = saved + rows.length;
-    return total ? `${saved + rows.filter((r) => r.done).length} of ${plural(total, 'set')}` : 'In progress';
+    return { done: saved + rows.filter((r) => r.done).length, total: saved + rows.length };
+  }
+  // One bar per set, up to eight; a longer session shares the eight out.
+  function setBarsHtml(done, total) {
+    const n = Math.min(total, 8), on = total > 8 ? Math.round((done * 8) / total) : done;
+    return `<span class="set-bars" aria-hidden="true">${Array.from({ length: n }, (_, i) => `<i${i < on ? ' class="on"' : ''}></i>`).join('')}</span>`;
   }
   function renderActiveStack() {
     const host = byId('activeStack');
     const ids = activeLifts();
     host.hidden = !ids.length;
     document.body.classList.toggle('has-active', ids.length > 0);
-    host.innerHTML = ids.slice().reverse().map((id) => {
+    host.innerHTML = ids.slice().reverse().map((id, i, all) => {
       const ex = exerciseById(id);
-      return `<div class="active-row"><button type="button" class="active-open" data-active="${id}">${exerciseIconHtml(ex)}<span class="active-name">${exerciseLabelHtml(ex)}</span><span class="active-sets">${activeProgress(id)}</span>${CHEVRON_RIGHT_SVG}</button>
-        <button type="button" class="active-x" data-active-cancel="${id}" aria-label="Cancel ${escapeHtml(ex.name)}">${CLOSE_ICON_SVG}</button></div>`;
+      const { done, total } = activeCounts(id);
+      const eq = labelEquipment(ex);
+      const sets = total ? `${done} of ${plural(total, 'set')}` : 'In progress';
+      return `<div class="active-row" data-active="${id}">${exerciseIconHtml(ex)}
+        <span class="active-text"><span class="active-name">${escapeHtml(ex.name)}</span><span class="active-line">${total ? setBarsHtml(done, total) : ''}<span class="active-sets">${eq ? `${escapeHtml(eq)} · ` : ''}${sets}</span></span></span>
+        <button type="button" class="btn btn-sm active-go ${i === all.length - 1 ? 'btn-primary' : 'btn-secondary'}" data-active="${id}" aria-label="Resume ${escapeHtml(exerciseLabel(ex))}">Resume</button></div>`;
     }).join('');
     document.documentElement.style.setProperty('--active-h', `${host.hidden ? 0 : host.offsetHeight}px`);
   }
