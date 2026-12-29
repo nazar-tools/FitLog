@@ -260,6 +260,13 @@
       if (Object.hasOwn(parsed.settings, 'liftTips') && (!progression || !progression.validSettings(parsed.settings.liftTips, LIMITS.weightLb))) {
         return 'Check your next session tips settings.';
       }
+      const ms = parsed.settings;
+      if (Object.hasOwn(ms, 'milestones') && typeof ms.milestones !== 'boolean') return 'Check your milestone settings.';
+      if (Object.hasOwn(ms, 'milestoneAfterSave') && !['sheet', 'note', 'off'].includes(ms.milestoneAfterSave)) return 'Check your milestone settings.';
+      if (ms.milestonesSeen != null && (!Array.isArray(ms.milestonesSeen) || ms.milestonesSeen.length > 20000 || ms.milestonesSeen.some((k) => typeof k !== 'string' || k.length > 200))) {
+        return 'Check your milestone settings.';
+      }
+      if (ms.backupDays != null && (!Array.isArray(ms.backupDays) || ms.backupDays.length > 2000 || ms.backupDays.some((d) => !validDate(d, todayIso)))) return 'Check your backup history.';
       if (parsed.settings.macroGoals != null) {
         if (!isObj(parsed.settings.macroGoals)) return 'Invalid macro-goal settings.';
         for (const [k, v] of Object.entries(parsed.settings.macroGoals)) {

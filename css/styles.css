@@ -17,6 +17,12 @@
   --note-bg:         var(--surface-1);
   --note-border:     rgba(11,11,11,0.16);
   --note-shadow:     0 12px 32px rgba(11,11,11,0.22), 0 2px 6px rgba(11,11,11,0.10);
+  /* Gold only ever means a milestone earned. */
+  --award:           #b7791f;
+  --award-ink:       #87580f;
+  --award-soft:      #fbf0d9;
+  --award-line:      #e8cf9c;
+  --on-award:        #ffffff;
 
   --accent:          #2570cc;   /* the app color: meter fill, links, active tab */
   --accent-fill:     #2570cc;   /* behind white text (buttons, selected day); 4.5:1 or better with --on-accent */
@@ -90,6 +96,11 @@
     --note-bg:         #2b2b29;
     --note-border:     rgba(255,255,255,0.22);
     --note-shadow:     0 0 0 1px rgba(255,255,255,0.05), 0 0 28px rgba(255,255,255,0.10), 0 14px 34px rgba(0,0,0,0.65);
+    --award:           #e2ae4f;
+    --award-ink:       #f0c46e;
+    --award-soft:      rgba(226,174,79,0.15);
+    --award-line:      rgba(226,174,79,0.42);
+    --on-award:        #1d1404;
 
     --accent:          #3987e5;
     --accent-fill:     #2c72cc;
@@ -137,6 +148,11 @@
   --note-bg:         #2b2b29;
   --note-border:     rgba(255,255,255,0.22);
   --note-shadow:     0 0 0 1px rgba(255,255,255,0.05), 0 0 28px rgba(255,255,255,0.10), 0 14px 34px rgba(0,0,0,0.65);
+  --award:           #e2ae4f;
+  --award-ink:       #f0c46e;
+  --award-soft:      rgba(226,174,79,0.15);
+  --award-line:      rgba(226,174,79,0.42);
+  --on-award:        #1d1404;
 
   --accent:          #3987e5;
   --accent-fill:     #2c72cc;
@@ -2644,3 +2660,99 @@ b.is-out { color: var(--critical); }
 .modal-sheet.is-full > #logForm, .modal-sheet.is-full > #logMeasurementForm, .modal-sheet.is-full > .pref-page { flex-grow: 1; }
 .standards-title { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-8); margin-top: var(--sp-8); font-size: var(--fs-sm); }
 .standards-ladder { margin: var(--sp-4) 0 var(--sp-8); }
+
+/* Milestones: the top bar medal, the page behind it, the exercise fold and the after-workout
+   sheet. Gold only ever means earned; the next step is an ink outline. */
+.topbar-actions { display: flex; align-items: center; gap: var(--sp-4); }
+.ms-entry { position: relative; color: var(--award-ink); }
+.ms-new { position: absolute; top: 8px; right: 8px; width: 9px; height: 9px; border-radius: 50%; background: var(--award); box-shadow: 0 0 0 2px var(--page); }
+.toast.is-award .toast-icon { background: var(--award); color: var(--on-award); }
+
+.ms-medal { display: block; flex: none; overflow: visible; }
+.ms-medal .rib { fill: var(--award-ink); }
+.ms-medal .rib-back { fill: color-mix(in srgb, var(--award-ink) 78%, var(--award)); }
+.ms-medal .face { fill: var(--award); }
+.ms-medal .rim { fill: none; stroke: var(--on-award); stroke-width: 1.2; opacity: .45; }
+.ms-medal text { fill: var(--on-award); font-weight: 800; text-anchor: middle; dominant-baseline: central; font-variant-numeric: tabular-nums; }
+.ms-medal.is-n .rib, .ms-medal.is-l .rib { fill: var(--gridline); }
+.ms-medal.is-n .face { fill: var(--surface-1); stroke: var(--border-strong); stroke-width: 1.5; }
+.ms-medal.is-l .face { fill: var(--surface-2); stroke: var(--border-strong); stroke-width: 1.5; stroke-dasharray: 3 3; }
+.ms-medal.is-n .rim, .ms-medal.is-l .rim { stroke: var(--border); opacity: 1; }
+.ms-medal.is-n text { fill: var(--text-primary); }
+.ms-medal.is-l text { fill: var(--muted); }
+.ms-dots { display: flex; justify-content: center; gap: 3px; min-height: 6px; }
+.ms-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--gridline); }
+.ms-dots i.e { background: var(--award); }
+.ms-dots i.n { background: transparent; box-shadow: inset 0 0 0 1.5px var(--text-primary); }
+.ms-ring .trk { fill: none; stroke: var(--gridline); stroke-width: 7; }
+.ms-ring .arc { fill: none; stroke: var(--award); stroke-width: 7; stroke-linecap: round; }
+.ms-ring text { fill: var(--text-primary); font-size: 15px; font-weight: 800; text-anchor: middle; dominant-baseline: central; }
+.meter.is-gold .meter-fill { background: var(--award); }
+
+.ms-summary { display: flex; align-items: center; gap: var(--sp-16); padding: var(--sp-16) var(--card-pad); }
+.ms-summary .grow { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ms-summary .big { font-size: 26px; font-weight: 800; line-height: 1.1; }
+.ms-summary .sub { font-size: var(--fs-sm); color: var(--text-secondary); }
+.ms-strip { display: flex; gap: var(--sp-10); overflow-x: auto; margin: 0 calc(var(--gutter) * -1); padding: 2px var(--gutter) var(--sp-6); scrollbar-width: none; }
+.ms-strip::-webkit-scrollbar { display: none; }
+.ms-tile { flex: none; width: 104px; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: var(--sp-10) var(--sp-6); text-align: center; border-radius: var(--radius-md); background: var(--surface-1); border: 1px solid var(--border); color: inherit; font: inherit; cursor: pointer; }
+.ms-tile b, .ms-shelf .cell b { font-size: var(--fs-xs); line-height: 1.2; }
+.ms-tile small, .ms-shelf .cell small { font-size: 11px; color: var(--text-secondary); line-height: 1.25; }
+.ms-shelf { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-12) var(--sp-6); padding: var(--sp-14) var(--sp-8) var(--sp-10); background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.ms-shelf .cell { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; padding: 0 2px var(--sp-8); text-align: center; border: 0; border-bottom: 4px solid var(--surface-2); background: none; color: inherit; font: inherit; cursor: pointer; }
+.ms-tag { position: absolute; top: -4px; left: 50%; transform: translateX(-130%); padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 800; background: var(--award-soft); color: var(--award-ink); box-shadow: inset 0 0 0 1px var(--award-line); }
+.ms-area { display: flex; align-items: center; gap: var(--sp-12); width: 100%; text-align: left; }
+.ms-area .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.ms-area .top, .ms-line { display: flex; justify-content: space-between; gap: var(--sp-8); font-size: var(--fs-md); }
+.ms-area .top b, .ms-line b { font-weight: 700; }
+.ms-area .top span, .ms-line span { color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ms-area small { font-size: var(--fs-xs); color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ms-area .meter, .ms-group-head .meter, .ms-next .meter { margin: 0; }
+.ms-lede { margin: -6px 0 var(--sp-4); font-size: var(--fs-sm); color: var(--text-secondary); }
+.ms-group { display: flex; flex-direction: column; gap: var(--sp-8); }
+.ms-group-head { display: flex; align-items: center; gap: var(--sp-10); }
+.ms-group-head .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+
+.ms-hero { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; padding: var(--sp-8) 0 var(--sp-4); }
+.ms-hero h2, .ms-hero h3 { margin: var(--sp-4) 0 0; font-size: 22px; line-height: 1.2; text-wrap: balance; }
+.ms-hero h2 { font-size: 28px; font-weight: 800; }
+.ms-hero p { margin: 0; font-size: var(--fs-md); color: var(--text-secondary); }
+.ms-hero .ms-dots { gap: 5px; }
+.ms-hero .ms-dots i { width: 9px; height: 9px; }
+.ms-kicker { margin-top: var(--sp-4); font-size: var(--fs-xs); font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--text-secondary); }
+.ms-kicker.is-gold { color: var(--award-ink); }
+.ms-road { display: flex; flex-direction: column; padding: var(--sp-4) var(--card-pad); }
+.ms-stop { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: var(--sp-12); width: 100%; padding: var(--sp-10) 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+button.ms-stop { cursor: pointer; }
+.ms-stop::before { content: ''; position: absolute; left: 13px; top: 0; bottom: 0; width: 2px; background: var(--gridline); }
+.ms-stop:first-child::before { top: 50%; }
+.ms-stop:last-child::before { bottom: 50%; }
+.ms-stop.is-earned::before { background: var(--award-line); }
+.ms-node { position: relative; z-index: 1; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; align-self: center; background: var(--surface-2); color: var(--muted); box-shadow: 0 0 0 4px var(--surface-1); }
+.ms-node .icon { width: 16px; height: 16px; }
+.ms-stop.is-earned .ms-node { background: var(--award); color: var(--on-award); }
+.ms-stop.is-next .ms-node { background: var(--surface-1); color: var(--text-primary); box-shadow: 0 0 0 4px var(--surface-1), inset 0 0 0 2px var(--text-primary); }
+.ms-stop b { display: block; font-size: var(--fs-md); }
+.ms-stop small { display: block; font-size: var(--fs-sm); color: var(--text-secondary); }
+.ms-stop.is-later b { color: var(--text-secondary); font-weight: 600; }
+.ms-stop .meter { margin-top: 6px; }
+.ms-rule { padding: var(--sp-12) var(--card-pad); }
+.ms-rule h3 { margin: 0 0 4px; font-size: var(--fs-xs); font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--text-secondary); }
+.ms-rule p { margin: 0; font-size: var(--fs-base); line-height: 1.45; }
+.ms-meter-row { display: flex; flex-direction: column; gap: 6px; padding: var(--sp-12) var(--card-pad); border-top: 1px solid var(--gridline); }
+.ms-meter-row .meter { margin: 0; }
+.ms-meter-row small { font-size: var(--fs-xs); color: var(--text-secondary); }
+
+.ms-rows { display: flex; flex-direction: column; }
+.ms-row { display: flex; align-items: center; gap: var(--sp-12); width: 100%; padding: var(--sp-8) 0; border: 0; border-top: 1px solid var(--gridline); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ms-row:first-child { border-top: 0; }
+.ms-row .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ms-row b { font-size: var(--fs-md); }
+.ms-row small { font-size: var(--fs-sm); color: var(--text-secondary); }
+
+.ms-moment { display: flex; flex-direction: column; gap: var(--sp-12); padding-bottom: var(--sp-8); }
+.ms-saved { margin: 0; font-size: var(--fs-sm); color: var(--text-secondary); text-align: center; }
+.ms-also { display: flex; align-items: center; gap: var(--sp-12); }
+.ms-next { display: flex; flex-direction: column; gap: var(--sp-6); padding: var(--sp-12) var(--card-pad); }
+button.ms-area { font: inherit; color: inherit; }
+.ms-moment .btn-row .btn { flex: 1; }

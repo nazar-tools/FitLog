@@ -25,9 +25,14 @@
 
   <header class="topbar" id="topbar">
     <h1 class="brand">Fit Log</h1>
-    <button id="openSettingsBtn" class="icon-btn" aria-label="Settings" title="Settings">
-      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>
-    </button>
+    <div class="topbar-actions">
+      <button id="openMilestonesBtn" class="icon-btn ms-entry" aria-label="Milestones" title="Milestones" hidden>
+        <span data-icon="medal"></span><span class="ms-new" hidden></span>
+      </button>
+      <button id="openSettingsBtn" class="icon-btn" aria-label="Settings" title="Settings">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>
+      </button>
+    </div>
   </header>
 
   <main id="main">
@@ -569,6 +574,18 @@
           <span class="setting-row-label"><span class="setting-icon" data-icon="trophy"></span><span>Strength level <span class="muted-text">Compare with other lifters</span></span></span>
           <button type="button" class="switch" id="showStrengthLevelSwitch" role="switch" aria-checked="false" aria-label="Strength level"><span class="switch-track"><span class="switch-thumb"></span></span></button>
         </div>
+        <div class="setting-row">
+          <span class="setting-row-label"><span class="setting-icon" data-icon="medal"></span><span>Milestones <span class="muted-text">Medals for plates, reps, distances, days and habits</span></span></span>
+          <button type="button" class="switch" id="milestonesSwitch" role="switch" aria-checked="false" aria-label="Milestones"><span class="switch-track"><span class="switch-thumb"></span></span></button>
+        </div>
+        <div class="setting-row is-sub rate-row" data-sub-of="milestones" id="milestoneAfter">
+          <span class="setting-row-label"><span class="setting-icon" data-icon="info"></span><span>After a workout <span class="muted-text">When a workout earns one</span></span></span>
+          <div class="segmented seg-sm" role="radiogroup" aria-label="After a workout">
+            <button type="button" role="radio" aria-checked="false" data-after="sheet">Show it</button>
+            <button type="button" role="radio" aria-checked="false" data-after="note">Quick note</button>
+            <button type="button" role="radio" aria-checked="false" data-after="off">Nothing</button>
+          </div>
+        </div>
         <div class="setting-row is-sub rate-row" data-sub-of="trackWorkout" id="rateSets">
           <span class="setting-row-label"><span class="setting-icon" data-icon="gauge"></span><span>Rate your sets <span class="muted-text">How each work set felt. Coach uses it for next time.</span></span></span>
           <div class="segmented seg-sm" role="radiogroup" aria-label="Rate your sets">
@@ -715,6 +732,8 @@
 <script src="js/standards.js"></script>
 <script src="js/labs.js"></script>
 <script src="js/lab-views.js"></script>
+<script src="js/milestones.js"></script>
+<script src="js/milestone-views.js"></script>
 <script src="js/backup.js"></script>
 <script src="js/migrations.js"></script>
 <script src="js/catalog.js"></script>

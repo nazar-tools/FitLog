@@ -82,6 +82,14 @@
     // "Not now", and whether the Add to Home Screen hint has been answered.
     lastBackupAt: null,
     backupNudgeAfter: null,
+    // One day for each month with an exported backup, for the Backups milestone.
+    backupDays: [],
+    // Milestones: the switch, what a workout that earns one shows ('sheet', 'note' or 'off'),
+    // and the steps already looked at on the Milestones page. Null until the first look,
+    // when everything earned so far counts as seen.
+    milestones: true,
+    milestoneAfterSave: 'sheet',
+    milestonesSeen: null,
     installHintDone: false,
     // A "Show table" link under every chart.
     showChartTables: false,
@@ -214,11 +222,20 @@
   // What each form field held when the cursor last went into it (see hasUnsavedTyping).
   let fieldsOnFocus = new WeakMap();
 
+  // Milestones are worked out after every save; see watchMilestones().
+  let milestoneCache = null;
+  let milestoneTimer = 0;
+  let knownEarned = null;
+  let heldMilestones = [];
+
   function save() {
     if (dataIsNewer) { warnNewerData(); return false; }
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       fieldsOnFocus = new WeakMap();
+      milestoneCache = null;
+      clearTimeout(milestoneTimer);
+      milestoneTimer = setTimeout(watchMilestones, 0);
       return true;
     } catch (e) {
       // Most likely the storage quota is full. Say so rather than lose the entry silently.
@@ -2136,7 +2153,7 @@
   let toastTimer = null;
   let stayingNote = null;
   let noteSeq = 0;
-  const NOTE_ICONS = { done: 'tick', warn: 'triangle-alert', undo: 'undo', info: 'info', update: 'refresh' };
+  const NOTE_ICONS = { done: 'tick', warn: 'triangle-alert', undo: 'undo', info: 'info', update: 'refresh', award: 'medal' };
   // opts: label and run add a button; kind picks the icon; stay keeps the note up.
   function toast(msg, opts = {}) {
     const { label, run, stay = false } = opts;
@@ -8344,6 +8361,7 @@
   const CHEVRON_RIGHT_SVG = lucide('<path d="m9 18 6-6-6-6"/>');
   const CHECK_ICON_SVG = lucide('<path d="M20 6 9 17l-5-5"/>');
   const STATIC_ICONS = {
+    medal: lucide('<path d="M7.21 15 2.66 7.14a2 2 0 0 1 .13-2.2L4.4 2.8A2 2 0 0 1 6 2h12a2 2 0 0 1 1.6.8l1.6 2.14a2 2 0 0 1 .14 2.2L16.79 15"/><path d="M11 12 5.12 2.2"/><path d="m13 12 5.88-9.8"/><path d="M8 7h8"/><circle cx="12" cy="17" r="5"/><path d="M12 18v-2h-.5"/>'),
     // Coach's mark: a clipboard, a coach's tool rather than a face.
     coach: lucide('<rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/>'),
     layers: lucide('<path d="M12 3 2 8l10 5 10-5zM2 12l10 5 10-5M2 16l10 5 10-5"/>'),
@@ -10478,6 +10496,7 @@
       const levels = habit ? ''
         : ex.kind === 'cardio' ? (shown('showPaceLevel') ? runStandardsDetailHtml(ex) : '')
         : (shown('showStrengthLevel') ? strengthStandardsDetailHtml(ex) : '');
+      const medals = msUI.fold(ex.id, [ex.id, milestoneExerciseId(ex)]);
       body.innerHTML = `
         <div class="card">${exerciseHeadlineHtml(ex)}</div>
         ${routine ? routineListHtml(ex) : ''}
@@ -10493,10 +10512,12 @@
             ${sugg.detail || sugg.method ? '<div class="suggestion-tap-hint">Why? &rsaquo;</div>' : ''}
           </div>`).join('')}
         ${levels.trim() ? foldHtml('level', ex.kind === 'cardio' ? 'Running level' : 'Strength level', ex.kind === 'cardio' ? '' : levelSummaryText(ex), levels) : ''}
+        ${medals ? foldHtml('milestones', 'Milestones', medals.summary, medals.html) : ''}
         ${cards.length ? chartCardHtml(cards[0]) : ''}
         ${recordsHtml(habit ? [] : movementRecords(ex))}
         ${itemEntriesHtml(entries.map(itemEntryRowHtml), entries.length ? entries[0].date : '')}`;
       wireItemPage(body, repaint, cards, () => showInHistory(isDailyEx(ex) ? 'daily' : 'workout', exId));
+      if (medals) medals.wire(body, ex.name);
       const seg = body.querySelector('.cc-metric');
       if (seg) seg.addEventListener('click', (ev) => { const b = ev.target.closest('[data-seg]'); if (b) { itemMetric[exId] = b.dataset.seg; repaint(); } });
       if (entries.length) wireEntryRowClicks(body.querySelector('#itemEntryList'));
@@ -11863,7 +11884,7 @@
     showPaceLevelSwitch: 'showPaceLevel', showSleepInsightsSwitch: 'showSleepInsights',
     showMacroGuidanceSwitch: 'showMacroGuidance',
     showSuggestionsSwitch: 'showSuggestions', showMuscleSetsSwitch: 'showMuscleSets', showRecoverySwitch: 'showRecovery', dailyWorkoutGoalSwitch: 'dailyWorkoutGoal', workoutGoalWeeklySwitch: 'workoutGoalWeekly',
-    showChartTablesSwitch: 'showChartTables', coachSwitch: 'coach',
+    showChartTablesSwitch: 'showChartTables', coachSwitch: 'coach', milestonesSwitch: 'milestones',
   };
   // Home-block switches write into settings.homeSections rather than a flat key.
   const homeSwitches = {
@@ -11880,6 +11901,7 @@
   function syncSwitches() {
     Object.entries(settingSwitches).forEach(([id, key]) => document.getElementById(id).setAttribute('aria-checked', String(state.settings[key])));
     document.querySelectorAll('#rateSets [data-rate]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.rate === rateSets())));
+    document.querySelectorAll('#milestoneAfter [data-after]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.after === state.settings.milestoneAfterSave)));
     Object.entries(homeSwitches).forEach(([id, key]) => document.getElementById(id).setAttribute('aria-checked', String(homeSectionOn(key))));
   }
 
@@ -11891,6 +11913,7 @@
     ['Personalize',[
       ['areas','calendar','Tracking areas','Workout, Routine, Body, Water, Food'],
       ['coach','coach','Coach','Suggested workouts and targets'],
+      ['milestones','medal','Milestones',''],
       ['week','calendar','Workout days',''],
       ['layout','layers','Home screen','Section order and visibility'],
       ['insights','gauge','Charts','Levels, BMI, muscles and tables'],
@@ -11946,6 +11969,7 @@
       domainTracked('water') && 'Water', domainTracked('food') && 'Food'].filter(Boolean);
     byId('subtitle-areas').textContent = on.length ? on.join(', ') : 'Nothing tracked yet';
     byId('subtitle-coach').textContent = s.coach === false ? 'Off: just logging' : 'On';
+    byId('subtitle-milestones').textContent = !s.milestones ? 'Off' : { sheet: 'Shown after a workout', note: 'A quick note after a workout', off: 'Only on the Milestones page' }[s.milestoneAfterSave];
   }
   function buildSettings() {
     const root = byId('view-settings');
@@ -12005,6 +12029,7 @@
     // Coach: the main switch and its suggestions, shown while Coach is on. Charts: each insight by
     // area, shown while its area is on, Coach or not.
     relocate('coach', ['coach']);
+    relocate('milestones', ['milestones', 'milestoneAfter']);
     const groups = (page, cls, list) => list.forEach(([name, area, keys]) => {
       const wrap = document.createElement('div');
       wrap.className = cls;
@@ -12274,6 +12299,8 @@
     downloadJson(`fit-log-backup-${todayISO()}.json`, JSON.stringify(state, null, 2));
     state.settings.lastBackupAt = todayISO();
     state.settings.backupNudgeAfter = null;
+    const days = state.settings.backupDays || [];
+    if (!days.some((d) => d.slice(0, 7) === todayISO().slice(0, 7))) state.settings.backupDays = [...days, todayISO()];
     if (save()) renderHome();
     toast('Backup downloaded');
   }
@@ -12321,6 +12348,7 @@
           setDrafts.clear();
           writeDrafts();
           labUI.reset();
+          knownEarned = null;
           restoreSessions();
           document.getElementById('logDynamicFields').dataset.exercise = '';
           document.getElementById('logNote').value = '';
@@ -13712,6 +13740,7 @@
   // unit change, adding or archiving items). Cheap at this data size.
   function renderAll() {
     applyTheme();
+    paintMilestoneButton();
     renderActiveStack();
     renderDashboard();
     renderLogView();
@@ -13719,6 +13748,214 @@
     renderManage();
     renderSettings();
   }
+
+  /* Milestones
+     js/milestones.js works every path out from the plain log built here, after each save;
+     js/milestone-views.js draws the page, the exercise fold and the after-workout sheet.
+     Only the steps already seen (and backup days) are stored. Bodyweight exercises that
+     share a name (Push-ups in Routine and in a workout) count as one. */
+  const MILESTONE_STD = { 'shoulder-press': 'ohp' };
+  const WORKOUT_CATS = ['lifts', 'bodyweight', 'cardio', 'days'];
+  let milestoneGroup = new Map();
+
+  function repFamily(ex) {
+    const n = normName(ex.name);
+    if (/\b(pull|chin) ?ups?\b/.test(n)) return 'pull';
+    if (/\bpush ?ups?\b/.test(n)) return 'push';
+    if (/\bdips?\b/.test(n)) return 'dip';
+    return 'other';
+  }
+  function cardioSport(ex) {
+    if (isRunning(ex)) return 'run';
+    const n = normName(ex.name);
+    if (/bike|cycl|ride|spin/.test(n)) return 'ride';
+    if (/walk|hike/.test(n)) return 'walk';
+    if (/swim/.test(n)) return 'swim';
+    if (/\brow/.test(n)) return 'row';
+    return 'other';
+  }
+
+  function milestoneLog() {
+    const s = state.settings;
+    const today = todayISO();
+    const sex = state.profile.sex;
+    const bw = currentBodyWeightLb();
+    const levelsOn = shown('showStrengthLevel') && sex && bw;
+    const workSets = (en) => (en.sets || []).filter((st) => !st.warmup && st.reps > 0);
+    const byDate = (a, b) => a.date.localeCompare(b.date);
+    const log = {
+      today, kg: s.weightUnit === 'kg', km: s.distanceUnit === 'km', litres: s.volumeUnit !== 'flOz',
+      lifts: [], reps: [], holds: [], cardio: [], habits: [], targets: [], routines: [],
+      workoutDays: [], firsts: [], areaDays: [], weekTarget: workoutWeeks().goal,
+    };
+    const reps = new Map();
+    milestoneGroup = new Map();
+    const dated = state.entries.filter((en) => en.date <= today).sort(byDate);
+    const entriesOf = new Map();
+    dated.forEach((en) => entriesOf.set(en.exerciseId, [...(entriesOf.get(en.exerciseId) || []), en]));
+
+    const names = new Map();
+    state.exercises.forEach((ex) => names.set(normName(ex.name), (names.get(normName(ex.name)) || 0) + 1));
+    const label = (ex) => (names.get(normName(ex.name)) > 1 ? exerciseLabel(ex) : ex.name);
+    state.exercises.forEach((ex) => {
+      const list = entriesOf.get(ex.id) || [];
+      if (!F.exerciseTracked(s, ex) || !list.length) return;
+      const daily = isDailyEx(ex);
+      if (ex.kind === 'weight') {
+        const key = exStandardKey(ex);
+        const cuts = levelsOn && key && S.strengthThresholds(key, sex, bw);
+        log.lifts.push({
+          id: ex.id, name: label(ex), barbell: ex.equipment === 'barbell', std: MILESTONE_STD[key] || key,
+          cuts: cuts && cuts.length === 5 ? cuts : null, goal: ex.goal > 0 ? ex.goal : null,
+          sets: list.flatMap((en) => workSets(en).filter((st) => st.weight > 0).map((st) => ({ date: en.date, w: st.weight, r: st.reps, e1rm: S.estimateOneRM(st.weight, st.reps)?.value || null }))),
+        });
+      } else if (ex.kind === 'reps' && isTimed(ex)) {
+        const sets = list.flatMap((en) => workSets(en).filter((st) => !st.addedWeight).map((st) => ({ date: en.date, sec: st.reps })));
+        if (sets.length) log.holds.push({ id: ex.id, name: label(ex), goal: !daily && ex.goal > 0 ? ex.goal : null, sets });
+      } else if (ex.kind === 'reps') {
+        const sets = list.flatMap((en) => workSets(en).filter((st) => !st.addedWeight).map((st) => ({ date: en.date, r: st.reps })));
+        const name = normName(ex.name);
+        const group = reps.get(name) || { id: ex.id, name: ex.name, daily, family: repFamily(ex), cuts: null, goal: null, sets: [] };
+        if (group.daily && !daily) Object.assign(group, { id: ex.id, name: ex.name, daily: false });
+        const key = exStandardKey(ex);
+        const cuts = levelsOn && key && S.strengthThresholds(key, sex, bw);
+        if (cuts && cuts.length === 5) group.cuts = cuts;
+        if (!daily && ex.goal > 0) group.goal = ex.goal;
+        group.sets.push(...sets);
+        reps.set(name, group);
+        milestoneGroup.set(ex.id, name);
+        if (daily && ex.goal > 0) {
+          const days = new Map();
+          sets.forEach((st) => days.set(st.date, (days.get(st.date) || 0) + st.r));
+          log.targets.push({ id: ex.id, name: ex.name, target: ex.goal, days: [...days].map(([date, value]) => ({ date, value })) });
+        }
+      } else if (ex.kind === 'cardio') {
+        const run = isRunning(ex) && shown('showPaceLevel') && sex;
+        log.cardio.push({
+          id: ex.id, name: label(ex), sport: cardioSport(ex), distanceGoal: ex.distanceGoal || null, paceGoal: ex.paceGoal || null,
+          sessions: list.map((en) => {
+            const lvl = run ? S.runLevel(sex, state.profile.age, en.distance, en.duration) : null;
+            return { date: en.date, mi: en.distance || 0, sec: en.duration || 0, tier: lvl ? lvl.tier - 1 : null };
+          }),
+        });
+      } else if (ex.kind === 'habit') {
+        if (isRoutine(ex)) log.routines.push({ id: ex.id, name: ex.name, dates: list.map((en) => en.date) });
+        else {
+          const per = new Map();
+          list.forEach((en) => per.set(en.date, (per.get(en.date) || 0) + 1));
+          log.habits.push({ id: ex.id, name: ex.name, dates: [...per].filter(([, n]) => n >= (ex.goal || 1)).map(([d]) => d) });
+        }
+      }
+      if (!daily && list.length) {
+        log.firsts.push({ id: ex.id, date: list[0].date });
+        const areas = [...new Set(exerciseMuscles(ex).primary.map((m) => MUSCLE_AREA[m]).filter(Boolean))];
+        list.forEach((en) => {
+          log.workoutDays.push(en.date);
+          if (areas.length && (ex.kind === 'cardio' || workSets(en).length)) log.areaDays.push({ date: en.date, areas });
+        });
+      }
+    });
+    reps.forEach((group, name) => {
+      group.sets.sort(byDate);
+      if (group.sets.length) log.reps.push(group);
+      state.exercises.forEach((ex) => { if (milestoneGroup.get(ex.id) === name) milestoneGroup.set(ex.id, group.id); });
+    });
+
+    const body = domainTracked('measurements');
+    const weight = state.trackers.find((t) => t.id === BODY_WEIGHT_TRACKER_ID && !t.archived);
+    const readings = weight ? measurementsFor(weight.id).filter((m) => m.date <= today).sort(byDate) : [];
+    log.weighins = body && weight ? readings.filter((m) => !m.fromSetup).map((m) => ({ date: m.date, lb: m.value })) : null;
+    const start = weight && (weight.baseline > 0 ? weight.baseline : readings.length ? readings[0].value : null);
+    log.weightGoal = body && start && weight.goal > 0 && Math.abs(start - weight.goal) >= 2 ? { start, goal: weight.goal } : null;
+    const others = activeTrackers().filter((t) => t.kind === 'metric' && t.id !== BODY_WEIGHT_TRACKER_ID).map((t) => t.id);
+    log.measureDates = body ? state.measurements.filter((m) => others.includes(m.trackerId) && !m.fromSetup && m.date <= today).map((m) => m.date) : null;
+    const sleep = body && activeTrackers().find((t) => t.kind === 'sleep');
+    log.sleep = sleep ? measurementsFor(sleep.id).filter((m) => m.date <= today).map((m) => ({ date: m.date, hours: m.value })) : null;
+    log.water = domainTracked('water') ? state.waterEntries.filter((w) => w.date <= today).map((w) => ({ date: w.date, ml: w.amountMl })) : null;
+    log.waterGoal = state.water.goalMl;
+    log.food = domainTracked('food') ? state.food.entries.filter((f) => f.date <= today).map((f) => ({ date: f.date, protein: f.protein || 0 })) : null;
+    const protein = s.macroGoals && s.macroGoals.protein;
+    log.proteinGoal = protein && protein.enabled && protein.goal > 0 ? protein.goal : null;
+    log.activity = [...activityDays()].filter((d) => d <= today);
+    log.backups = [...(s.backupDays || []), s.lastBackupAt].filter(Boolean);
+    const made = state.exercises.map((ex) => ex.createdAt).filter(Boolean).sort()[0];
+    log.firstDate = made ? localDateISO(new Date(made)) : log.activity.slice().sort()[0] || null;
+    return log;
+  }
+
+  function milestoneResults() {
+    if (!state || !state.settings.milestones) return [];
+    if (!milestoneCache) milestoneCache = window.FitMilestones.evaluate(milestoneLog());
+    return milestoneCache;
+  }
+  function milestoneExerciseId(ex) {
+    milestoneResults();
+    return milestoneGroup.get(ex.id) || ex.id;
+  }
+  function earnedSteps() {
+    const map = new Map();
+    milestoneResults().forEach((r) => r.earned.forEach((s) => map.set(s.key, { r, s })));
+    return map;
+  }
+  function seenMilestones() { return new Set(state.settings.milestonesSeen || []); }
+  function paintMilestoneButton(earned) {
+    const btn = byId('openMilestonesBtn');
+    btn.hidden = !state || needsSetup || !state.settings.milestones;
+    if (btn.hidden) return;
+    const seen = seenMilestones();
+    const fresh = [...(earned || earnedSteps()).keys()].some((k) => !seen.has(k));
+    btn.querySelector('.ms-new').hidden = !fresh;
+    btn.setAttribute('aria-label', fresh ? 'Milestones, new ones earned' : 'Milestones');
+  }
+
+  // After a save: anything newly earned is announced once. While other lifts are still open
+  // it waits for the last one; quiet paths only show on the page.
+  function watchMilestones() {
+    if (!state || needsSetup || needsRecovery) return;
+    if (!state.settings.milestones) { knownEarned = null; heldMilestones = []; paintMilestoneButton(); return; }
+    const earned = earnedSteps();
+    paintMilestoneButton(earned);
+    if (!knownEarned) {
+      knownEarned = earned;
+      if (state.settings.milestonesSeen == null) {
+        state.settings.milestonesSeen = [...earned.keys()];
+        if (save() && earned.size) toast(`Found ${plural(earned.size, 'milestone')} in your history.`, { kind: 'award', label: 'See', run: () => msUI.show('hub') });
+      }
+      return;
+    }
+    const fresh = [...earned].filter(([k]) => !knownEarned.has(k)).map(([, x]) => x).filter((x) => x.r.path.loud !== 'quiet');
+    knownEarned = earned;
+    const after = state.settings.milestoneAfterSave;
+    if (after === 'off') { heldMilestones = []; return; }
+    if ((state.pendingLifts || []).length) { heldMilestones.push(...fresh); return; }
+    const all = [...heldMilestones.filter((x) => earned.has(x.s.key)), ...fresh];
+    heldMilestones = [];
+    if (!all.length) return;
+    const note = byId('toast');
+    const saved = !note.hidden && note.classList.contains('is-done') ? note.querySelector('.toast-text').textContent : '';
+    const workout = all.some((x) => x.r.path.loud === 'sheet' && WORKOUT_CATS.includes(x.r.path.cat));
+    if (after === 'sheet' && workout && modalRoot().hidden) msUI.moment(all, saved);
+    else msUI.note(all, saved);
+  }
+
+  const msUI = window.FitMilestoneViews({
+    results: milestoneResults,
+    esc: escapeHtml,
+    open: openModal,
+    sheet: modalSheet,
+    icon: (key) => STATIC_ICONS[key] || itemIconSvg(key),
+    exIcon: (id) => { const ex = exerciseById(id); return ex ? exerciseIconHtml(ex) : ''; },
+    openExercise: (id) => renderExerciseDetail(id),
+    seen: seenMilestones,
+    markSeen: (keys) => {
+      const seen = seenMilestones();
+      if (keys.every((k) => seen.has(k)) && seen.size === keys.length) return;
+      state.settings.milestonesSeen = keys;
+      if (save()) paintMilestoneButton();
+    },
+    notify: toast,
+    icons: { close: CLOSE_ICON_SVG, back: BACK_CHEVRON_ICON_SVG, chev: CHEVRON_RIGHT_SVG, check: STATIC_ICONS.tick, target: itemIconSvg('target') },
+  });
 
   const labUI = window.FitLabViews({
     read: labRows,
@@ -13915,6 +14152,17 @@
         renderAll();
         if (key === 'coach' && state.settings.coach && coachNeeds().length) openCoachSheet(coachNeeds());
       });
+    });
+
+    byId('milestoneAfter').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-after]');
+      if (!b || b.dataset.after === state.settings.milestoneAfterSave) return;
+      state.settings.milestoneAfterSave = b.dataset.after;
+      if (save()) renderAll();
+    });
+    byId('openMilestonesBtn').addEventListener('click', () => {
+      if (byId('toast').classList.contains('is-award')) hideNote(noteSeq);
+      msUI.show('hub');
     });
 
     byId('rateSets').addEventListener('click', (e) => {
@@ -14144,7 +14392,7 @@
     document.getElementById('logMeasurementDate').value = todayISO();
     window.addEventListener('beforeinstallprompt', (ev) => { ev.preventDefault(); installPrompt = ev; if (!needsSetup) renderHome(); });
     if (needsSetup) startSetupWizard();
-    else { renderAll(); if (waiting) resumeDraft(waiting); markEntering(document.querySelector('.view:not([hidden])')); keepStorage(); }
+    else { renderAll(); if (waiting) resumeDraft(waiting); markEntering(document.querySelector('.view:not([hidden])')); keepStorage(); watchMilestones(); }
     wireLiveSync();
     registerServiceWorker();
     setTimeout(loadMoreArt, 400);
@@ -14189,6 +14437,8 @@
         incoming = upgradeData(parsed);
       } catch (e) { return; }
       const active = document.getElementById('logDynamicFields');
+      knownEarned = null;
+      milestoneCache = null;
       const before = state.pendingLifts || [];
       const after = incoming.pendingLifts || [];
       state = incoming;
