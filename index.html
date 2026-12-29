@@ -304,7 +304,7 @@
         <h2 id="historyListHeading">All entries</h2>
       </div>
       <label class="field" id="historyFilterField">
-        <span class="sr-only">Filter by exercise or routine item</span>
+        <span class="sr-only">Show entries for</span>
         <select id="historyFilter"></select>
       </label>
       <div id="historyList" class="entry-list"></div>
@@ -374,7 +374,7 @@
         <p class="muted-text" id="trackWaterOffHint" hidden>Water is off, so it's hidden from Home, Log and History. Nothing you logged is lost; turn it back on to see it again.</p>
 
         <div id="waterTrackedFields">
-          <div class="section-head"><h2>Daily water goal</h2><button type="button" class="calc-btn" data-calc="water" aria-label="Open the Water calculator"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="16" height="20" x="4" y="2" rx="2"/><line x1="8" x2="16" y1="6" y2="6"/><line x1="16" x2="16" y1="14" y2="18"/><path d="M16 10h.01"/><path d="M12 10h.01"/><path d="M8 10h.01"/><path d="M12 14h.01"/><path d="M8 14h.01"/><path d="M12 18h.01"/><path d="M8 18h.01"/></svg></button></div>
+          <div class="section-head"><h2>Daily water goal</h2><button type="button" class="icon-btn-sm calc-btn" data-calc="water" aria-label="Open the Water calculator"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="16" height="20" x="4" y="2" rx="2"/><line x1="8" x2="16" y1="6" y2="6"/><line x1="16" x2="16" y1="14" y2="18"/><path d="M16 10h.01"/><path d="M12 10h.01"/><path d="M8 10h.01"/><path d="M12 14h.01"/><path d="M8 14h.01"/><path d="M12 18h.01"/><path d="M8 18h.01"/></svg></button></div>
           <div class="card form-card">
             <label class="field">
               <span class="field-label">Goal (<span id="waterGoalUnitLabel"></span>)</span>
@@ -413,7 +413,7 @@
                .is-toggled-off dimming. -->
           <div class="chip-picker" id="macroTrackChips" role="group" aria-label="Tracked macros"></div>
 
-          <div class="section-head"><h2>Calorie target</h2><button type="button" class="calc-btn" data-calc="calories" aria-label="Open the Calories calculator"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="16" height="20" x="4" y="2" rx="2"/><line x1="8" x2="16" y1="6" y2="6"/><line x1="16" x2="16" y1="14" y2="18"/><path d="M16 10h.01"/><path d="M12 10h.01"/><path d="M8 10h.01"/><path d="M12 14h.01"/><path d="M8 14h.01"/><path d="M12 18h.01"/><path d="M8 18h.01"/></svg></button></div>
+          <div class="section-head"><h2>Calorie target</h2><button type="button" class="icon-btn-sm calc-btn" data-calc="calories" aria-label="Open the Calories calculator"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="16" height="20" x="4" y="2" rx="2"/><line x1="8" x2="16" y1="6" y2="6"/><line x1="16" x2="16" y1="14" y2="18"/><path d="M16 10h.01"/><path d="M12 10h.01"/><path d="M8 10h.01"/><path d="M12 14h.01"/><path d="M8 14h.01"/><path d="M12 18h.01"/><path d="M8 18h.01"/></svg></button></div>
           <p class="muted-text">How your calorie target is set. Calculator estimates it from your profile and activity, Manual is a number you type, and No target hides the calorie ring and shows plain totals.</p>
           <div class="segmented segmented-fill" id="calorieModeSegmented" role="radiogroup" aria-label="Calorie target">
             <button type="button" data-calorie-mode="calc" role="radio">Calculator</button>
