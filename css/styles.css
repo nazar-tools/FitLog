@@ -312,9 +312,6 @@ button { font-family: inherit; }
 .domain-tab span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .domain-tab[aria-checked="true"] { background: var(--accent-track); border-color: var(--accent); color: var(--on-accent-track); }
 
-/* Setup wizard interest tiles: fixed 3-column grid; each tile toggles on its own,
-   so state is aria-pressed rather than aria-checked. */
-
 /* Toggled-off / not-tracked state
    Dimmed only; the element stays tappable so it can be switched back on. */
 .is-toggled-off { opacity: 0.5; }
@@ -455,31 +452,13 @@ button { font-family: inherit; }
 /* A habit is logged with the one Done button, so the Log form drops its date, note and Save. */
 #logForm.is-habit #logFields > .field, #logForm.is-habit > [type="submit"] { display: none; }
 
-.card-grid { display: flex; flex-direction: column; gap: var(--sp-12); }
 .card {
   background: var(--surface-1);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   padding: var(--sp-16);
 }
-/* A `›` disclosure hint (plus role=button/tabindex, wired in JS) makes it
-   clear these cards open something even without a visible cursor, which a
-   touch device never shows. */
-.ex-card { cursor: pointer; position: relative; padding-right: 34px; }
-.ex-card:focus-visible, .glance-open[role="button"]:focus-visible, .streak-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.ex-card::after {
-  content: '\203A';
-  position: absolute;
-  right: 14px;
-  top: 50%;
-  transform: translateY(-50%);
-  color: var(--muted);
-  font-size: var(--fs-xl);
-  font-weight: 600;
-  pointer-events: none;
-}
-.ex-card-top { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-8); }
-.ex-card-name { display: flex; align-items: center; gap: var(--sp-8); font-size: var(--fs-input); font-weight: 600; }
+.glance-open[role="button"]:focus-visible, .streak-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ex-card-badge {
   font-size: var(--fs-xs);
   color: var(--text-secondary);
@@ -518,15 +497,10 @@ button { font-family: inherit; }
 .ex-card-foot { display: flex; align-items: center; justify-content: space-between; margin-top: var(--sp-8); }
 .ex-card-pct { font-size: var(--fs-xs); color: var(--text-secondary); }
 .ex-card-pct.is-complete { color: var(--good); font-weight: 600; display: flex; align-items: center; gap: var(--sp-4); }
-.ex-card-chart { margin-top: var(--sp-8); }
 
-/* The trend badge on the Body Weight card ("+4.8 lb in 3 months"). Its color follows the
-   tracker's goal direction (deltaSentiment() in app.js) and stays neutral when there is none,
-   rather than guessing whether a change is good news. */
+/* The trend badge on the Body Weight card ("+4.8 lb in 3 months"). It stays neutral: whether a
+   change is good news depends on the goal. */
 .ex-card-delta { font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; color: var(--text-secondary); }
-.ex-card-delta.is-good { color: var(--good); }
-/* Moving away from a goal is a heads-up, not an error: amber text, never the delete red. */
-.ex-card-delta.is-bad { color: var(--warning-ink); }
 
 /* A one-line insight under a card's chart (BMI, strength ratio, pace level), or in muted text
    the Profile fact it still needs. */
@@ -621,7 +595,6 @@ button { font-family: inherit; }
 .food-dv-note { margin: 0; }
 .standards-preview-row.over .pct { font-weight: 700; }
 
-
 .empty-state {
   text-align: center;
   padding: 32px var(--sp-16);
@@ -641,10 +614,6 @@ button { font-family: inherit; }
 #logFoodDynamicFields { display: flex; flex-direction: column; gap: var(--sp-12); }
 .field { display: flex; flex-direction: column; gap: var(--sp-6); }
 .field-label { font-size: var(--fs-sm); color: var(--text-secondary); font-weight: 500; }
-/* Required-field marker, used only on Calories in the food log and edit forms
-   (handleLogFoodSubmit). */
-/* A short explainer line under a field's control, e.g. the Section picker's
-   "shown as a full progress card..." text. */
 /* Two number inputs side by side (minutes and seconds) wherever a field needs a pair instead
    of a stack. Use this, not an inline style. */
 .inline-time-fields { display: flex; gap: var(--sp-6); }
@@ -773,9 +742,9 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; marg
 /* Macro goal rows have a hidden .field between rows, so the `+` divider rule above
    never matches; divide by position instead. */
 #macroGoalRows .setting-row:not(:first-child) { border-top: 1px solid var(--gridline); }
-/* Scrolls sideways when a control has more options than fit (the Food trend
-   switcher can list 7); buttons keep their natural width. */
-/* Bubble toggle: a recessed track with the chosen option raised on it and ringed in the accent. */
+/* Bubble toggle: a recessed track with the chosen option raised on it and ringed in the accent.
+   It scrolls sideways when there are more options than fit (the Food trend switcher can list 7);
+   buttons keep their natural width. */
 .segmented { flex-shrink: 0; display: inline-flex; gap: var(--sp-2); padding: var(--sp-4); max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-md); }
 /* Every segmented control is 36px tall. The 4px of track around a button counts as part of
    it (::after), so each one is still 44px to tap. */
@@ -863,9 +832,8 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; marg
 .card-list > .field { padding: 0 var(--sp-16) var(--sp-16); }
 #nutritionCalcFields { padding: var(--sp-16) var(--sp-16) var(--sp-16); border-top: 1px solid var(--gridline); }
 
-
 /* Chip picker
-      A row of tap targets for a few fixed choices (a 1-5 rating, or which macros Manage > Food
+   A row of tap targets for a few fixed choices (a 1-5 rating, or which macros Manage > Food
    tracks), used instead of a number input or a row of switches. Chips are full touch-target
    size, not a compact segmented control. */
 .chip-picker { display: flex; gap: var(--sp-8); flex-wrap: wrap; }
@@ -1063,8 +1031,6 @@ body.has-active .tab-log-badge .icon { width: 20px; height: 20px; }
 /* Spacing below the title row comes from the parent's gap; no margin here. */
 .modal-title-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-8); }
 .modal-title-row h2 { font-size: var(--fs-lg); }
-/* A sheet taller than most of the screen goes full screen: square top, no shadow, its
-   title pinned with a hairline under it while the content scrolls. */
 /* Dragged up, a sheet takes the whole screen and otherwise looks the same: square top, room
    for the status bar, grabber and title where they always are. */
 .modal-sheet.is-full { height: 100dvh; max-height: 100dvh; border-radius: 0; transition: transform 0.2s ease, height 0.2s ease; padding-top: calc(var(--sp-24) + var(--sp-8) + env(safe-area-inset-top)); }
@@ -1150,8 +1116,6 @@ body.has-active .tab-log-badge .icon { width: 20px; height: 20px; }
 .f-chips.wrap { flex-wrap: wrap; overflow: visible; }
 .f-scroll { position: relative; margin: 0 calc(var(--gutter) * -1); --fade: var(--surface-1); }
 .f-scroll .f-chips { padding: 0 var(--gutter); }
-.f-scroll.incard { margin: 0 calc(var(--card-pad) * -1); }
-.f-scroll.incard .f-chips { padding: 0 var(--card-pad); }
 .f-scroll.pg { --fade: var(--page); }
 .f-scroll::before, .f-scroll::after {
   content: ''; position: absolute; top: 0; bottom: 0; z-index: 1; pointer-events: none; transition: opacity .15s;
@@ -1166,7 +1130,6 @@ body.has-active .tab-log-badge .icon { width: 20px; height: 20px; }
   color: var(--text-secondary); box-shadow: 0 1px 3px rgba(0,0,0,.12); cursor: pointer;
 }
 .f-more .icon { width: 16px; height: 16px; }
-.f-scroll.incard .f-more { right: 12px; }
 .f-scroll.at-end::after { opacity: 0; }
 .f-scroll.at-end .f-more { display: none; }
 
@@ -1209,9 +1172,6 @@ body.has-active .tab-log-badge .icon { width: 20px; height: 20px; }
 /* Pickers (Log -> Food / Workout): controls sit straight on the page and the
    results are the only card, instead of a card wrapped around cards. */
 .form-card.is-bare { background: none; border: 0; padding: 0; gap: var(--stack-gap); }
-.form-card.is-bare > .f-scroll.incard { margin: 0 calc(var(--gutter) * -1); --fade: var(--page); }
-.form-card.is-bare > .f-scroll.incard .f-chips { padding: 0 var(--gutter); }
-.form-card.is-bare > .f-scroll.incard .f-more { right: var(--sp-12); }
 .form-card.is-bare > .showall { margin: 0; width: 100%; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-1); }
 .entry-list > .saved-food-qty-card {
   border: 0; border-top: 1px solid var(--gridline); border-radius: 0; background: var(--surface-2);
@@ -1261,8 +1221,6 @@ button.row-switch { width: 100%; border: 0; background: none; font: inherit; col
 .cat-check svg { width: 16px; height: 16px; }
 .cat-check.is-on { background: var(--accent-fill); border-color: var(--accent-fill); }
 .cat-check.is-disabled.is-on { background: var(--muted); border-color: var(--muted); }
-
-.cat-variants .field-hint { flex: 1 0 100%; margin: var(--sp-2) 0 0; }
 .chip-option.is-added { opacity: .65; cursor: default; }
 .cat-tier {
   font-size: var(--fs-xs); font-weight: 700; letter-spacing: .05em; text-transform: uppercase;
@@ -1310,23 +1268,10 @@ button.row-switch { width: 100%; border: 0; background: none; font: inherit; col
 .mini-tile b { font-size: var(--fs-input); font-variant-numeric: tabular-nums; }
 .mini-tile span { font-size: var(--fs-xs); color: var(--text-secondary); }
 .mini-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-12); margin-top: var(--sp-12); }
-.home-mini { padding: var(--sp-16); display: flex; flex-direction: column; gap: var(--sp-8); min-width: 0; cursor: pointer; }
-.home-mini .btn { margin-top: auto; }
-.mini-head { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-6); min-height: 28px; }
-.mini-label { font-size: var(--fs-md); font-weight: 700; color: var(--text-primary); }
-.mini-date { display: block; margin-top: var(--sp-2); font-size: var(--fs-xs); font-weight: 500; color: var(--text-secondary); }
-.mini-value { font-size: var(--fs-xl); font-weight: 800; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.mini-value .muted-text { font-size: var(--fs-xs); font-weight: 500; }
 .spark { width: 100%; height: 34px; }
-.mini-delta { font-size: var(--fs-xs); color: var(--text-secondary); }
-.mini-delta.is-good { color: var(--good); }
-.mini-delta.is-bad { color: var(--warning-ink); }
 #progressCharts { display: flex; flex-direction: column; gap: var(--sp-12); }
-.mini-head .icon-btn-sm { width: 32px; height: 32px; }
 #home-log-icon, .btn svg.icon { flex: none; }
 #homeLogSetBtn, #homeAddFoodBtn { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-6); }
-.home-mini [data-cup-id] { display: flex; flex-direction: column; align-items: center; gap: 0; line-height: 1.25; padding-block: var(--sp-6); height: auto; }
-.home-mini [data-cup-id] .muted-text { font-size: var(--fs-xs); font-weight: 500; }
 
 /* Servings stepper */
 .stepper { display: inline-flex; align-items: center; gap: 0; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); overflow: hidden; align-self: flex-start; }
@@ -1359,20 +1304,10 @@ button.row-switch { width: 100%; border: 0; background: none; font: inherit; col
 .split-foot { flex: none; margin: 0 calc(var(--gutter) * -1); padding: var(--sp-12) var(--gutter) calc(var(--sp-12) + env(safe-area-inset-bottom)); background: var(--surface-1); border-top: 1px solid var(--gridline); }
 .cat-list { display: flex; flex-direction: column; }
 .cat-list > * + * { margin-top: var(--sp-8); }
-.cat-list > .cat-variants { margin-top: 0; }
 .cat-list .cat-row { padding: var(--sp-12) var(--sp-16); }
 .cat-row[aria-expanded="true"] { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
-.cat-variants {
-  display: flex; flex-wrap: wrap; gap: var(--sp-8); padding: var(--sp-12) var(--sp-16) var(--sp-16);
-  background: var(--surface-2); border: 1px solid var(--border); border-top: 0;
-  border-radius: 0 0 var(--radius-md) var(--radius-md);
-}
-.cat-variants .chip-option { min-width: 0; }
-.cat-pack-note { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-8); flex-wrap: wrap; font-size: var(--fs-sm); }
-.cat-pack-note .muted-text { flex: 1 1 180px; }
 .cat-row .entry-row-title { overflow-wrap: anywhere; }
 .cat-row .entry-row-sub { white-space: normal; }
-.chip-lead { flex: none; align-self: center; font-size: var(--fs-xs); font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); padding-right: var(--sp-2); }
 
 /* Log > Food (matches the Food boards) */
 .saved-food-log-row .entry-row-sub { white-space: normal; }
@@ -1510,10 +1445,6 @@ button.row-switch { width: 100%; border: 0; background: none; font: inherit; col
 .lg-tx { font-size: var(--fs-sm); color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .lg-r2 > .lg-tx:first-child { flex: 1 1 auto; }
 .lg-r2 .link-btn { flex: none; font-size: var(--fs-sm); }
-.lg-dots { display: flex; gap: var(--sp-6); flex: 1 1 0; }
-.lg-dots i { width: 12px; height: 12px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); }
-.lg-dots i.on { background: var(--accent); border-color: var(--accent); }
-.lg-dots i.is-today { box-shadow: 0 0 0 2px var(--surface-1), 0 0 0 4px var(--accent); }
 .log-glance .meter-fill.is-over { background: var(--warning); }
 
 /* Body quick entry: the value between - and + buttons, date and note folded away. */
@@ -1526,14 +1457,10 @@ button.row-switch { width: 100%; border: 0; background: none; font: inherit; col
 .meas-unit { flex: none; font-size: var(--fs-sm); font-weight: 600; color: var(--muted); }
 .meas-meta { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-12); }
 
-/* Streaks card on Progress: one row per area, a strip of the last 14 days or 8 weeks. */
-
 /* Progress charts
    Cards per area (app.js renderProgressCharts) and the Details sheets. SVG text sizes are real
    px because the viewBox matches the card width (Charts.setWidth). */
 .charts-overview { display: flex; flex-direction: column; gap: var(--stack-gap); }
-.chart-range { width: 100%; }
-.modal-sheet .chart-range { margin-bottom: var(--sp-12); }
 .chart-sheet { display: flex; flex-direction: column; gap: var(--stack-gap); }
 .chart-sheet > .f-scroll { --fade: var(--surface-1); }
 
@@ -1666,7 +1593,7 @@ button.row-switch { width: 100%; border: 0; background: none; font: inherit; col
 .rec-value { flex: none; font-weight: 800; font-variant-numeric: tabular-nums; }
 .rec-value .muted-text { display: inline; font-size: var(--fs-sm); font-weight: 400; }
 
-/* Plate calculator (openPlateCalculator in app.js)
+/* Plate calculator (js/plate-calculator.js)
    A barbell set's weight field and its plates button read as one control. The calculator is
    a <dialog> styled like the bottom sheets. */
 .weight-plates { display: flex; min-width: 0; }
@@ -1784,14 +1711,12 @@ button.row-switch { width: 100%; border: 0; background: none; font: inherit; col
 .setting-row.is-sub .muted-text, .settings-caption { display: block; font-size: var(--fs-sm); font-weight: 400; }
 .settings-link { background: none; border: 0; font: inherit; color: inherit; text-align: left; padding: 0; cursor: pointer; }
 .settings-caption { color: var(--accent); font-weight: 600; }
-.lift-setting, .lift-pref-row, .compact-fold > summary {
+.lift-setting, .compact-fold > summary {
   display: flex; align-items: center; gap: var(--sp-8); font-size: var(--fs-md); font-weight: 600;
 }
 .lift-setting { justify-content: space-between; min-height: 44px; }
 .lift-setting select { width: auto; flex: none; }
-.lift-pref-row { display: grid; grid-template-columns: 1fr 1.1fr 1.1fr; }
-.lift-pref-row > * { min-width: 0; }
-.lift-pref-row input, .lift-pref-row select, .lift-setting select { padding-inline: var(--sp-8); }
+.lift-setting select { padding-inline: var(--sp-8); }
 .lift-settings .btn-primary { flex: 1; }
 .lift-settings .field-hint, .lift-report .field-hint, .edit-preview .field-hint { font-size: var(--fs-sm); line-height: 1.45; }
 .lift-report, .edit-preview { display: grid; gap: var(--sp-12); }
@@ -1927,7 +1852,6 @@ button.row-switch { width: 100%; border: 0; background: none; font: inherit; col
 
 /* Food values in a food's editor, two to a row. */
 .field-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-12); }
-.cat-more { margin: 0; padding: var(--sp-12) var(--sp-16); font-size: var(--fs-sm); }
 .mm .mm-m.l0, .sw.mm-l0 { fill: color-mix(in srgb, var(--text-primary) 19%, var(--surface-1)); background: color-mix(in srgb, var(--text-primary) 19%, var(--surface-1)); }
 .mm .mm-m.l1, .sw.mm-l1 { fill: color-mix(in srgb, var(--accent) 34%, var(--surface-2)); background: color-mix(in srgb, var(--accent) 34%, var(--surface-2)); }
 .mm .mm-m.l2, .sw.mm-l2 { fill: color-mix(in srgb, var(--accent) 66%, var(--surface-2)); background: color-mix(in srgb, var(--accent) 66%, var(--surface-2)); }
@@ -2008,7 +1932,6 @@ button.row-switch { width: 100%; border: 0; background: none; font: inherit; col
 #view-history .calendar-legend { margin-bottom: var(--sp-6); }
 #view-history .entry-row { padding-block: var(--sp-8); min-height: 54px; }
 #view-history .domain-tab, #view-manage .domain-tab, #view-progress .domain-tab { padding-block: var(--sp-6); }
-
 
 /* "Your streak" sheet: the week strip, one card per area with its own 7 days, and a note for the picked day. */
 #modalSheet:has(#streakDetails) { gap: var(--sp-8); padding: var(--sp-14) var(--sp-14) calc(var(--sp-14) + env(safe-area-inset-bottom)); }
@@ -2170,7 +2093,6 @@ button.row-switch { width: 100%; border: 0; background: none; font: inherit; col
 #view-settings, .pref-page { gap: var(--sp-12); }
 .pref-page { display: flex; flex-direction: column; }
 .pref-page h2, .pref-page h3 { font-size: var(--fs-lg); margin: var(--sp-4) 0 0; }
-.pref-return { align-self: flex-start; min-height: 38px; }
 .pref-link, .order-row { display: flex; align-items: center; text-align: left; gap: var(--sp-10); min-height: 58px; padding: var(--sp-8) var(--sp-14); width: 100%; border: 0; background: transparent; color: var(--text-primary); font: inherit; font-size: var(--fs-base); font-weight: 600; }
 button.pref-link, .drag-home { cursor: pointer; }
 .pref-link:not(:first-child), .order-row + .order-row { border-top: 1px solid var(--gridline); }
@@ -2230,7 +2152,7 @@ button.pref-link, .drag-home { cursor: pointer; }
 .glance-grid > div:not([hidden]) { display: contents; }
 .glance-grid .snap-tile { flex: 1 1 calc(50% - 6px); display: flex; flex-direction: column; min-width: 0; margin: 0; padding: 0; }
 .snap-main { display: flex; flex: 1; flex-direction: column; text-align: left; align-items: stretch; gap: var(--sp-2); color: inherit; background: none; border: 0; padding: var(--sp-12); width: 100%; font: inherit; cursor: pointer; }
-.snap-title, .snap-actions, .water-row, .weight-actions { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-6); }
+.snap-title, .snap-actions, .water-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-6); }
 .snap-title { font-size: var(--fs-md); font-weight: 550; margin-bottom: var(--sp-4); }
 .snap-title span:nth-child(2) { flex: 1; }
 .snap-title .item-icon { width: 25px; height: 25px; color: var(--accent-strong); background: var(--accent-soft); }
@@ -2249,8 +2171,6 @@ button.pref-link, .drag-home { cursor: pointer; }
 #waterToday .meter, #waterToday .quick-chips:not(:empty) { margin-top: var(--sp-12); }
 #nutritionToday .section-head, #waterToday .section-head { margin-top: 0; margin-bottom: var(--sp-8); }
 .weight-summary { padding: 0 var(--sp-14) var(--sp-12); }
-.weight-actions { flex-wrap: nowrap; margin: var(--sp-6) 0 var(--sp-10); }
-.weight-actions .btn { flex: 1; }
 .weight-summary .kpi b { font-size: var(--fs-lg); }
 .weight-summary .compact-fold { margin-top: var(--sp-12); }
 .snap-value small { font-size: var(--fs-sm); font-weight: 400; color: var(--text-secondary); letter-spacing: 0; }
@@ -2334,7 +2254,6 @@ b.is-out { color: var(--critical); }
 .body-group:has([data-body-group="weight"]) [data-chart-card="bmi"] .cc-name { display: flex; }
 .body-group [data-chart-card="bmi"] { border-top: 1px solid var(--gridline); border-radius: 0; padding-top: var(--sp-14); }
 [data-chart-card="bmi"] .chart-band { fill: var(--good); opacity: .12; }
-.bmi-band-key::before { content: ''; width: 11px; height: 11px; background: var(--good); opacity: .6; border-radius: 3px; }
 .tape-row { display: grid; grid-template-columns: minmax(0, 1fr) 64px 56px 52px; align-items: center; text-align: right; gap: var(--sp-4); min-height: 46px; font: inherit; font-size: var(--fs-md); color: var(--text-primary); font-variant-numeric: tabular-nums; background: none; border: 0; border-top: 1px solid var(--gridline); padding: var(--sp-8) var(--sp-14); width: 100%; cursor: pointer; }
 .tape-row span { min-width: 0; overflow-wrap: anywhere; }
 .tape-row span:first-child { text-align: left; font-weight: 550; }
@@ -2415,17 +2334,6 @@ b.is-out { color: var(--critical); }
 .tape-spark polyline { fill: none; stroke: var(--accent); stroke-width: 1.5; }
 .tape-spark circle { fill: var(--accent); }
 .tape-row .tape-change { color: var(--text-primary); font-weight: 600; }
-.lab-select .btn { flex: none; min-height: 44px; }
-.lab-flagged { padding: var(--sp-4) var(--sp-14) var(--sp-8); }
-.lab-flagged h3 { font-size: var(--fs-md); color: var(--warning-ink); margin: var(--sp-8) 0 var(--sp-2); }
-.lab-flagged .lab-marker > summary { padding-inline: 0; }
-.lab-rbar { position: relative; display: block; height: 6px; margin-top: var(--sp-6); border-radius: 3px; background: var(--surface-2); }
-.lab-rbar-ok { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: color-mix(in srgb, var(--good) 35%, var(--surface-2)); }
-.lab-rbar-dot { position: absolute; top: 50%; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); border: 2px solid var(--surface-1); transform: translate(-50%, -50%); }
-.lab-rbar-dot.is-out { background: var(--warning-ink); }
-.lab-rbar-labels { position: relative; display: block; height: 14px; margin-top: var(--sp-2); font-size: var(--fs-2xs); color: var(--muted); }
-.lab-rbar-labels span { position: absolute; transform: translateX(-50%); }
-.lab-marker > summary > span:first-child small { display: block; font-size: var(--fs-xs); color: var(--text-secondary); line-height: 1.4; margin-top: var(--sp-2); }
 .log-body-pick { display: grid; gap: var(--sp-8); }
 
 .log-body-pick .pref-link[aria-checked="true"] { background: var(--accent-soft); }
@@ -2457,9 +2365,8 @@ b.is-out { color: var(--critical); }
 /* Four-way choices in setup (goal tiers) and "Experienced" fit a 320 px screen. */
 @media (max-width: 359px) { .setup-view .segmented-fill button { flex: 1 1 auto; font-size: var(--fs-sm); padding-left: var(--sp-4); padding-right: var(--sp-4); } }
 
-/* Log > Workout: the whole exercise list under the user's own. */
-/* Section heads in the exercise list read like Manage's groups: a bold name and its count, in
-   line with the rows' text. */
+/* Log > Workout: the whole exercise list under the user's own. Its section heads read like
+   Manage's groups: a bold name and its count, in line with the rows' text. */
 #logExList .cat-tier {
   display: flex; align-items: baseline; gap: var(--sp-8); padding: var(--sp-14) var(--sp-16) var(--sp-8);
   font-size: var(--fs-base); font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--text-primary);
@@ -2515,9 +2422,6 @@ b.is-out { color: var(--critical); }
 .gs-step .daily-cb { pointer-events: none; }
 .gs-step .icon { width: 18px; height: 18px; color: var(--text-secondary); }
 .gs-step.is-done { color: var(--text-secondary); cursor: default; }
-.setup-fill { display: flex; flex-direction: column; gap: var(--sp-8); }
-.setup-fill-row { display: flex; flex-wrap: wrap; gap: var(--sp-8); }
-.setup-fill-row .input-unit { flex: 1 1 30%; min-width: 0; }
 .start-weight { display: flex; flex-direction: column; gap: var(--sp-6); margin-top: var(--sp-10); padding-top: var(--sp-10); border-top: 1px solid var(--gridline); }
 .food-key { margin: 0; padding: var(--sp-8) var(--sp-16); border-bottom: 1px solid var(--gridline); }
 .routine-empty { margin: var(--sp-8) 0 var(--sp-4); color: var(--text-secondary); }
@@ -2665,6 +2569,7 @@ b.is-out { color: var(--critical); }
    sheet. Gold only ever means earned; the next step is an ink outline. */
 .topbar-actions { display: flex; align-items: center; gap: var(--sp-4); }
 .ms-entry { position: relative; color: var(--award-ink); }
+.ms-entry [data-icon] { display: contents; }
 .ms-new { position: absolute; top: 8px; right: 8px; width: 9px; height: 9px; border-radius: 50%; background: var(--award); box-shadow: 0 0 0 2px var(--page); }
 .toast.is-award .toast-icon { background: var(--award); color: var(--on-award); }
 
@@ -2684,10 +2589,6 @@ b.is-out { color: var(--critical); }
 .ms-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--gridline); }
 .ms-dots i.e { background: var(--award); }
 .ms-dots i.n { background: transparent; box-shadow: inset 0 0 0 1.5px var(--text-primary); }
-.ms-ring .trk { fill: none; stroke: var(--gridline); stroke-width: 7; }
-.ms-ring .arc { fill: none; stroke: var(--award); stroke-width: 7; stroke-linecap: round; }
-.ms-ring text { fill: var(--text-primary); font-size: 15px; font-weight: 800; text-anchor: middle; dominant-baseline: central; }
-.meter.is-gold .meter-fill { background: var(--award); }
 
 .ms-summary { display: flex; align-items: center; gap: var(--sp-16); padding: var(--sp-16) var(--card-pad); }
 .ms-summary .grow { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -2701,17 +2602,6 @@ b.is-out { color: var(--critical); }
 .ms-shelf { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-12) var(--sp-6); padding: var(--sp-14) var(--sp-8) var(--sp-10); background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-lg); }
 .ms-shelf .cell { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; padding: 0 2px var(--sp-8); text-align: center; border: 0; border-bottom: 4px solid var(--surface-2); background: none; color: inherit; font: inherit; cursor: pointer; }
 .ms-tag { position: absolute; top: -4px; left: 50%; transform: translateX(-130%); padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 800; background: var(--award-soft); color: var(--award-ink); box-shadow: inset 0 0 0 1px var(--award-line); }
-.ms-area { display: flex; align-items: center; gap: var(--sp-12); width: 100%; text-align: left; }
-.ms-area .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.ms-area .top, .ms-line { display: flex; justify-content: space-between; gap: var(--sp-8); font-size: var(--fs-md); }
-.ms-area .top b, .ms-line b { font-weight: 700; }
-.ms-area .top span, .ms-line span { color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.ms-area small { font-size: var(--fs-xs); color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ms-area .meter, .ms-group-head .meter, .ms-next .meter { margin: 0; }
-.ms-lede { margin: -6px 0 var(--sp-4); font-size: var(--fs-sm); color: var(--text-secondary); }
-.ms-group { display: flex; flex-direction: column; gap: var(--sp-8); }
-.ms-group-head { display: flex; align-items: center; gap: var(--sp-10); }
-.ms-group-head .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 
 .ms-hero { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; padding: var(--sp-8) 0 var(--sp-4); }
 .ms-hero h2, .ms-hero h3 { margin: var(--sp-4) 0 0; font-size: 22px; line-height: 1.2; text-wrap: balance; }
@@ -2721,21 +2611,6 @@ b.is-out { color: var(--critical); }
 .ms-hero .ms-dots i { width: 9px; height: 9px; }
 .ms-kicker { margin-top: var(--sp-4); font-size: var(--fs-xs); font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--text-secondary); }
 .ms-kicker.is-gold { color: var(--award-ink); }
-.ms-road { display: flex; flex-direction: column; padding: var(--sp-4) var(--card-pad); }
-.ms-stop { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: var(--sp-12); width: 100%; padding: var(--sp-10) 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
-button.ms-stop { cursor: pointer; }
-.ms-stop::before { content: ''; position: absolute; left: 13px; top: 0; bottom: 0; width: 2px; background: var(--gridline); }
-.ms-stop:first-child::before { top: 50%; }
-.ms-stop:last-child::before { bottom: 50%; }
-.ms-stop.is-earned::before { background: var(--award-line); }
-.ms-node { position: relative; z-index: 1; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; align-self: center; background: var(--surface-2); color: var(--muted); box-shadow: 0 0 0 4px var(--surface-1); }
-.ms-node .icon { width: 16px; height: 16px; }
-.ms-stop.is-earned .ms-node { background: var(--award); color: var(--on-award); }
-.ms-stop.is-next .ms-node { background: var(--surface-1); color: var(--text-primary); box-shadow: 0 0 0 4px var(--surface-1), inset 0 0 0 2px var(--text-primary); }
-.ms-stop b { display: block; font-size: var(--fs-md); }
-.ms-stop small { display: block; font-size: var(--fs-sm); color: var(--text-secondary); }
-.ms-stop.is-later b { color: var(--text-secondary); font-weight: 600; }
-.ms-stop .meter { margin-top: 6px; }
 .ms-rule { padding: var(--sp-12) var(--card-pad); }
 .ms-rule h3 { margin: 0 0 4px; font-size: var(--fs-xs); font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--text-secondary); }
 .ms-rule p { margin: 0; font-size: var(--fs-base); line-height: 1.45; }
@@ -2752,7 +2627,33 @@ button.ms-stop { cursor: pointer; }
 
 .ms-moment { display: flex; flex-direction: column; gap: var(--sp-12); padding-bottom: var(--sp-8); }
 .ms-saved { margin: 0; font-size: var(--fs-sm); color: var(--text-secondary); text-align: center; }
-.ms-also { display: flex; align-items: center; gap: var(--sp-12); }
 .ms-next { display: flex; flex-direction: column; gap: var(--sp-6); padding: var(--sp-12) var(--card-pad); }
-button.ms-area { font: inherit; color: inherit; }
-.ms-moment .btn-row .btn { flex: 1; }
+
+/* The page: one card per exercise that opens to its medals, path by path. */
+.ms-line { display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-8); font-size: var(--fs-md); }
+.ms-line b { font-weight: 700; }
+.ms-line span { color: var(--text-secondary); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ms-next .meter, .ms-path .meter { margin: 0; }
+.ms-summary > .ms-medal { margin-top: -6px; }
+.ms-cards { display: flex; flex-direction: column; gap: var(--sp-8); }
+.ms-card { padding: 0; overflow: hidden; }
+.ms-card > summary { display: flex; align-items: center; gap: var(--sp-12); padding: var(--sp-12) var(--card-pad); cursor: pointer; list-style: none; }
+.ms-card > summary::-webkit-details-marker { display: none; }
+.ms-card > summary .grow { flex: 1; min-width: 0; font-size: var(--fs-md); font-weight: 700; }
+.ms-card > summary > .icon:last-child { width: 18px; height: 18px; color: var(--text-secondary); transition: transform .15s; }
+.ms-card[open] > summary > .icon:last-child { transform: rotate(90deg); }
+.ms-count { font-size: var(--fs-sm); color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ms-path { display: flex; flex-direction: column; gap: var(--sp-8); padding: var(--sp-12) var(--card-pad); border-top: 1px solid var(--gridline); }
+.ms-row-medals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-8) var(--sp-4); }
+.ms-step { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; padding: var(--sp-4) 2px; border: 0; border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; text-align: center; cursor: pointer; }
+.ms-step small { font-size: 11px; line-height: 1.25; color: var(--text-secondary); overflow-wrap: anywhere; }
+.ms-step.is-here { background: var(--surface-2); }
+.ms-ladder { padding: var(--sp-10) var(--sp-8); }
+.ms-pin { display: flex; align-items: center; gap: var(--sp-12); width: 100%; text-align: left; font: inherit; color: inherit; }
+.ms-pin .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ms-pin b { font-size: var(--fs-md); }
+.ms-pin small { font-size: var(--fs-sm); color: var(--text-secondary); }
+.ms-pin .meter { margin: 4px 0 0; }
+/* The celebration keeps its buttons in reach at the foot of the sheet. */
+.ms-foot { position: sticky; bottom: 0; display: flex; gap: var(--sp-8); padding: var(--sp-12) 0 calc(var(--sp-4) + env(safe-area-inset-bottom)); background: var(--surface-1); }
+.ms-foot .btn { flex: 1; }
