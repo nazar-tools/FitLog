@@ -3,7 +3,7 @@
 // online users get new files anyway; the bump gives the new worker a fresh cache and drops
 // the old one, which is what makes the "new version is ready" prompt appear.
 const CACHE_PREFIX = 'fitlog-';
-const CACHE_VERSION = 'fitlog-v135';
+const CACHE_VERSION = 'fitlog-v137';
 const APP_SHELL = [
   './',
   './index.html',
@@ -14,6 +14,10 @@ const APP_SHELL = [
   './js/milestones.js',
   './js/milestone-views.js',
   './js/app.js',
+  './js/plate-calculator.js',
+  './js/setup.js',
+  './js/milestone-watch.js',
+  './js/backup-screens.js',
   './js/exercise-art.js',
   './js/exercise-art-more.js',
   './js/technique.js',
