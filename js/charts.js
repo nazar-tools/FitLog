@@ -219,7 +219,7 @@ const Charts = (() => {
     hi = Math.ceil(hi / step) * step;
     const y = (v) => padT + ih - ((v - lo) / (hi - lo)) * ih;
     let out = '';
-    if (opts.band && opts.band.hi>lo && opts.band.lo<hi) {
+    if (opts.band && opts.band.hi > lo && opts.band.lo < hi) {
       const bt = y(Math.min(hi, opts.band.hi));
       const bb = y(Math.max(lo, opts.band.lo));
       out += `<rect class="chart-band" x="${padL}" y="${r1(bt)}" width="${iw}" height="${r1(bb - bt)}"></rect>`;
@@ -290,7 +290,7 @@ const Charts = (() => {
           labels.push([mx, d.toLocaleDateString(undefined, { month: 'short' }), 'middle']);
       }
     }
-    if(!positions)labels.push([todayX, 'Today', 'end']);
+    if (!positions) labels.push([todayX, 'Today', 'end']);
     labels.forEach(([lx, text, anchor]) => { out += `<text class="ct" x="${r1(lx)}" y="${H - 4}" text-anchor="${anchor}">${esc(text)}</text>`; });
     const dates = [...new Set([...dots, ...avg].map((p) => p.date))].sort();
     const tips = opts.tipRows
@@ -411,7 +411,6 @@ const Charts = (() => {
     const defs = striped.size ? `<defs><pattern id="${stripeId}" patternUnits="userSpaceOnUse" width="5" height="5" patternTransform="rotate(45)"><rect class="mm-stripe-bg" width="5" height="5"></rect><rect class="mm-stripe" width="2" height="5"></rect></pattern></defs>` : '';
     return `<svg viewBox="0 0 410 398" class="chart-svg mm" role="img" aria-label="${esc(label)}">${defs}${figure(BODY_FRONT, 0, 'Front')}${figure(BODY_BACK, 210, 'Back')}</svg>`;
   }
-
 
   /* Horizontal bars, one row per category: the value as the bar, a tick for the previous
      period, and an optional dashed reference line with a label at the top. Each row's value sits

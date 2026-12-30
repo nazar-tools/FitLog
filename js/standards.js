@@ -367,7 +367,6 @@
       caveat: 'The 14-day rhythm is the app\'s own. A backup file is the only copy outside this device.' },
   ];
 
-
   const S = {
     version: '2.2.0',
     reviewed: '2026-12-20',

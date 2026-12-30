@@ -161,7 +161,7 @@
       if (!Array.isArray(parsed.pendingLifts)) return 'Invalid pending lift list.';
       const seen = new Set();
       const logged = new Map(parsed.entries.map((e) => [e.id, e]));
-      const draftNumber = v => v == null || v === '' ||
+      const draftNumber = (v) => v == null || v === '' ||
         (typeof v === 'string' && Number.isFinite(Number(v)));
       for (const p of parsed.pendingLifts) {
         if (!isObj(p) || badId(p.exerciseId) || badId(p.entryId) || seen.has(p.exerciseId) ||
@@ -265,6 +265,16 @@
       if (Object.hasOwn(ms, 'milestoneAfterSave') && !['sheet', 'note', 'off'].includes(ms.milestoneAfterSave)) return 'Check your milestone settings.';
       if (ms.milestonesSeen != null && (!Array.isArray(ms.milestonesSeen) || ms.milestonesSeen.length > 20000 || ms.milestonesSeen.some((k) => typeof k !== 'string' || k.length > 200))) {
         return 'Check your milestone settings.';
+      }
+      if (Object.hasOwn(ms, 'milestoneRules') && !Number.isInteger(ms.milestoneRules)) return 'Check your milestone settings.';
+      if (ms.milestonePins != null && (!Array.isArray(ms.milestonePins) || ms.milestonePins.length > 20 || ms.milestonePins.some((k) => typeof k !== 'string' || k.length > 200))) {
+        return 'Check your milestone settings.';
+      }
+      if (ms.milestoneGoals != null) {
+        if (!isObj(ms.milestoneGoals) || Object.keys(ms.milestoneGoals).length > 2000) return 'Check your milestone settings.';
+        for (const list of Object.values(ms.milestoneGoals)) {
+          if (!Array.isArray(list) || list.some((g) => !isObj(g) || !(typeof g.v === 'number' && Number.isFinite(g.v)) || !validDate(g.date, todayIso))) return 'Check your milestone settings.';
+        }
       }
       if (ms.backupDays != null && (!Array.isArray(ms.backupDays) || ms.backupDays.length > 2000 || ms.backupDays.some((d) => !validDate(d, todayIso)))) return 'Check your backup history.';
       if (parsed.settings.macroGoals != null) {
