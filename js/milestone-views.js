@@ -1,7 +1,7 @@
 /* Milestones on screen: the page behind the top bar medal, one medal's page, the Milestones
    fold on an exercise page, and the sheets or quick note that say something new was earned.
    Colour only ever means earned: next and not-yet medals are outlines. */
-window.FitMilestoneViews = function ({ results, esc, open, sheet, icon, exIcon, openExercise, openEntry, seen, markSeen, pins, togglePin, notify, rarity, more, art, icons }) {
+window.FitMilestoneViews = function ({ results, esc, open, sheet, icon, exIcon, openExercise, openEntry, seen, markSeen, markShown, onClose, pins, togglePin, notify, rarity, more, art, icons }) {
   const M = window.FitMilestones;
   const SECTION = Object.fromEntries(M.SECTIONS.map((c) => [c.id, c]));
   const openCards = new Set();
@@ -30,7 +30,7 @@ window.FitMilestoneViews = function ({ results, esc, open, sheet, icon, exIcon, 
   const stepOf = (r, s) => `step:${r.status.indexOf(s)}:${r.path.key}`;
   const order = (x) => x.r.path.rank * 10 + x.r.status.indexOf(x.s);
   // A medal's name, with the exercise when the name doesn't already say it.
-  const named = (r, s) => (r.path.ex && !s.step.title.toLowerCase().includes(r.path.group.split(/[ ,]/)[0].toLowerCase()) ? `${s.step.title} · ${r.path.group}` : s.step.title);
+  const named = (r, s) => (r.path.rankPath ? `${s.step.title} rank · ${r.path.group}` : r.path.ex && !s.step.title.toLowerCase().includes(r.path.group.split(/[ ,]/)[0].toLowerCase()) ? `${s.step.title} · ${r.path.group}` : s.step.title);
   const head = (heading, back, backLabel) => `${back ? `<button type="button" class="modal-back-link" data-ms="${esc(back)}">${icons.back}${esc(backLabel)}</button>` : ''}
     <div class="modal-title-row"><h2>${heading}</h2><button type="button" class="modal-close" data-action="close-modal" aria-label="Close">${icons.close}</button></div>`;
 
@@ -189,10 +189,24 @@ window.FitMilestoneViews = function ({ results, esc, open, sheet, icon, exIcon, 
     };
   }
 
-  // A workout that earned something: one sheet per medal, smallest first, the biggest last.
+  // A rank reached twice over (Novice and Intermediate from the same workout or a backlog)
+  // shows only the highest; the lower ones count as seen with it.
+  function collapse(list) {
+    const best = new Map();
+    list.filter((x) => x.r.path.rankPath).forEach((x) => {
+      const b = best.get(x.r.path.key);
+      if (!b || x.s.step.v > b.s.step.v) best.set(x.r.path.key, x);
+    });
+    return list.filter((x) => !x.r.path.rankPath || best.get(x.r.path.key) === x)
+      .map((x) => ({ ...x, keys: x.r.path.rankPath ? list.filter((y) => y.r.path.key === x.r.path.key).map((y) => y.s.key) : [x.s.key] }));
+  }
+
+  // One sheet per medal, smallest first, the biggest last. A medal is marked seen when its
+  // sheet is closed or moved past, never just by opening.
   let queue = [];
   let savedLine = '';
   function celebrate(n) {
+    if (n > 0) markShown(queue[n - 1].keys);
     const x = queue[n];
     const r = x.r;
     const more = n < queue.length - 1;
@@ -205,17 +219,24 @@ window.FitMilestoneViews = function ({ results, esc, open, sheet, icon, exIcon, 
       <div class="ms-foot"><button type="button" class="btn btn-secondary" data-ms="hub">All milestones</button>
         ${more ? `<button type="button" class="btn btn-primary" data-ms-next="${n + 1}">Next</button>` : '<button type="button" class="btn btn-primary" data-action="close-modal">Done</button>'}</div>
     </div>`);
+    onClose(() => markShown(x.keys));
     sheet().scrollTop = 0;
   }
   function moment(fresh, saved) {
-    queue = fresh.slice().sort((a, b) => order(a) - order(b));
+    queue = collapse(fresh).sort((a, b) => order(a) - order(b));
     savedLine = saved;
     celebrate(0);
   }
   function note(fresh, saved) {
-    const list = fresh.slice().sort((a, b) => order(b) - order(a));
+    const list = collapse(fresh).sort((a, b) => order(b) - order(a));
     const text = list.length === 1 ? `Milestone: ${named(list[0].r, list[0].s)}` : `${list.length} milestones: ${named(list[0].r, list[0].s)} and more`;
-    notify(saved ? `${saved} ${text}.` : text, { kind: 'award', label: 'See', run: () => (list.length === 1 ? show(stepOf(list[0].r, list[0].s)) : show('hub')) });
+    notify(saved ? `${saved} ${text}.` : text, {
+      kind: 'award', label: 'See',
+      run: () => {
+        markShown(list.flatMap((x) => x.keys));
+        show(list.length === 1 ? stepOf(list[0].r, list[0].s) : 'hub');
+      },
+    });
   }
 
   return { show, fold, moment, note };

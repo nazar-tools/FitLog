@@ -7,7 +7,7 @@
    same tables as Strength level on the exercise pages and follow its switch. */
 'use strict';
 
-const MILESTONE_RULES = 3;
+const MILESTONE_RULES = 4;
 const MILESTONE_LIFTS = { bench: 'bench', squat: 'squat', deadlift: 'deadlift', 'sumo-deadlift': 'deadlift', 'shoulder-press': 'ohp' };
 const WORKOUT_SECTIONS = ['strength', 'bodyweight', 'cardio'];
 const RANKED_MOVES = { pull: 'pull-ups', chin: 'chin-ups', push: 'push-ups', dip: 'dips' };
@@ -260,7 +260,9 @@ function keepReachedGoals(earned) {
 }
 
 // After a save: anything newly earned is announced once. While other lifts are still open
-// it waits for the last one. The first look after an update counts everything so far as seen.
+// it waits for the last one. A medal counts as seen once its sheet has been closed or moved
+// past, so on opening the app anything earned but never shown (after an update, a restore, or
+// a sheet the app was closed on) gets its sheet then.
 function watchMilestones() {
   if (!state || needsSetup || needsRecovery) return;
   if (!state.settings.milestones) { knownEarned = null; heldMilestones = []; paintMilestoneButton(); return; }
@@ -270,16 +272,26 @@ function watchMilestones() {
   if (!knownEarned) {
     knownEarned = earned;
     const first = state.settings.milestonesSeen == null;
-    if (first || state.settings.milestoneRules !== MILESTONE_RULES) {
-      state.settings.milestonesSeen = [...earned.keys()];
+    const updated = !first && state.settings.milestoneRules !== MILESTONE_RULES;
+    // Before v140 a first look counted every medal as seen without showing it, so those
+    // get their sheets once now.
+    const replay = updated && (state.settings.milestoneRules || 0) < 4;
+    if (first || updated) {
+      if (first || replay) state.settings.milestonesSeen = [];
       state.settings.milestoneRules = MILESTONE_RULES;
-      const text = first ? `Found ${plural(earned.size, 'milestone')} in your history.` : `Milestones now include ranks: ${plural(earned.size, 'medal')} earned so far.`;
-      if (save() && (earned.size || !first)) toast(text, { kind: 'award', label: 'See', run: () => msUI.show('hub') });
-      paintMilestoneButton(earned);
+      save();
     }
+    const seen = seenMilestones();
+    const waiting = [...earned].filter(([k]) => !seen.has(k)).map(([, x]) => x);
+    if (!waiting.length || state.settings.milestoneAfterSave === 'off') return;
+    const line = first || replay ? 'From your history.' : updated ? 'New with this update.' : 'Not shown yet.';
+    if (state.settings.milestoneAfterSave === 'sheet' && modalRoot().hidden) msUI.moment(waiting, line);
+    else msUI.note(waiting, line);
     return;
   }
-  const fresh = [...earned].filter(([k]) => !knownEarned.has(k)).map(([, x]) => x);
+  // A restored backup brings its own list of medals already seen; those never come back.
+  const seen = seenMilestones();
+  const fresh = [...earned].filter(([k]) => !knownEarned.has(k) && !seen.has(k)).map(([, x]) => x);
   knownEarned = earned;
   const after = state.settings.milestoneAfterSave;
   if (after === 'off') { heldMilestones = []; return; }
@@ -311,6 +323,13 @@ const msUI = window.FitMilestoneViews({
     state.settings.milestonesSeen = keys;
     if (save()) paintMilestoneButton();
   },
+  markShown: (keys) => {
+    const seen = seenMilestones();
+    if (keys.every((k) => seen.has(k))) return;
+    state.settings.milestonesSeen = [...new Set([...seen, ...keys])];
+    if (save()) paintMilestoneButton();
+  },
+  onClose: (fn) => { afterModalClose = fn; },
   pins: () => state.settings.milestonePins || [],
   togglePin: (key) => {
     const pins = state.settings.milestonePins || [];
