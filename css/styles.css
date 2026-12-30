@@ -23,6 +23,8 @@
   --award-soft:      #fbf0d9;
   --award-line:      #e8cf9c;
   --on-award:        #ffffff;
+  /* Rank levels, Beginner to Elite: text and bars beside a rank crest. */
+  --rank-1: #6b727a; --rank-2: #4f7a5f; --rank-3: #2570cc; --rank-4: #5a2fc4; --rank-5: #a76f0c;
 
   --accent:          #2570cc;   /* the app color: meter fill, links, active tab */
   --accent-fill:     #2570cc;   /* behind white text (buttons, selected day); 4.5:1 or better with --on-accent */
@@ -101,6 +103,7 @@
     --award-soft:      rgba(226,174,79,0.15);
     --award-line:      rgba(226,174,79,0.42);
     --on-award:        #1d1404;
+    --rank-1: #a3aab2; --rank-2: #8cc2a0; --rank-3: #6aa6f0; --rank-4: #a98af0; --rank-5: #f0c46e;
 
     --accent:          #3987e5;
     --accent-fill:     #2c72cc;
@@ -153,6 +156,7 @@
   --award-soft:      rgba(226,174,79,0.15);
   --award-line:      rgba(226,174,79,0.42);
   --on-award:        #1d1404;
+  --rank-1: #a3aab2; --rank-2: #8cc2a0; --rank-3: #6aa6f0; --rank-4: #a98af0; --rank-5: #f0c46e;
 
   --accent:          #3987e5;
   --accent-fill:     #2c72cc;
@@ -2573,18 +2577,62 @@ b.is-out { color: var(--critical); }
 .ms-new { position: absolute; top: 8px; right: 8px; width: 9px; height: 9px; border-radius: 50%; background: var(--award); box-shadow: 0 0 0 2px var(--page); }
 .toast.is-award .toast-icon { background: var(--award); color: var(--on-award); }
 
-.ms-medal { display: block; flex: none; overflow: visible; }
-.ms-medal .rib { fill: var(--award-ink); }
-.ms-medal .rib-back { fill: color-mix(in srgb, var(--award-ink) 78%, var(--award)); }
-.ms-medal .face { fill: var(--award); }
-.ms-medal .rim { fill: none; stroke: var(--on-award); stroke-width: 1.2; opacity: .45; }
-.ms-medal text { fill: var(--on-award); font-weight: 800; text-anchor: middle; dominant-baseline: central; font-variant-numeric: tabular-nums; }
-.ms-medal.is-n .rib, .ms-medal.is-l .rib { fill: var(--gridline); }
+.ms-medal, .ms-crest { display: block; flex: none; overflow: visible; }
+.ms-medal text { font-weight: 800; text-anchor: middle; dominant-baseline: central; font-variant-numeric: tabular-nums; }
+/* Earned: the metal's face, the area's ribbon. */
+.ms-medal.m-gold { --face: url(#ms-gold); --ink: #8a5a10; --on: #3d2604; --rim-line: rgba(255, 255, 255, .7); }
+.ms-medal.m-silver { --face: url(#ms-silver); --ink: #6f7b89; --on: #26303a; --rim-line: rgba(255, 255, 255, .95); }
+.ms-medal.m-bronze { --face: url(#ms-bronze); --ink: #6e4529; --on: #ffffff; --rim-line: rgba(255, 240, 228, .6); }
+.ms-medal.a-strength { --ribbon: var(--accent); }
+.ms-medal.a-bodyweight { --ribbon: var(--good); }
+.ms-medal.a-cardio { --ribbon: var(--streak); }
+.ms-medal.a-goals { --ribbon: var(--dot-body); }
+.ms-medal.a-consistency { --ribbon: var(--coach); }
+.ms-medal.is-e .rib { fill: var(--ribbon); }
+.ms-medal.is-e .rib-back { fill: color-mix(in srgb, var(--ribbon) 72%, black); }
+.ms-medal.is-e .face { fill: var(--face); stroke: color-mix(in srgb, var(--ink) 55%, transparent); stroke-width: .8; }
+.ms-medal.is-e .rim { fill: none; stroke: var(--rim-line); stroke-width: 1.4; }
+.ms-medal.is-e .rim.thin { stroke-width: 1; opacity: .7; }
+.ms-medal.is-e .dt { fill: var(--ink); opacity: .75; }
+.ms-medal.is-e text { fill: var(--on); }
+.ms-medal.m-bronze.is-e text { paint-order: stroke; stroke: rgba(70, 40, 20, .35); stroke-width: 1.2px; }
+.ms-medal .shine { fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; opacity: 0; }
+.ms-medal.is-e.m-gold .shine, .ms-medal.is-e.m-silver .shine { opacity: .85; }
+.ms-medal.is-e.m-bronze .shine { opacity: .45; }
+/* Next is an outline; not yet is dashed and grey. Neither has colour. */
+.ms-medal.is-n .rib, .ms-medal.is-l .rib, .ms-medal.is-n .dt, .ms-medal.is-l .dt { fill: var(--gridline); }
 .ms-medal.is-n .face { fill: var(--surface-1); stroke: var(--border-strong); stroke-width: 1.5; }
 .ms-medal.is-l .face { fill: var(--surface-2); stroke: var(--border-strong); stroke-width: 1.5; stroke-dasharray: 3 3; }
-.ms-medal.is-n .rim, .ms-medal.is-l .rim { stroke: var(--border); opacity: 1; }
+.ms-medal.is-n .rim, .ms-medal.is-l .rim { fill: none; stroke: var(--gridline); stroke-width: 1.2; }
 .ms-medal.is-n text { fill: var(--text-primary); }
 .ms-medal.is-l text { fill: var(--muted); }
+/* Rank pennants: darker and richer by level, with a better frame. */
+.ms-crest .pen, .ms-medal.is-rank .pen { stroke: rgba(0, 0, 0, .28); stroke-width: .9; stroke-linejoin: round; }
+.lv-1 .pen { fill: url(#ms-rank-1); }
+.lv-2 .pen { fill: url(#ms-rank-2); }
+.lv-3 .pen { fill: url(#ms-rank-3); }
+.lv-4 .pen { fill: url(#ms-rank-4); }
+.lv-5 .pen { fill: url(#ms-rank-5); }
+.pen.frame-steel { stroke: url(#ms-frame-steel); stroke-width: 1.6; }
+.pen.frame-silver { stroke: url(#ms-frame-silver); stroke-width: 2.2; }
+.pen.frame-gold { stroke: url(#ms-frame-gold); stroke-width: 2.6; }
+.lv-5 .pen.frame-gold { stroke-width: 3; }
+.ms-crest .pen-rim, .ms-medal .pen-rim { fill: none; stroke: rgba(255, 255, 255, .55); stroke-width: 1.1; }
+.lv-2 .pen-rim { stroke: rgba(255, 255, 255, .4); }
+.ms-crest .shine, .ms-medal.is-rank .shine { stroke: #fff; stroke-width: 2.2; stroke-linecap: round; opacity: .8; }
+.lv-2 .shine { opacity: .5; }
+.ms-crest .chev, .ms-crest .chev-shadow, .ms-medal .chev, .ms-medal .chev-shadow { fill: none; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
+.ms-crest .chev, .ms-medal .chev { stroke: #fff; }
+.lv-1 .chev { stroke: #6b727a; }
+.lv-2 .chev { stroke: #f3faf5; }
+.ms-crest .chev-shadow, .ms-medal .chev-shadow { stroke: rgba(0, 0, 0, .28); }
+.ms-crest .star, .ms-medal .star { fill: #ffd36b; }
+.ms-crest .mark-shadow, .ms-medal .mark-shadow { fill: rgba(0, 0, 0, .35); }
+.ms-crest .rays, .ms-medal .rays { fill: url(#ms-rays); opacity: .95; }
+.ms-crest .wing, .ms-medal .wing { fill: url(#ms-frame-gold); }
+.pen-off { fill: var(--surface-2); stroke: var(--border-strong); stroke-width: 1.5; stroke-dasharray: 3 3; }
+.pen-next { fill: var(--surface-1); stroke: var(--border-strong); stroke-width: 1.5; }
+.rank-1 { color: var(--rank-1); } .rank-2 { color: var(--rank-2); } .rank-3 { color: var(--rank-3); } .rank-4 { color: var(--rank-4); } .rank-5 { color: var(--rank-5); }
 .ms-dots { display: flex; justify-content: center; gap: 3px; min-height: 6px; }
 .ms-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--gridline); }
 .ms-dots i.e { background: var(--award); }
@@ -2643,10 +2691,22 @@ b.is-out { color: var(--critical); }
 .ms-card > summary > .icon:last-child { width: 18px; height: 18px; color: var(--text-secondary); transition: transform .15s; }
 .ms-card[open] > summary > .icon:last-child { transform: rotate(90deg); }
 .ms-count { font-size: var(--fs-sm); color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ms-card > summary .grow small { display: block; font-size: var(--fs-sm); font-weight: 400; color: var(--text-secondary); }
+.ms-card.is-new > summary .grow { color: var(--text-secondary); }
+.ms-rank-head { display: flex; flex-direction: column; gap: 4px; }
+.ms-rank-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; column-gap: var(--sp-8); }
+.ms-rank-top > .title-stack { min-width: 7.5em; }
+.ms-level { margin-left: auto; font-size: var(--fs-sm); font-weight: 700; white-space: nowrap; }
+.ms-level.rank-0 { color: var(--muted); font-weight: 400; }
+.ms-rank-bar { display: block; height: 6px; border-radius: 3px; background: var(--meter-track); overflow: hidden; }
+.ms-rank-bar i { display: block; height: 100%; width: var(--fill); border-radius: 3px; background: currentColor; }
+.ms-more-list { margin: 0; padding: 0 var(--card-pad) var(--sp-12); font-size: var(--fs-sm); color: var(--text-secondary); }
+.ms-rare { display: flex; gap: var(--sp-12); align-items: center; padding: var(--sp-12) var(--card-pad); }
+.ms-rare p { margin: 0; font-size: var(--fs-sm); line-height: 1.4; color: var(--text-secondary); }
 .ms-path { display: flex; flex-direction: column; gap: var(--sp-8); padding: var(--sp-12) var(--card-pad); border-top: 1px solid var(--gridline); }
 .ms-row-medals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-8) var(--sp-4); }
 .ms-step { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; padding: var(--sp-4) 2px; border: 0; border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; text-align: center; cursor: pointer; }
-.ms-step small { font-size: 11px; line-height: 1.25; color: var(--text-secondary); overflow-wrap: anywhere; }
+.ms-step small { font-size: 11px; line-height: 1.25; color: var(--text-secondary); overflow-wrap: anywhere; hyphens: auto; }
 .ms-step.is-here { background: var(--surface-2); }
 .ms-ladder { padding: var(--sp-10) var(--sp-8); }
 .ms-pin { display: flex; align-items: center; gap: var(--sp-12); width: 100%; text-align: left; font: inherit; color: inherit; }

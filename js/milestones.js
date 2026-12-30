@@ -14,10 +14,15 @@
      weighted:[{ id, name, sub, move, sets: [{ date, entry, w, r }] }]         added weight in lb
      holds:   [{ id, name, sub, move, sets: [{ date, entry, sec }] }]
      cardio:  [{ id, name, sub, sport, sessions: [{ date, entry, mi, sec }] }]  sport: run | ride | swim | row | hike
+     run:     { rank } | null                                                  the 5K rank for every running exercise together
+     cardioTime: [{ date, entry, sec }] | null                                every cardio session, indoor ones too; null when cardio is off
+     missing: [{ kind, what, ids }]                                           main paths not started yet (kind: lift | move | run)
      goals:   [{ key, id, name, sub, unit, lower, goal, earned: [{ v, date }], events: [{ date, entry, value, detail }] }]
      weighins: [{ date, lb }] | null, weightGoal: { start, goal } | null,
      workoutDays, weekTarget, activity,
-   } */
+   }
+   A lift, move or the run can carry `rank`: { events: [{ date, entry, value: level 0-5, detail }],
+   now: { level, pct, gap }, rule }, worked out from the strength and running tables. */
 (function (root) {
   'use strict';
 
@@ -55,10 +60,10 @@
   const BODY = { bench: [1, 1.5], squat: [1.5, 2], deadlift: [2, 2.5], ohp: [1] };
   const VERB = { bench: 'Bench', squat: 'Squat', deadlift: 'Deadlift', ohp: 'Press' };
   const MOVES = {
-    pull: { noun: 'pull-up', set: [1, 10, 20], day: [50, 100, 250, 500] },
-    chin: { noun: 'chin-up', set: [1, 10, 20], day: [50, 100, 250, 500] },
-    push: { noun: 'push-up', set: [25, 50, 100], day: [100, 250, 500] },
-    dip: { noun: 'dip', set: [10, 20, 30], day: [100, 250] },
+    pull: { noun: 'pull-up', set: [1, 10, 20, 30], day: [50, 100, 250, 500] },
+    chin: { noun: 'chin-up', set: [1, 10, 20, 30], day: [50, 100, 250, 500] },
+    push: { noun: 'push-up', set: [25, 50, 75, 100], day: [100, 250, 500] },
+    dip: { noun: 'dip', set: [10, 20, 30, 40], day: [100, 250] },
     ringdip: { noun: 'ring dip', set: [1, 10, 20] },
     muscleup: { noun: 'muscle-up', set: [1, 5, 10] },
     hspu: { noun: 'handstand push-up', set: [1, 5, 10] },
@@ -73,6 +78,11 @@
     hike: { mi: [10, 15, 20], name: 'hike' },
   };
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const LEVELS = ['Untrained', 'Beginner', 'Novice', 'Intermediate', 'Advanced', 'Elite'];
+  const LIFT_NAMES = { bench: 'Bench Press', squat: 'Squat', deadlift: 'Deadlift', ohp: 'Overhead Press' };
+  const MOVE_NAMES = { pull: 'Pull-ups', push: 'Push-ups', dip: 'Dips' };
+  // The WHO's weekly minimum of moderate activity, in seconds.
+  const ACTIVE_WEEK = 150 * 60;
 
   function perDay(list, valueOf) {
     const days = new Map();
@@ -111,6 +121,19 @@
     return out;
   }
 
+  // Weeks that reached the weekly minimum, counted in order; dated the day the week got there.
+  function activeWeeks(sessions) {
+    const weeks = new Map();
+    sessions.slice().sort((a, b) => a.date.localeCompare(b.date)).forEach((x) => {
+      const w = weeks.get(weekStart(x.date)) || { sec: 0, date: null, entry: null };
+      w.sec += x.sec;
+      if (!w.date && w.sec >= ACTIVE_WEEK) Object.assign(w, { date: x.date, entry: x.entry });
+      weeks.set(weekStart(x.date), w);
+    });
+    return [...weeks.values()].filter((w) => w.date).sort((a, b) => a.date.localeCompare(b.date))
+      .map((w, i) => ({ date: w.date, entry: w.entry, value: i + 1, detail: `${Math.round(w.sec / 60)} min that week` }));
+  }
+
   /* The catalogue. Step ids never depend on the unit shown, so switching lb and kg changes
      no medal. `rank` orders a celebration from the smaller medal to the bigger one. */
   function build(log) {
@@ -122,18 +145,33 @@
     const dUnit = log.km ? 'km' : 'mi';
     const fmtD = (mi) => `${Math.round((log.km ? mi * KM : mi) * 100) / 100} ${dUnit}`;
     const at = (x, section) => ({ section, ex: x.id, exs: x.ids || [x.id], group: x.name, sub: x.sub || '' });
+    const plateSteps = (lift) => {
+      const ladder = PLATES[lift];
+      const shown = log.kg ? ladder.kg : ladder.lb;
+      return ladder.lb.map((lb, i) => ({ id: `p${lb}`, v: log.kg ? shown[i] / KG : lb, label: `${shown[i]}`, title: PLATE_WORDS[ladder.first - 1 + i] }));
+    };
+    const setSteps = (m) => m.set.map((v) => ({ id: `r${v}`, v, label: `${v}`, title: v === 1 ? `First ${m.noun}` : `${v} ${m.noun}s in one set` }));
+    const runSteps = () => RUN.map(([v, label, title]) => ({ id: label.toLowerCase(), v, label, title }));
+    const RULE = {
+      plates: 'A completed work set at or over the weight, counting the bar. Warm-ups and light practice never count.',
+      set: 'Reps in one set, without added weight or assistance.',
+      run: 'One run at least that long, outdoors or on a treadmill.',
+    };
+    // A new rank is the bigger news of a workout, so it comes last in the sheet.
+    const rankPath = (where, key, rank) => add({
+      ...where, key: `rank:${key}`, name: 'Rank', rank: 9, rankPath: true, rule: rank.rule, now: rank.now, pctNow: rank.now.pct,
+      steps: [2, 3, 4, 5].map((v) => ({ id: `l${v}`, v, label: LEVELS[v], title: LEVELS[v] })),
+      events: rank.events,
+      fmt: (v) => LEVELS[Math.round(v)],
+    });
 
     log.lifts.forEach((x) => {
-      const ladder = PLATES[x.lift];
-      const lbs = ladder.lb;
-      const shown = log.kg ? ladder.kg : ladder.lb;
       add({
-        ...at(x, 'strength'), key: `plates:${x.id}`, name: 'Plates', rank: 3,
-        rule: 'A completed work set at or over the weight, counting the bar. Warm-ups and light practice never count.',
-        steps: lbs.map((lb, i) => ({ id: `p${lb}`, v: log.kg ? shown[i] / KG : lb, label: `${shown[i]}`, title: PLATE_WORDS[ladder.first - 1 + i] })),
+        ...at(x, 'strength'), key: `plates:${x.id}`, name: 'Plates', rank: 3, rule: RULE.plates, steps: plateSteps(x.lift),
         events: x.sets.map((s) => ({ date: s.date, entry: s.entry, value: s.w, detail: `${fmtW(s.w)} × ${s.r}` })),
         fmt: fmtW,
       });
+      if (x.rank) rankPath(at(x, 'strength'), x.id, x.rank);
       if (log.weighins && log.weighins.length) {
         const bwOn = (date) => {
           const before = log.weighins.filter((m) => m.date <= date && daysBetween(m.date, date) <= 14);
@@ -195,9 +233,7 @@
     log.moves.forEach((x) => {
       const m = MOVES[x.move];
       add({
-        ...at(x, 'bodyweight'), key: `set:${x.id}`, name: 'One set',
-        rule: 'Reps in one set, without added weight or assistance.',
-        steps: m.set.map((v) => ({ id: `r${v}`, v, label: `${v}`, title: v === 1 ? `First ${m.noun}` : `${v} ${m.noun}s in one set` })),
+        ...at(x, 'bodyweight'), key: `set:${x.id}`, name: 'One set', rule: RULE.set, steps: setSteps(m),
         events: x.sets.map((s) => ({ date: s.date, entry: s.entry, value: s.r, detail: plural(s.r, 'rep') })),
         fmt: (v) => plural(v, 'rep'),
       });
@@ -210,6 +246,7 @@
           fmt: (v) => plural(v, 'rep'),
         });
       }
+      if (x.rank) rankPath(at(x, 'bodyweight'), x.id, x.rank);
     });
     log.weighted.forEach((x) => {
       const shown = WEIGHTED[x.move][unit];
@@ -237,9 +274,7 @@
       const sessions = runs.flatMap((x) => x.sessions).filter((s) => s.mi > 0).sort((a, b) => a.date.localeCompare(b.date));
       const run = { section: 'cardio', ex: runs[0].id, exs: runs.map((x) => x.id), group: 'Running', sub: runs.length > 1 ? 'Outdoors and treadmill' : '' };
       add({
-        ...run, key: 'run:distance', name: 'Distance', rank: 3,
-        rule: 'One run at least that long, outdoors or on a treadmill.',
-        steps: RUN.map(([v, label, title]) => ({ id: label.toLowerCase(), v, label, title })),
+        ...run, key: 'run:distance', name: 'Distance', rank: 3, rule: RULE.run, steps: runSteps(),
         events: sessions.map((s) => ({ date: s.date, entry: s.entry, value: s.mi / SLACK, detail: s.sec ? `${fmtD(s.mi)} in ${clock(s.sec)}` : fmtD(s.mi) })),
         fmt: (v) => fmtD(v * SLACK),
       });
@@ -264,6 +299,7 @@
           fmt: (v) => `${clock(v)} /mi`,
         });
       }
+      if (log.run && log.run.rank) rankPath(run, 'run', log.run.rank);
     }
     log.cardio.filter((x) => x.sport !== 'run' && DISTANCE[x.sport]).forEach((x) => {
       const d = DISTANCE[x.sport];
@@ -277,6 +313,28 @@
         events: x.sessions.filter((s) => s.mi > 0).map((s) => ({ date: s.date, entry: s.entry, value: s.mi / SLACK, detail: s.sec ? `${fmtD(s.mi)} in ${clock(s.sec)}` : fmtD(s.mi) })),
         fmt: (v) => fmtD(v * SLACK),
       });
+    });
+    if (log.cardioTime) {
+      add({
+        section: 'cardio', exs: [], sub: '', group: 'Active weeks', key: 'activeweeks', name: 'Active weeks', rank: 3,
+        rule: 'Weeks, Monday to Sunday, with 150 minutes or more of cardio of any kind, indoor machines included: the WHO\'s weekly minimum. They don\'t need to be in a row.',
+        steps: [4, 12, 26, 52].map((v) => ({ id: `a${v}`, v, label: `${v}`, title: v === 52 ? 'A year of active weeks' : `${v} active weeks` })),
+        events: activeWeeks(log.cardioTime),
+        start: 'Any cardio counts, 150 minutes in a week',
+        fmt: (v) => plural(v, 'week'),
+      });
+    }
+
+    // The main paths of each area you track, before anything has been logged for them.
+    (log.missing || []).forEach((m) => {
+      const where = { ex: m.ids[0] || null, exs: m.ids, sub: '' };
+      if (m.kind === 'lift') {
+        add({ ...where, section: 'strength', group: LIFT_NAMES[m.what], key: `plates:new:${m.what}`, name: 'Plates', rank: 3, rule: RULE.plates, steps: plateSteps(m.what), events: [], start: 'Log it with a barbell to start', fmt: fmtW });
+      } else if (m.kind === 'move') {
+        add({ ...where, section: 'bodyweight', group: MOVE_NAMES[m.what], key: `set:new:${m.what}`, name: 'One set', rule: RULE.set, steps: setSteps(MOVES[m.what]), events: [], start: 'Log a set to start', fmt: (v) => plural(v, 'rep') });
+      } else {
+        add({ ...where, section: 'cardio', group: 'Running', key: 'run:distance', name: 'Distance', rank: 3, rule: RULE.run, steps: runSteps(), events: [], start: 'Log a run to start', fmt: fmtD });
+      }
     });
 
     log.goals.forEach((g) => {
@@ -353,7 +411,8 @@
       const at = status.findIndex((s) => !s.hit);
       const next = at < 0 ? null : status[at];
       let pct = 0;
-      if (next && best && !p.noPct) {
+      if (next && p.pctNow != null) pct = Math.max(0, Math.min(99, Math.round(p.pctNow)));
+      else if (next && best && !p.noPct) {
         const from = at > 0 ? status[at - 1].step.v : p.lower ? next.step.v * 1.25 : 0;
         const span = next.step.v - from;
         pct = span ? Math.max(0, Math.min(99, Math.floor(((best.value - from) / span) * 100))) : 0;
