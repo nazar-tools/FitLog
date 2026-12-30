@@ -300,9 +300,20 @@ function habitDueToday(ex) {
   const dates = entriesFor(ex.id).map((e) => e.date).sort();
   return !dates.length || dates.includes(todayISO()) || dayGap(dates[dates.length - 1], todayISO()) >= gap;
 }
+// A habit can count an amount toward a daily target (Creatine: 10 g a day, 5 g a dose) instead
+// of times. Check-ins from before it had a unit count as one usual dose.
+const habitInAmount = (ex) => !!ex && ex.kind === 'habit' && ex.amountTarget > 0;
+const habitAmountOf = (ex, en) => (en.amount != null ? en.amount : ex.amountStep || 0);
+const fmtAmount = (ex, v) => `${round(v, 2)} ${ex.amountUnit || ''}`.trim();
+function habitDayTotal(ex, list) {
+  return habitInAmount(ex) ? list.reduce((t, en) => t + habitAmountOf(ex, en), 0) : list.length;
+}
+const habitDayGoal = (ex) => (habitInAmount(ex) ? ex.amountTarget : ex.goal || 1);
+
 function logHabit(exId) {
   const ex = exerciseById(exId);
   if (!ex) return;
+  if (habitInAmount(ex)) { openHabitAmount(ex); return; }
   state.entries.push({ id: genId('en'), exerciseId: ex.id, date: todayISO(), time: new Date().toTimeString().slice(0, 5), note: null });
   if (!save()) return;
   justDoneId = ex.id;
@@ -313,7 +324,47 @@ function logHabit(exId) {
   if (logCategory === 'daily') renderLogDailyPanel();
   renderRecentEntries(); renderDashboard(); renderHistory();
 }
+// The amount sheet: the usual dose filled in, a few quick amounts, then Save.
+function openHabitAmount(ex) {
+  const today = entriesFor(ex.id).filter((e) => e.date === todayISO());
+  const done = habitDayTotal(ex, today);
+  const left = Math.max(0, round(ex.amountTarget - done, 2));
+  const usual = ex.amountStep || left || ex.amountTarget;
+  const quick = [...new Set([round(usual / 2, 2), usual, left].filter((v) => v > 0))].sort((a, b) => a - b);
+  openModal(`<div class="modal-title-row"><h2>${escapeHtml(ex.name)}</h2><button class="modal-close" data-action="close-modal" aria-label="Close">${CLOSE_ICON_SVG}</button></div>
+    <p class="muted-text modal-subtitle">Today ${escapeHtml(fmtAmount(ex, done))} of ${escapeHtml(fmtAmount(ex, ex.amountTarget))}</p>
+    <div class="form-card">
+      <label class="field"><span class="field-label">Amount</span><span class="input-unit"><input type="number" id="habitAmount" inputmode="decimal" min="0" step="any" value="${usual}" /><span class="u">${escapeHtml(ex.amountUnit || '')}</span></span></label>
+      <div class="amount-quick" role="group" aria-label="Quick amounts">${quick.map((v) => `<button type="button" class="chip-option" data-amount="${v}">${escapeHtml(fmtAmount(ex, v))}${v === left && left !== usual ? ' (the rest)' : ''}</button>`).join('')}</div>
+      <button type="button" class="btn btn-primary btn-block" id="habitAmountSave">Save</button>
+    </div>`);
+  const input = byId('habitAmount');
+  modalSheet().querySelectorAll('[data-amount]').forEach((b) => b.addEventListener('click', () => { input.value = b.dataset.amount; input.focus(); }));
+  byId('habitAmountSave').addEventListener('click', () => {
+    const amount = parseFloat(input.value);
+    if (!(amount > 0) || amount > 100000) { warn('Enter an amount greater than zero.'); return; }
+    state.entries.push({ id: genId('en'), exerciseId: ex.id, date: todayISO(), time: new Date().toTimeString().slice(0, 5), amount: round(amount, 3), note: null });
+    if (!save()) { state.entries.pop(); return; }
+    closeModal();
+    const total = done + amount;
+    justDoneId = total >= ex.amountTarget ? ex.id : null;
+    setTimeout(() => { justDoneId = null; }, 700);
+    toast(`${ex.name}: ${fmtAmount(ex, amount)}. ${total >= ex.amountTarget ? 'Target met for today.' : `${fmtAmount(ex, total)} of ${fmtAmount(ex, ex.amountTarget)} today.`}`);
+    if (document.getElementById('logExercise').value === ex.id) renderLogForm();
+    if (logCategory === 'daily') renderLogDailyPanel();
+    renderRecentEntries(); renderDashboard(); renderHistory();
+  });
+}
+
 function habitPanelHtml(ex) {
+  if (habitInAmount(ex)) {
+    const done = habitDayTotal(ex, entriesFor(ex.id).filter((e) => e.date === todayISO()));
+    return `
+    <div class="habit-panel">
+      <div class="habit-count">${escapeHtml(String(round(done, 2)))}<span class="muted-text"> / ${escapeHtml(fmtAmount(ex, ex.amountTarget))} today</span></div>
+      <div class="meter meter-sm"><div class="meter-fill${done >= ex.amountTarget ? ' is-complete' : ''}" style="--fill:${Math.min(100, (done / ex.amountTarget) * 100)}%"></div></div>
+    </div>`;
+  }
   const goal = ex.goal || 1;
   const done = entriesFor(ex.id).filter((e) => e.date === todayISO()).length;
   return `
@@ -479,7 +530,8 @@ function manageRowSub(ex) {
 function exerciseGoalSummary(exercise) {
   if (exercise.kind === 'habit') {
     const repeat = HABIT_REPEATS.find((r) => r[0] === exercise.repeat);
-    return ` · ${exercise.goal || 1}× a day${repeat && repeat[2] > 1 ? ` · ${repeat[1].toLowerCase()}` : ''}`;
+    const each = habitInAmount(exercise) ? fmtAmount(exercise, exercise.amountTarget) : `${exercise.goal || 1}×`;
+    return ` · ${each} a day${repeat && repeat[2] > 1 ? ` · ${repeat[1].toLowerCase()}` : ''}`;
   }
   if (exercise.kind === 'cardio') {
     const metrics = cardioMetricsOf(exercise);
@@ -3157,7 +3209,11 @@ function renderDynamicFields(container, exercise, existingEntry) {
   if (!exercise) { container.innerHTML = ''; return; }
   if (exercise.kind === 'habit') {
     // Logged in one tap, so there is nothing to fill in (and nothing to edit but date and note).
-    container.innerHTML = existingEntry ? '' : `${habitPanelHtml(exercise)}<button type="button" class="btn btn-primary btn-block" data-action="habit-done">Done</button><p class="muted-text habit-hint">One tap saves an entry with the time.</p>`;
+    if (existingEntry && habitInAmount(exercise)) {
+      container.innerHTML = `<label class="field"><span class="field-label">Amount</span><span class="input-unit"><input type="number" class="habit-amount" inputmode="decimal" min="0" step="any" value="${habitAmountOf(exercise, existingEntry)}" /><span class="u">${escapeHtml(exercise.amountUnit || '')}</span></span></label>`;
+      return;
+    }
+    container.innerHTML = existingEntry ? '' : `${habitPanelHtml(exercise)}<button type="button" class="btn btn-primary btn-block" data-action="habit-done">${habitInAmount(exercise) ? 'Log amount' : 'Done'}</button><p class="muted-text habit-hint">One tap saves an entry with the time.</p>`;
     const done = container.querySelector('[data-action="habit-done"]');
     if (done) done.addEventListener('click', () => (isRoutine(exercise) ? finishRoutine : logHabit)(exercise.id));
     return;
@@ -3365,7 +3421,12 @@ const RPE_MAX = 10;
 function invalidRpe(rpe) { return !Number.isNaN(rpe) && (rpe < RPE_MIN || rpe > RPE_MAX); }
 
 function readDynamicFields(container, exercise) {
-  if (exercise.kind === 'habit') return {};
+  if (exercise.kind === 'habit') {
+    const box = container.querySelector('.habit-amount');
+    if (!box) return {};
+    const amount = parseFloat(box.value);
+    return amount > 0 && amount <= 100000 ? { amount: round(amount, 3) } : { error: 'Enter an amount greater than zero.' };
+  }
   if (exercise.kind === 'cardio') {
     const distV = parseFloat(container.querySelector('#cardioDistance').value);
     const hrV = parseFloat(container.querySelector('#cardioHr')?.value);
@@ -3930,6 +3991,10 @@ function progressOn(ex, date) {
     const done = today.length ? n : date === todayISO() ? routineTicks(ex).length : 0;
     return { curText: String(done), goalText: `/ ${n} stretches`, pct: (done / n) * 100 };
   }
+  if (habitInAmount(ex)) {
+    const done = habitDayTotal(ex, today);
+    return { curText: String(round(done, 2)), goalText: `/ ${fmtAmount(ex, ex.amountTarget)}`, pct: (done / ex.amountTarget) * 100 };
+  }
   if (ex.kind === 'habit') {
     const goal = ex.goal || 1;
     return { curText: String(today.length), goalText: `/ ${goal} today`, pct: (today.length / goal) * 100 };
@@ -3956,7 +4021,7 @@ function glanceMeterHtml(ex, pct) {
     const ticked = routineTicks(ex).length;
     return `<div class="meter-segs">${routineSteps(ex).map((_, i) => `<span class="meter-seg${i < ticked ? ' on' : ''}"></span>`).join('')}</div>`;
   }
-  if (ex.kind === 'habit' && !isRoutine(ex)) {
+  if (ex.kind === 'habit' && !isRoutine(ex) && !habitInAmount(ex)) {
     const goal = Math.min(ex.goal || 1, 6);
     const done = entriesFor(ex.id).filter((e) => e.date === todayISO()).length;
     return `<div class="meter-segs">${Array.from({ length: goal }, (_, i) => `<span class="meter-seg${i < done ? ' on' : ''}"></span>`).join('')}</div>`;
@@ -3992,7 +4057,7 @@ function dailyTargetRowHtml(ex, repLabel) {
         </div>
       </div>
       ${isRoutine(ex) ? `<button type="button" class="btn btn-secondary btn-sm glance-btn" data-action="open-routine">${complete ? 'Open' : routineTicks(ex).length ? 'Go on' : 'Start'}</button>`
-        : `<button type="button" class="btn btn-secondary btn-sm glance-btn" data-action="${isHabit ? 'log-habit' : 'log-daily'}">${isHabit ? (complete ? '+1' : 'Done') : (repLabel || 'Add')}</button>`}
+        : `<button type="button" class="btn btn-secondary btn-sm glance-btn" data-action="${isHabit ? 'log-habit' : 'log-daily'}">${isHabit ? (habitInAmount(ex) ? (complete ? 'Add' : 'Log') : complete ? '+1' : 'Done') : (repLabel || 'Add')}</button>`}
     </div>`;
 }
 
@@ -5501,8 +5566,8 @@ const DAILY_STATE_LABELS = { done: 'Done', part: 'Partly', miss: 'Missed', off: 
 // first check-in.
 function dailyCellState(ex, iso, byDate, firstDate) {
   const list = byDate[iso] || [];
-  const goal = ex.kind === 'habit' ? ex.goal || 1 : ex.goal;
-  const amount = ex.kind === 'habit' ? list.length : list.reduce((t, e) => t + (e.sets || []).reduce((m, st) => m + (st.reps || 0), 0), 0);
+  const goal = ex.kind === 'habit' ? habitDayGoal(ex) : ex.goal;
+  const amount = ex.kind === 'habit' ? habitDayTotal(ex, list) : list.reduce((t, e) => t + (e.sets || []).reduce((m, st) => m + (st.reps || 0), 0), 0);
   if (list.length) return !goal || amount >= goal ? 'done' : 'part';
   if (iso === todayISO()) return 'open';
   if (!firstDate || iso < firstDate) return 'off';
@@ -8852,8 +8917,8 @@ function dailyItemsToday() {
 const dailyComplete = (ex) => { const p = todayProgressOf(ex); return p.pct != null && p.pct >= 100; };
 
 function dailyHabitRowHtml(ex) {
-  const goal = ex.goal || 1;
-  const done = entriesFor(ex.id).filter((e) => e.date === todayISO()).length;
+  const goal = habitInAmount(ex) ? 1 : ex.goal || 1;
+  const done = habitInAmount(ex) ? Number(dailyComplete(ex)) : entriesFor(ex.id).filter((e) => e.date === todayISO()).length;
   const complete = done >= goal;
   const repeat = (HABIT_REPEATS.find((r) => r[0] === ex.repeat) || HABIT_REPEATS[0])[1];
   const routine = isRoutine(ex);
@@ -8980,6 +9045,7 @@ function renderRecentEntries() {
 
 function entrySummaryText(exercise, entry) {
   if (!exercise) return '';
+  if (habitInAmount(exercise)) return `${fmtAmount(exercise, habitAmountOf(exercise, entry))}${entry.amount == null ? ' (usual dose)' : ''}${entry.time ? ` · ${new Date(`2000-01-01T${entry.time}`).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : ''}`;
   if (exercise.kind === 'habit') return entry.time ? `Done · ${new Date(`2000-01-01T${entry.time}`).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : 'Done';
   if (exercise.kind === 'weight') {
     const sets = (entry.sets || []).map((s) => keepTogether(`${s.warmup ? 'Warm-up ' : ''}${round(Units.lbToDisplay(s.weight), 1)} × ${s.reps}`));
@@ -10247,9 +10313,9 @@ function showGoalOnly() {
 function exerciseHeadlineHtml(ex) {
   const badge = (extra = '') => `<div class="ex-card-badge badge-standalone">${kindBadge(ex)}${extra}</div>`;
   if (ex.kind === 'habit') {
-    const goal = ex.goal || 1;
+    const goal = habitDayGoal(ex);
     const perDay = {};
-    entriesFor(ex.id).forEach((e) => { perDay[e.date] = (perDay[e.date] || 0) + 1; });
+    entriesFor(ex.id).forEach((e) => { perDay[e.date] = (perDay[e.date] || 0) + (habitInAmount(ex) ? habitAmountOf(ex, e) : 1); });
     let hit = 0;
     for (let i = 0; i < 30; i++) if ((perDay[addDays(todayISO(), -i)] || 0) >= goal) hit++;
     const every = habitRepeatDays(ex);
@@ -10299,7 +10365,7 @@ function renderExerciseDetail(exId) {
       ${routine ? routineListHtml(ex) : ''}
       ${unpicked ? `<button type="button" class="btn btn-primary btn-block" id="itemPickBtn">Pick stretches</button>` : `
       <div class="btn-row detail-actions">
-        <button type="button" class="btn btn-primary" id="itemLogBtn"${finished ? ' disabled' : ''}>${finished ? 'Done today' : routine ? 'All done' : habit ? 'Done' : 'Log'}</button>
+        <button type="button" class="btn btn-primary" id="itemLogBtn"${finished ? ' disabled' : ''}>${finished ? 'Done today' : routine ? 'All done' : habit && !habitInAmount(ex) ? 'Done' : 'Log'}</button>
         <button type="button" class="btn btn-secondary" id="itemGoalBtn">${routine ? 'Stretches' : 'Edit goal'}</button>
       </div>`}
       ${suggestions.map((sugg, i) => `
@@ -10603,6 +10669,19 @@ function openExerciseForm(exId, preset, opts = {}) {
   let selectedGoalTier = (ex && ex.goalTier) || 'intermediate';
   let selectedTimes = (ex && ex.kind === 'habit' && ex.goal) || 1;
   let selectedRepeat = (ex && ex.repeat) || 'daily';
+  // Times a day, or an amount toward a daily target. Creatine starts as 5 g a day.
+  let selectedTrack = habitInAmount(ex) ? 'amount' : 'times';
+  const creatine = /creatine/i.test((ex && ex.name) || '');
+  const habitAmount = { unit: ex?.amountUnit || (creatine ? 'g' : ''), target: ex?.amountTarget || (creatine ? 5 : ''), step: ex?.amountStep || (creatine ? 5 : '') };
+  const setHabitAmount = (target) => {
+    if (selectedKind === 'habit' && !routineForm() && selectedTrack === 'amount') {
+      target.amountUnit = String(habitAmount.unit).trim();
+      target.amountTarget = parseFloat(habitAmount.target);
+      if (parseFloat(habitAmount.step) > 0) target.amountStep = parseFloat(habitAmount.step); else delete target.amountStep;
+    } else {
+      delete target.amountUnit; delete target.amountTarget; delete target.amountStep;
+    }
+  };
   const iconField = wireIconField('exIcon', () => EXERCISE_DEFAULT_ICON[selectedKind] || 'dumbbell', ex ? ex.icon : preset.icon,
     (chosen) => (ex ? exerciseArtSvg({ ...ex, kind: selectedKind, icon: chosen }) : ''));
 
@@ -10765,16 +10844,29 @@ function openExerciseForm(exId, preset, opts = {}) {
         ${routine ? `<div class="field"><span class="field-label">Hold each</span>
           <div class="segmented" id="exHoldSegmented" role="radiogroup" aria-label="Hold each">${HOLD_CHOICES.map((n) => `<button type="button" data-hold="${n}" role="radio">${n} s</button>`).join('')}</div>
           <span class="muted-text field-hint">ACSM: 10 to 30 s suits most adults; 30 to 60 s may help more in later life.</span></div>`
-        : `<div class="field"><span class="field-label">Times per day</span>
-          <div class="segmented" id="exTimesSegmented" role="radiogroup">${[1, 2, 3].map((n) => `<button type="button" data-times="${n}" role="radio">${n}</button>`).join('')}</div></div>`}
+        : `<div class="field"><span class="field-label">Count</span>
+          <div class="segmented" id="exTrackSegmented" role="radiogroup" aria-label="Count"><button type="button" data-track="times" role="radio">Times a day</button><button type="button" data-track="amount" role="radio">An amount</button></div></div>
+          <div class="field" data-track-part="times"><span class="field-label">Times per day</span>
+          <div class="segmented" id="exTimesSegmented" role="radiogroup">${[1, 2, 3].map((n) => `<button type="button" data-times="${n}" role="radio">${n}</button>`).join('')}</div></div>
+          <div class="field-pair" data-track-part="amount">
+            <label class="field"><span class="field-label">Daily target</span><input type="number" id="habitTarget" inputmode="decimal" min="0" step="any" value="${habitAmount.target}" placeholder="e.g. 10" /></label>
+            <label class="field"><span class="field-label">Unit</span><input type="text" id="habitUnit" maxlength="12" list="habitUnits" value="${escapeHtml(habitAmount.unit)}" placeholder="g, ml, caps" /></label>
+            <label class="field"><span class="field-label">Usual dose</span><input type="number" id="habitStep" inputmode="decimal" min="0" step="any" value="${habitAmount.step}" placeholder="e.g. 5" /></label>
+            <datalist id="habitUnits">${['g', 'mg', 'mcg', 'ml', 'oz', 'caps', 'tablets', 'scoops', 'servings', 'pages', 'min', 'steps'].map((u) => `<option value="${u}"></option>`).join('')}</datalist>
+            <p class="muted-text field-hint">Each log asks how much, with the usual dose filled in. Earlier check-ins count as one usual dose.</p>
+          </div>`}
         <div class="field"><span class="field-label">Repeats</span>
           <div class="segmented" id="exRepeatSegmented" role="radiogroup">${HABIT_REPEATS.map(([k, label]) => `<button type="button" data-repeat="${k}" role="radio">${label}</button>`).join('')}</div></div>`;
       const paint = () => {
         wrap.querySelectorAll('[data-times]').forEach((b) => b.setAttribute('aria-checked', String(Number(b.dataset.times) === selectedTimes)));
+        wrap.querySelectorAll('[data-track]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.track === selectedTrack)));
+        wrap.querySelectorAll('[data-track-part]').forEach((el) => { el.hidden = el.dataset.trackPart !== selectedTrack; });
         wrap.querySelectorAll('[data-hold]').forEach((b) => b.setAttribute('aria-checked', String(Number(b.dataset.hold) === selectedHold)));
         wrap.querySelectorAll('[data-repeat]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.repeat === selectedRepeat)));
       };
       wrap.querySelectorAll('[data-times]').forEach((b) => b.addEventListener('click', () => { selectedTimes = Number(b.dataset.times); paint(); }));
+      wrap.querySelectorAll('[data-track]').forEach((b) => b.addEventListener('click', () => { selectedTrack = b.dataset.track; paint(); }));
+      ['habitTarget', 'habitUnit', 'habitStep'].forEach((id) => byId(id)?.addEventListener('input', (e) => { habitAmount[{ habitTarget: 'target', habitUnit: 'unit', habitStep: 'step' }[id]] = e.target.value; }));
       wrap.querySelectorAll('[data-hold]').forEach((b) => b.addEventListener('click', () => { selectedHold = Number(b.dataset.hold); paint(); }));
       wrap.querySelectorAll('[data-repeat]').forEach((b) => b.addEventListener('click', () => { selectedRepeat = b.dataset.repeat; paint(); }));
       byId('exStretchEdit')?.addEventListener('click', () => openStretchPicker(selectedStretches, (ids) => {
@@ -10862,6 +10954,13 @@ function openExerciseForm(exId, preset, opts = {}) {
       standardPending = goal == null;
     } else if (selectedKind === 'habit') {
       goal = routineForm() ? 1 : selectedTimes;
+      if (!routineForm() && selectedTrack === 'amount') {
+        const target = parseFloat(habitAmount.target);
+        const step = parseFloat(habitAmount.step);
+        if (!(target > 0 && target <= 100000)) { warn('Enter a daily target greater than zero.'); return; }
+        if (!String(habitAmount.unit).trim()) { warn('Enter a unit, like g or caps.'); return; }
+        if (habitAmount.step !== '' && !(step > 0 && step <= 100000)) { warn('Enter a usual dose greater than zero, or leave it empty.'); return; }
+      }
     } else if (selectedKind === 'weight' || selectedKind === 'reps') {
       const raw = parseFloat(document.getElementById('goalInput').value);
       if (!Number.isNaN(raw) && raw > 0) {
@@ -10906,6 +11005,7 @@ function openExerciseForm(exId, preset, opts = {}) {
       ex.goal = goal; // meaningful for weight/reps only; left null and unread for cardio
       if (selectedKind === 'reps' && selectedUnit === 'time') ex.unit = 'time'; else delete ex.unit;
       if (selectedKind === 'habit') ex.repeat = selectedRepeat; else delete ex.repeat;
+      setHabitAmount(ex);
       if (selectedKind === 'habit' && routineForm()) { ex.stretches = selectedStretches; ex.hold = selectedHold; }
       else { delete ex.stretches; delete ex.hold; delete ex.ticks; }
       if (iconField.value()) ex.icon = iconField.value(); else delete ex.icon;
@@ -10921,6 +11021,7 @@ function openExerciseForm(exId, preset, opts = {}) {
       if (standardMetric()) newEx.liftType = selectedLiftType || null;
       if (selectedKind === 'cardio') { newEx.distanceGoal = distanceGoal; newEx.paceGoal = paceGoal; }
       if (selectedKind === 'habit') newEx.repeat = selectedRepeat;
+      setHabitAmount(newEx);
       if (selectedKind === 'habit' && routineForm()) { newEx.stretches = selectedStretches; newEx.hold = selectedHold; }
       if (selectedKind === 'reps' && selectedUnit === 'time') newEx.unit = 'time';
       if (iconField.value()) newEx.icon = iconField.value();

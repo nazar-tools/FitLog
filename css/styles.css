@@ -2657,3 +2657,7 @@ b.is-out { color: var(--critical); }
 /* The celebration keeps its buttons in reach at the foot of the sheet. */
 .ms-foot { position: sticky; bottom: 0; display: flex; gap: var(--sp-8); padding: var(--sp-12) 0 calc(var(--sp-4) + env(safe-area-inset-bottom)); background: var(--surface-1); }
 .ms-foot .btn { flex: 1; }
+
+/* A habit counted in an amount: quick amounts under the box, and the form's three fields. */
+.amount-quick { display: flex; flex-wrap: wrap; gap: var(--sp-8); }
+.field-pair[data-track-part] .field-hint { grid-column: 1 / -1; margin: 0; }

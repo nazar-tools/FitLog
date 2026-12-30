@@ -120,6 +120,9 @@
       if ((ex.goal != null && ex.goal < 0) || (ex.distanceGoal != null && ex.distanceGoal < 0) || (ex.paceGoal != null && ex.paceGoal < 0)) return `"${ex.name}" has a negative goal.`;
       if (ex.stretches != null && (!Array.isArray(ex.stretches) || ex.stretches.length > 100 || ex.stretches.some(badId))) return `"${ex.name}" has an invalid stretch list.`;
       if (ex.hold != null && !(Number.isFinite(ex.hold) && ex.hold > 0 && ex.hold <= 600)) return `"${ex.name}" has an invalid hold time.`;
+      if (ex.amountTarget != null && !(Number.isFinite(ex.amountTarget) && ex.amountTarget > 0 && ex.amountTarget <= 100000)) return `"${ex.name}" has an invalid daily target.`;
+      if (ex.amountStep != null && !(Number.isFinite(ex.amountStep) && ex.amountStep > 0 && ex.amountStep <= 100000)) return `"${ex.name}" has an invalid usual dose.`;
+      if (ex.amountUnit != null && (typeof ex.amountUnit !== 'string' || ex.amountUnit.length > 12)) return `"${ex.name}" has an invalid unit.`;
       if (ex.ticks != null && (!isObj(ex.ticks) || !Array.isArray(ex.ticks.ids) || ex.ticks.ids.some(badId) || typeof ex.ticks.date !== 'string')) delete ex.ticks;
       exById.set(ex.id, ex);
     }
@@ -148,6 +151,8 @@
           const err = setError(kind, sets[i], timed);
           if (err) return `${where}: set ${i + 1} ${err}.`;
         }
+      } else if (kind === 'habit') {
+        if (!optRange(en.amount, 0, 100000)) return `${where} has an invalid amount.`;
       } else if (kind === 'cardio') {
         if (!optRange(en.distance, 0, LIMITS.distanceMi)) return `${where} has an invalid distance.`;
         if (!optRange(en.duration, 0, LIMITS.durationSec)) return `${where} has an invalid duration.`;
